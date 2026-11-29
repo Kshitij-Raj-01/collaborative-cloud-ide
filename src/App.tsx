@@ -1,0 +1,234 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, FolderOpen, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
+import { EditorDocument, MAX_BYTES, type Selection } from './editor/document';
+import { indent, matches, newline } from './editor/commands';
+
+const STORAGE_KEY = 'coderoom.local.main.v1';
+const SAMPLE = `// A small beginning. A real editor.\n// Type here, try an edit, and make it your own.\n\ninterface Developer {\n  name: string;\n  building: string;\n}\n\nconst developer: Developer = {\n  name: "You",\n  building: "something worth sharing",\n};\n\nfunction greet(person: Developer): string {\n  return \`Hello, \${person.name}. Let's build \${person.building}.\`;\n}\n\nconsole.log(greet(developer));\n`;
+
+function initialDocument() {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return { model: new EditorDocument(SAMPLE), saved: SAMPLE, notice: '' };
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== 'object' || parsed === null || !('text' in parsed) || typeof parsed.text !== 'string') throw new Error('Invalid draft');
+    const model = new EditorDocument(parsed.text);
+    return { model, saved: model.value, notice: 'Restored your browser draft.' };
+  } catch {
+    return { model: new EditorDocument(SAMPLE), saved: SAMPLE, notice: 'Browser draft unavailable. Download your work to keep a copy.' };
+  }
+}
+
+function selectionOf(input: HTMLTextAreaElement): Selection {
+  return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+}
+
+export function App() {
+  const [initial] = useState(initialDocument);
+  const model = initial.model;
+  const [text, setText] = useState(model.value);
+  const [savedText, setSavedText] = useState(initial.saved);
+  const [notice, setNotice] = useState(initial.notice);
+  const [error, setError] = useState('');
+  const [selection, setSelection] = useState<Selection>({ start: 0, end: 0 });
+  const [sidebar, setSidebar] = useState(true);
+  const [help, setHelp] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [composingUI, setComposingUI] = useState(false);
+  const [, setHistoryRevision] = useState(0);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const numbers = useRef<HTMLDivElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const beforeInput = useRef<Selection>({ start: 0, end: 0 });
+  const separateInput = useRef(false);
+  const escapeTab = useRef(false);
+  const dirty = text !== savedText;
+  const hits = matches(text, query);
+  const activeHit = hits.indexOf(selection.start);
+  const line = text.slice(0, selection.start).split('\n').length;
+  const column = selection.start - (text.slice(0, selection.start).lastIndexOf('\n') + 1) + 1;
+  const lineCount = text.split('\n').length;
+
+  const restoreSelection = (next?: Selection) => {
+    const input = textarea.current;
+    if (!input) return;
+    if (input.value !== model.value) input.value = model.value;
+    if (next) input.setSelectionRange(next.start, next.end, next.direction);
+    beforeInput.current = selectionOf(input);
+    setSelection(beforeInput.current);
+  };
+
+  const history = (kind: 'undo' | 'redo') => {
+    if (composing.current) return;
+    const next = model[kind]();
+    restoreSelection(next);
+    setHistoryRevision(value => value + 1);
+    textarea.current?.focus();
+  };
+
+  const save = () => {
+    if (composing.current) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ text: model.value, version: 1 }));
+      setSavedText(model.value);
+      setNotice('Draft saved in this browser. Download a file for a separate copy.');
+      setError('');
+    } catch {
+      setError('Browser storage is unavailable or full. Download your file to keep your changes.');
+    }
+  };
+
+  const openSearch = () => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => findInput.current?.focus());
+  };
+
+  useEffect(() => {
+    const update = () => {
+      if (!composing.current) {
+        const input = textarea.current;
+        if (input && input.value !== model.value) input.value = model.value;
+        setText(model.value);
+        setHistoryRevision(value => value + 1);
+      }
+    };
+    model.text.observe(update);
+    const input = textarea.current!;
+    const capture = (event: InputEvent) => {
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        event.preventDefault();
+        history(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+        return;
+      }
+      if (!composing.current) {
+        beforeInput.current = selectionOf(input);
+        if (input.selectionStart !== input.selectionEnd) model.breakHistory();
+      }
+      separateInput.current = /paste|drop|replacement/i.test(event.inputType);
+    };
+    input.addEventListener('beforeinput', capture);
+    return () => {
+      input.removeEventListener('beforeinput', capture);
+      model.text.unobserve(update);
+      model.destroy();
+    };
+  }, [model]);
+
+  useEffect(() => {
+    if (!dirty && !composingUI) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, composingUI]);
+
+  const commitInput = (input: HTMLTextAreaElement, isolated = false) => {
+    const next = selectionOf(input);
+    try {
+      model.applyInput(input.value, beforeInput.current, next, isolated || separateInput.current);
+      setError('');
+      beforeInput.current = next;
+      setSelection(next);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'This edit could not be applied.');
+      restoreSelection(beforeInput.current);
+    }
+    separateInput.current = false;
+  };
+
+  const applyCommand = (command: ReturnType<typeof indent>) => {
+    try {
+      model.replace(command.change, selectionOf(textarea.current!), command.selection, true);
+      restoreSelection(command.selection);
+      setError('');
+    } catch (reason) { setError(String(reason)); }
+  };
+
+  const navigateSearch = (backward = false) => {
+    if (!hits.length) return;
+    const current = textarea.current?.selectionStart ?? 0;
+    const position = backward
+      ? (hits.filter(hit => hit < current).at(-1) ?? hits.at(-1)!)
+      : (hits.find(hit => hit > current || (hit === current && activeHit === -1)) ?? hits[0]);
+    const input = textarea.current!;
+    input.focus();
+    input.setSelectionRange(position, position + query.length);
+    input.scrollTop = Math.max(0, (text.slice(0, position).split('\n').length - 5) * 24);
+    if (numbers.current) numbers.current.scrollTop = input.scrollTop;
+    model.breakHistory();
+    setSelection(selectionOf(input));
+  };
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([model.value], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'main.ts';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice('Downloaded main.ts.');
+  };
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#code-editor">Skip to editor</a>
+      <header className="topbar">
+        <a className="brand" href="#code-editor" aria-label="CodeRoom editor"><span className="brand-mark"><Code2 size={19} /></span>CodeRoom<span className="version">/ alpha</span></a>
+        <div className="breadcrumb"><span>Local workspace</span><ChevronRight size={14} /><strong>Getting started</strong></div>
+        <span className="local-badge"><span />Local only</span>
+      </header>
+
+      <div className={`workspace ${sidebar ? '' : 'sidebar-hidden'}`}>
+        {sidebar && <aside className="sidebar" aria-label="Workspace explorer">
+          <div className="section-label">WORKSPACE <span>01</span></div>
+          <div className="folder-label"><FolderOpen size={16} /> Getting started</div>
+          <button className="file-item active" onClick={() => textarea.current?.focus()}><FileCode2 size={16} /><span>main.ts</span><span className="file-language">TS</span></button>
+          <div className="workspace-note"><span className="eyebrow">BUILT FROM THE FIRST KEYSTROKE</span><h2>Your editor.<br />A new beginning.</h2><p>A native editing surface, with our own commands and history.</p><span className="stage-label"><span />Milestone 01 · Local editor</span></div>
+          <div className="sidebar-footer"><span>One file. Room to grow.</span><span>100 KiB limit</span></div>
+        </aside>}
+
+        <main className="main-panel">
+          <div className="editor-topline">
+            <div className="tab-group"><button className="icon-button explorer-toggle" aria-label={sidebar ? 'Hide explorer' : 'Show explorer'} onClick={() => setSidebar(value => !value)}>{sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}</button><div className="file-tab"><FileCode2 size={15} /><span>main.ts</span>{dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}</div></div>
+            <div className="editor-actions"><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI}><Save size={14} />Save draft</button></div>
+          </div>
+          <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>main.ts</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
+
+          {searchOpen && <div className="find-bar" role="search" aria-label="Find in file"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>}
+
+          <div className="editing-surface">
+            <div className="line-numbers" ref={numbers} aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => <div key={i} className={line === i + 1 ? 'current-line' : ''}>{i + 1}</div>)}</div>
+            <textarea id="code-editor" className="code-input" ref={textarea} aria-label="Code editor" aria-describedby="editor-instructions" defaultValue={model.value} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={event => { if (!composing.current) commitInput(event.currentTarget); }}
+              onSelect={event => { const next = selectionOf(event.currentTarget); setSelection(next); if (!composing.current) beforeInput.current = next; }}
+              onPointerDown={() => model.breakHistory()}
+              onPaste={() => { model.breakHistory(); separateInput.current = true; }}
+              onCompositionStart={event => { composing.current = true; setComposingUI(true); beforeInput.current = selectionOf(event.currentTarget); model.breakHistory(); }}
+              onCompositionEnd={event => { composing.current = false; setComposingUI(false); commitInput(event.currentTarget, true); }}
+              onScroll={event => { if (numbers.current) numbers.current.scrollTop = event.currentTarget.scrollTop; }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+                const modifier = event.ctrlKey || event.metaKey;
+                if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
+                if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
+                if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+                if (modifier && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
+                if (event.key === 'Escape') { escapeTab.current = true; model.breakHistory(); return; }
+                if (event.key === 'Tab') {
+                  if (escapeTab.current) { escapeTab.current = false; return; }
+                  event.preventDefault(); applyCommand(indent(model.value, selectionOf(event.currentTarget), event.shiftKey)); return;
+                }
+                escapeTab.current = false;
+                if (event.key === 'Enter' && !modifier && !event.altKey) { event.preventDefault(); applyCommand(newline(model.value, selectionOf(event.currentTarget))); return; }
+                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) model.breakHistory();
+              }} />
+          </div>
+          <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">Collaboration and execution are not connected yet.</span></div>
+        </main>
+      </div>
+      <footer className="statusbar"><div><span className="status-signal" />Single-user session<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><span>Ln {line}, Col {column}</span>{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>TypeScript</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>
+    </div>
+  );
+}

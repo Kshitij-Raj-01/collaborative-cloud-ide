@@ -10,12 +10,13 @@
     "id": "EDITOR-001",
     "milestone": "M1",
     "title": "Build native-input single-user editor with explicit operations and selective undo",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-04",
       "FR-15",
       "FR-16"
-    ]
+    ],
+    "evidence": "Initial editor shipped with model/browser tests; see docs/07-local-editor.md. Real OS IME and additional desktop-browser checks remain before M1 closure."
   },
   {
     "id": "COLLAB-001",

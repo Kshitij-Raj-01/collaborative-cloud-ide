@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** requirements and design baseline. No working IDE has been implemented yet.
+**Status:** first working local-editor slice implemented. Network collaboration, project files and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -29,17 +29,24 @@ A browser development environment for small teams to edit, run, and preview a pr
 
 ## Local checks
 
-Node.js 24 is the documentation-tooling baseline. No application dependencies are installed yet.
+Node.js 24 is required. Install pinned dependencies and open the local editor:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173/. See [local-editor behavior and limits](docs/07-local-editor.md).
 
 ```sh
 npm run check
 ```
 
-This verifies document links, requirement/backlog references, and checked-in planning data. It does not validate diagrams visually or establish runtime feasibility.
+This checks design documents, TypeScript and model tests. Run `npm run build` for production output and `npm run test:browser` for Chromium interaction tests (install its browser first with `npx playwright install chromium`).
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. No working editor or runtime is claimed yet.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. The initial local-editor implementation is available; real input-method validation remains open before M1 closes. No runtime is connected yet.
 
 ## Repository boundaries
 

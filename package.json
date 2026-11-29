@@ -2,8 +2,35 @@
   "name": "collaborative-cloud-ide",
   "version": "0.0.0",
   "private": true,
-  "description": "Requirements and engineering baseline for a collaborative browser IDE",
+  "description": "Original browser code editor with native input and Yjs selective history",
   "type": "module",
-  "engines": { "node": ">=24 <25" },
-  "scripts": { "check": "node scripts/check-project.mjs" }
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check:docs": "node scripts/check-project.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src/editor",
+    "test:browser": "playwright test",
+    "check": "npm run check:docs && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "lucide-react": "1.84.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
 }
