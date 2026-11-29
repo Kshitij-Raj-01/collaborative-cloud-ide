@@ -1,0 +1,45 @@
+# Security and trust model
+
+Initial release is a local, small trusted-team alpha. It is not an unrestricted public code execution service. Public repository visibility is independent of runtime exposure.
+
+## Boundaries
+
+1. Browser to control API: authentication, CSRF/Origin checks, validation, limits.
+2. Control API to agent: authenticated narrow lifecycle RPC or equivalent private transport.
+3. Agent to Docker: privileged capability confined to the operator side; never in a project container.
+4. Project runtime to host/control plane: separate network, volumes and credentials.
+5. IDE/preview gateway: current membership and session checks for HTTP and WebSockets.
+6. Collaboration service: bind participant identity to platform authorization; possession of an OCT session ID alone is insufficient.
+
+## Threats and controls
+
+| Threat | Control and verification |
+| --- | --- |
+| IDOR / guessed project ID | Membership checks on all project, operation, invite and access endpoints. |
+| Removed member retains access | Revoke grants and terminate active gateway/collaboration sessions; test established connections. |
+| Malicious project JavaScript | Separate preview origin, scoped cookies, strict target routing; no platform secrets in runtime. |
+| SSRF via preview proxy | Route lookup by registered workspace/port; no arbitrary URLs or caller-supplied hostnames. |
+| Shell injection in lifecycle | Typed allowlisted template IDs; no concatenated user-supplied shell commands. |
+| Runtime escape / host access | Non-root where feasible, dropped capabilities, no privileged mode/socket mounts, no arbitrary host mounts. Containers are not a sufficient hostile-tenant boundary by themselves. |
+| Resource exhaustion | Configured CPU/RAM/PID/disk/output limits; bounded workspace count and startup timeout. |
+| Path traversal / unsafe import | Canonical path checks, symlink policy, bounded archive extraction before import is enabled. |
+| Secret leakage | Git ignore rules, placeholder examples, redacted diagnostics and metadata-only audit logs. |
+
+## Alpha permissions
+
+| Action | Owner | Collaborator |
+| --- | --- | --- |
+| Read/edit project | Yes | Yes |
+| Run commands | Yes | Target; must pass integration spike |
+| Open preview | Yes | Yes |
+| Start/stop environment | Yes | No initially |
+| Invite/remove members | Yes | No |
+| Read management audit | Yes | No |
+
+Collaborators with terminal execution are trusted with project contents and any credentials deliberately provided to that project. Audit trails do not establish that every filesystem write came from a specific human. Never claim an immutable record of all code edits from management audit events.
+
+Use random hashed invitation tokens, single-use access exchanges, expiring sessions and no shared admin password as a substitute for user identity. Revoke invitations separately from memberships. Keep original ownership stable until transfer semantics are implemented.
+
+## Release gate
+
+Before any exposure beyond local development: verify TLS, host/origin routing, user registration policy, workspace isolation, quota enforcement, revocation and backup/recovery. These gates are requirements for expanding scope, not a requirement to pause ordinary local development.

@@ -1,0 +1,39 @@
+# Dependencies and output
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.next/
+*.tsbuildinfo
+
+# Credentials: examples may contain placeholders only
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime state and developer tools
+work/
+.tools/
+runtime/
+data/
+volumes/
+workspace-data/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+
+# Machine-specific files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

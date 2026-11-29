@@ -1,0 +1,9 @@
+{
+  "name": "collaborative-cloud-ide",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Requirements and engineering baseline for a collaborative browser IDE",
+  "type": "module",
+  "engines": { "node": ">=24 <25" },
+  "scripts": { "check": "node scripts/check-project.mjs" }
+}

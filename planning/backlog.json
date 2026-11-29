@@ -1,0 +1,10 @@
+[
+  { "id": "PLAN-001", "milestone": "M0", "title": "Establish SDLC and repository baseline", "status": "in_progress", "requirements": [] },
+  { "id": "SPIKE-001", "milestone": "M1", "title": "Validate independent IDE sessions, collaboration and runtime integration", "status": "todo", "requirements": ["FR-04", "FR-05", "FR-06", "FR-07", "FR-08", "FR-12"] },
+  { "id": "AUTH-001", "milestone": "M2", "title": "Implement user sessions and project authorization", "status": "todo", "requirements": ["FR-01", "FR-02"] },
+  { "id": "SHARE-001", "milestone": "M2", "title": "Implement invitations and membership revocation", "status": "todo", "requirements": ["FR-10", "FR-14"] },
+  { "id": "RUNTIME-001", "milestone": "M3", "title": "Implement persistent idempotent workspace lifecycle", "status": "todo", "requirements": ["FR-03", "FR-09"] },
+  { "id": "ACCESS-001", "milestone": "M4", "title": "Connect identity-aware IDE and preview gateway", "status": "todo", "requirements": ["FR-01", "FR-05", "FR-08", "FR-10"] },
+  { "id": "TOOLS-001", "milestone": "M4", "title": "Verify supported Git workflows and source export", "status": "todo", "requirements": ["FR-11", "FR-13"] },
+  { "id": "RELEASE-001", "milestone": "M5", "title": "Measure collaboration, recovery and usability acceptance", "status": "todo", "requirements": ["FR-04", "FR-06", "FR-07", "FR-09", "FR-12", "FR-14"] }
+]
