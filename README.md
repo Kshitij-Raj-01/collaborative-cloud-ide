@@ -1,6 +1,6 @@
 # Collaborative Cloud IDE
 
-A browser development environment for small teams to edit, run, and preview a project together. Built on an existing IDE foundation, with an original workspace and collaboration platform.
+A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
 **Status:** requirements and design baseline. No working IDE has been implemented yet.
 
@@ -8,7 +8,8 @@ A browser development environment for small teams to edit, run, and preview a pr
 
 - Owner: Kshitij Raj; solo developer.
 - Public GitHub repository: `Kshitij-Raj-01/collaborative-cloud-ide`.
-- Browser IDE foundation rather than recreating an editor engine.
+- Our own code editor using native browser APIs; no prebuilt editor engine.
+- Yjs for shared text and selective undo; initially a native textarea input/rendering surface.
 - Local Docker first. No cloud deployment or paid infrastructure currently required.
 - Submission date unknown; delivery uses milestones rather than a fixed deadline.
 - Working name only; branding can change without changing the repository.
@@ -23,7 +24,8 @@ A browser development environment for small teams to edit, run, and preview a pr
 6. [Security and trust boundaries](docs/05-security.md)
 7. [Delivery plan and acceptance tests](docs/06-delivery.md)
 8. [Git and contribution workflow](CONTRIBUTING.md)
-9. [IDE foundation decision](docs/adr/0001-ide-foundation.md)
+9. [Current custom-editor decision](docs/adr/0002-custom-editor-yjs.md)
+10. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
 
 ## Local checks
 
@@ -37,7 +39,7 @@ This verifies document links, requirement/backlog references, and checked-in pla
 
 ## First implementation milestone
 
-Prove the IDE/collaboration integration with two independent browser sessions before building the project dashboard. See milestone M1 in the delivery plan. Theia + Open Collaboration Tools is a candidate, not a verified integration.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. No working editor or runtime is claimed yet.
 
 ## Repository boundaries
 
@@ -45,4 +47,4 @@ Keep source, migrations, tests, and safe example configuration in Git. Keep real
 
 ## Attribution
 
-Existing IDE and collaboration packages retain their own licenses and notices. No license for our original code has been selected yet; a public repository alone does not grant an open-source license.
+Supporting libraries, including Yjs, retain their own licenses and notices. Our editor engine and shell are original code. No license for our original code has been selected yet; a public repository alone does not grant an open-source license.

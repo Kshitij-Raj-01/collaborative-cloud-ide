@@ -9,7 +9,7 @@ Initial release is a local, small trusted-team alpha. It is not an unrestricted 
 3. Agent to Docker: privileged capability confined to the operator side; never in a project container.
 4. Project runtime to host/control plane: separate network, volumes and credentials.
 5. IDE/preview gateway: current membership and session checks for HTTP and WebSockets.
-6. Collaboration service: bind participant identity to platform authorization; possession of an OCT session ID alone is insufficient.
+6. Collaboration service: bind Yjs document access to current project membership; possession of a document ID is not authorization. Transaction origins and awareness names are not trusted user identities.
 
 ## Threats and controls
 
@@ -30,7 +30,7 @@ Initial release is a local, small trusted-team alpha. It is not an unrestricted 
 | Action | Owner | Collaborator |
 | --- | --- | --- |
 | Read/edit project | Yes | Yes |
-| Run commands | Yes | Target; must pass integration spike |
+| Run commands | Yes | Target; verify isolated runtime and terminal authorization in M4 |
 | Open preview | Yes | Yes |
 | Start/stop environment | Yes | No initially |
 | Invite/remove members | Yes | No |

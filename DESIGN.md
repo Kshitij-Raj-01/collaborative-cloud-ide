@@ -17,14 +17,14 @@ Working brand: Collaborative Cloud IDE. Desktop-first development tool; the port
 | Sign in | Email/password, validation, session error; Sign in. |
 | Project dashboard | Project name, role, last update, runtime status; New project. |
 | Project overview | Members, runtime state, recent operations; Start/Open workspace. |
-| IDE workspace | Native file explorer/editor/panels plus project, connection and participants controls. |
+| IDE workspace | Our file explorer, textarea-based editor, tabs and panels plus project, connection and participants controls. |
 | Share dialog | Create collaborator invitation, expiry/use policy, revoke action. |
 | Runtime failure | Human-readable failure and correlation ID; Retry or inspect diagnostic summary. |
 | Protected preview | Running app on separate origin; clear unavailable/access-denied page. |
 
 ## Portal layout
 
-Desktop: 56 px header, 224 px navigation, content width up to 1200 px. Dashboard uses a readable project table; do not fill it with fabricated analytics. Below 768 px collapse navigation and keep project actions accessible. IDE uses the selected foundation's layout and theme tokens rather than an embedded screenshot or mock editor.
+Desktop: 56 px header, 224 px navigation, content width up to 1200 px. Dashboard uses a readable project table; do not fill it with fabricated analytics. Below 768 px collapse navigation and keep project actions accessible. The custom IDE uses this token set: file tree on the left, tabs/editor in the center and a later terminal panel below. Initial textarea owns native text selection and caret rendering; do not draw a second caret or overlay that blocks input. Custom layout/rendering follows a separate accessibility milestone.
 
 ## Visual tokens
 

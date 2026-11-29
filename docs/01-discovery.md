@@ -1,6 +1,6 @@
 # Discovery and decision register
 
-Baseline date: 2026-11-28. Status: draft requirements, confirmed product direction.
+Baseline date: 2026-11-28. Direction revised: 2026-11-29. Status: draft requirements, confirmed product direction.
 
 ## Problem
 
@@ -11,7 +11,7 @@ Small teams need a complete browser development environment where they can colla
 | Decision | Value |
 | --- | --- |
 | Product | Full browser IDE with multi-user features |
-| Build strategy | Existing IDE foundation plus our platform |
+| Build strategy | Our own editor and IDE shell; Yjs collaboration |
 | Developer | Solo |
 | Environment | Local Docker first |
 | Repository | Kshitij-Raj-01/collaborative-cloud-ide, public |
@@ -26,7 +26,7 @@ These let design proceed and are not presented as confirmed requirements.
 - Local operator controls who may register; no anonymous public execution.
 - Persistent projects survive workspace stop/restart.
 - Initial roles: owner and collaborator. Viewer is deferred until terminal, filesystem, Git and preview restrictions can all be enforced.
-- Candidate foundation: Eclipse Theia and Open Collaboration Tools (OCT).
+- Confirmed editor strategy: native browser textarea first, custom input binding and commands, Yjs document state/undo; no existing editor engine.
 - Control platform: React/Vite, Express/TypeScript, PostgreSQL/Prisma.
 - Git operations inside the IDE are distinct from commits to this platform repository.
 
@@ -34,12 +34,12 @@ These let design proceed and are not presented as confirmed requirements.
 
 | ID | Question | When needed |
 | --- | --- | --- |
-| Q1 | What RAM/CPU can Docker use on this machine? | Runtime sizing before M1 |
+| Q1 | What RAM/CPU can Docker use on this machine? | Runtime sizing before M4 |
 | Q2 | Is collaboration on this PC sufficient first, or must other LAN machines connect? | Before routing and TLS setup |
-| Q3 | Does the college permit an existing IDE foundation? What original contribution must be demonstrated? | Before final project/report scope |
-| Q4 | Should every collaborator run commands, or only the host/owner? | During M1 capability evaluation |
+| Q3 | What original contribution and demonstration does the college require? | Before final project/report scope |
+| Q4 | Should every collaborator run commands, or only the owner? | Before runtime permissions in M4 |
 | Q5 | Which original-code license should be used? | Before third-party reuse is invited |
-| Q6 | Is a permanent host session acceptable for the alpha? | Before finalizing workspace topology |
+| Q6 | Which desktop browsers and input methods must be supported first? | Before editor acceptance in M1/M2 |
 | Q7 | Is server-side backup/export required in the first demo? | Before M4 |
 
 ## Vocabulary
@@ -47,7 +47,7 @@ These let design proceed and are not presented as confirmed requirements.
 - Project: persistent identity, membership, source files and configuration.
 - Workspace: one runnable environment associated with a project.
 - IDE session: one user's browser/editor connection; not interchangeable with a project.
-- Collaboration session: host/guest live-sharing lifecycle provided by the selected integration.
+- Collaboration session: authenticated Yjs synchronization connection to a stable file ID; no browser host is required.
 - Preview: a browser route to an application running inside a workspace.
 - Control plane: accounts, permissions, orchestration and lifecycle metadata.
 - Runtime plane: editors, language servers, files, terminals and application processes.
