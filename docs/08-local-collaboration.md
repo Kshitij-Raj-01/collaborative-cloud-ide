@@ -1,6 +1,6 @@
 # Local browser-to-browser collaboration
 
-Date: 2026-11-30. Working M2 slice; not a public collaborative IDE or durable project service.
+Date: 2026-11-30. Initial M2 slice; [cursor overlays](09-collaborator-cursors.md) extend this behavior. not a public collaborative IDE or durable project service.
 
 ## Try it
 
@@ -61,7 +61,7 @@ CompositionDraft snapshots the Yjs document at composition start. Final native i
 
 ### 6. Treat presence and durability separately
 
-Awareness advertises a generated session display name and relative selection. The UI shows other participants' line/column and selection size; it does not draw remote caret/selection overlays yet. Names and awareness are advisory data, not identity or access permissions.
+Awareness advertises a generated session display name and relative selection. The UI shows other participants' line/column and selection size; the [subsequent cursor update](09-collaborator-cursors.md) also draws remote caret/selection overlays. Names and awareness are advisory data, not identity or access permissions.
 
 Synced means the WebSocket handshake completed and pending client updates were acknowledged by the in-memory server. It does not mean saved to disk. Reconnecting goes through synchronization again. Browser offline/online events disconnect/reconnect explicitly; an offline tab can retain edits until reconnect, but refreshing or closing it can lose unsent work.
 
@@ -86,4 +86,4 @@ No accounts, authorization, encrypted transport, durable room database, server-s
 
 In-memory state is bounded by 32 room slots and a basic 16-active-connection check; these are prototype guards, not hardened quotas. Each incoming WebSocket payload is capped at 2 MiB. Local editor replacements are capped at 100 KiB, but concurrent remote merges can collectively exceed that UI limit; robust server-side document quotas are deferred. Long editing histories also consume memory. Restarting the server clears retained room state; connected live clients may repopulate it, but this is not a recovery guarantee.
 
-Next: remote-caret rendering, broader native-input validation, then authenticated project/file persistence and filesystem reconciliation. M1 and M2 remain in progress until their remaining acceptance gates pass.
+Next: broader native-input validation, then project/file management, authenticated persistence and filesystem reconciliation. Remote-caret rendering is now implemented. M1 and M2 remain in progress until their remaining acceptance gates pass.

@@ -29,7 +29,18 @@
       "FR-15",
       "FR-16"
     ],
-    "evidence": "Loopback browser sync, anchored selections/history, presence locations and composition snapshot merges implemented. See docs/08-local-collaboration.md. Remote-caret overlays, real IME and broader browser checks remain."
+    "evidence": "Local sync, anchored history, composition merges, participant locations and visible cursor/selection overlays implemented. See docs/08-local-collaboration.md and docs/09-collaborator-cursors.md. Real OS IME and broader browser validation remain."
+  },
+  {
+    "id": "CURSOR-001",
+    "milestone": "M2",
+    "title": "Render collaborator carets and selections aligned with native input",
+    "status": "done",
+    "requirements": [
+      "FR-05",
+      "FR-06"
+    ],
+    "evidence": "Four browser scenarios verify position, scroll/resize, Unicode/tab, composition and reconnect. See docs/09-collaborator-cursors.md."
   },
   {
     "id": "AUTH-001",

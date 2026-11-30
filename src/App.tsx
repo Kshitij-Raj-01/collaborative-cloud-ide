@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, FolderOpen, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
 import * as Y from 'yjs';
+import { PresenceOverlay } from './editor/PresenceOverlay';
+import { presenceColor } from './editor/presence-layout';
 import { CompositionDraft } from './editor/composition';
 import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Participant } from './collaboration/session';
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
@@ -255,7 +257,7 @@ export function App() {
       </section>
       {room && <div className="participants" aria-label="Collaborators">
         <span>You{ready ? `: Developer ${model.doc.clientID.toString(36).slice(-4)}` : ''}</span>
-        {participants.map(person => <span key={person.id}>{person.name}{person.selection ? ` - Ln ${text.slice(0, person.selection.start).split('\n').length}, Col ${person.selection.start - (text.slice(0, person.selection.start).lastIndexOf('\n') + 1) + 1}${person.selection.end > person.selection.start ? ` (${person.selection.end - person.selection.start} selected)` : ''}` : ''}</span>)}
+        {participants.map(person => <span key={person.id} className={`participant-name presence-color-${presenceColor(person.id)}`}><span className="participant-swatch" />{person.name}{person.selection ? ` - Ln ${text.slice(0, person.selection.start).split('\n').length}, Col ${person.selection.start - (text.slice(0, person.selection.start).lastIndexOf('\n') + 1) + 1}${person.selection.end > person.selection.start ? ` (${person.selection.end - person.selection.start} selected)` : ''}` : ''}</span>)}
         <span className="participant-count">{participants.length + 1} in this session</span>
       </div>}
       <div className={`workspace ${sidebar ? '' : 'sidebar-hidden'}`}>
@@ -263,7 +265,7 @@ export function App() {
           <div className="section-label">WORKSPACE <span>01</span></div>
           <div className="folder-label"><FolderOpen size={16} /> Getting started</div>
           <button className="file-item active" onClick={() => textarea.current?.focus()}><FileCode2 size={16} /><span>main.ts</span><span className="file-language">TS</span></button>
-          <div className="workspace-note"><span className="eyebrow">BUILT FROM THE FIRST KEYSTROKE</span><h2>Your editor.<br />A new beginning.</h2><p>A native editing surface, with our own commands and history.</p><span className="stage-label"><span />Milestone 01 · {room ? 'Shared editor' : 'Local editor'}</span></div>
+          <div className="workspace-note"><span className="eyebrow">BUILT FROM THE FIRST KEYSTROKE</span><h2>Your editor.<br />A new beginning.</h2><p>A native editing surface, with our own commands and history.</p><span className="stage-label"><span />{room ? 'Milestone 02 · Shared editor' : 'Milestone 01 · Local editor'}</span></div>
           <div className="sidebar-footer"><span>One file. Room to grow.</span><span>100 KiB limit</span></div>
         </aside>}
 
@@ -278,6 +280,7 @@ export function App() {
 
           <div className="editing-surface">
             <div className="line-numbers" ref={numbers} aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => <div key={i} className={line === i + 1 ? 'current-line' : ''}>{i + 1}</div>)}</div>
+            <div className="editor-input-wrap">
             <textarea id="code-editor" className="code-input" ref={textarea} aria-label="Code editor" aria-describedby="editor-instructions" defaultValue={model.value} readOnly={!ready || initial.invalid || connection === 'rejected'} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={event => { if (!composing.current) commitInput(event.currentTarget); }}
               onSelect={event => { const next = selectionOf(event.currentTarget); setSelection(next); if (!composing.current) beforeInput.current = next; }}
               onPointerDown={() => model.breakHistory()}
@@ -327,6 +330,8 @@ export function App() {
                 if (event.key === 'Enter' && !modifier && !event.altKey) { event.preventDefault(); applyCommand(newline(model.value, selectionOf(event.currentTarget))); return; }
                 if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) model.breakHistory();
               }} />
+            <PresenceOverlay textarea={textarea} text={text} participants={participants} enabled={!!room && ready && !composingUI && connection !== 'disconnected' && connection !== 'rejected'} />
+            </div>
           </div>
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
           {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}

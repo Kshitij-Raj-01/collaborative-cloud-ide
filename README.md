@@ -25,7 +25,8 @@ A browser development environment for small teams to edit, run, and preview a pr
 7. [Delivery plan and acceptance tests](docs/06-delivery.md)
 8. [Git and contribution workflow](CONTRIBUTING.md)
 9. [Current custom-editor decision](docs/adr/0002-custom-editor-yjs.md)
-10. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
+10. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
+11. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
 
 ## Local checks
 
@@ -46,7 +47,7 @@ This checks design documents, TypeScript and model tests. Run `npm run build` fo
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Real OS input-method validation and remote-caret overlays remain open. No runtime is connected yet.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. No runtime is connected yet.
 
 ## Repository boundaries
 

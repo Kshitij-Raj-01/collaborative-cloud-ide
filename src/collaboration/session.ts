@@ -22,7 +22,7 @@ export class CollaborationSession {
     private readonly peopleChanged: (people: Participant[]) => void,
   ) {
     this.socket = new HocuspocusProviderWebsocket({
-      url: 'ws://127.0.0.1:1234',
+      url: import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234',
       autoConnect: false,
       minDelay: 200,
       maxDelay: 2000,
@@ -37,6 +37,15 @@ export class CollaborationSession {
       onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },
       onUnsyncedChanges: ({ number }) => { this.pending = number; this.report(); },
       onAuthenticationFailed: () => { this.rejected = true; this.report(); this.socket.disconnect(); },
+      onStateless: ({ payload }) => {
+        if (payload === 'presence:refresh') {
+          const awareness = this.provider.awareness;
+          const local = awareness?.getLocalState();
+          // Republish with a new awareness clock. A reconnecting client discarded
+          // old remote presence; an equal-clock replay cannot revive it.
+          if (awareness && local) awareness.setLocalState({ ...local });
+        }
+      },
       onAwarenessChange: () => this.reportPeople(),
       onAwarenessUpdate: () => this.reportPeople(),
     });
@@ -55,6 +64,7 @@ export class CollaborationSession {
     const state = this.rejected ? 'rejected' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
     this.stateChanged(state, this.initialized);
     if (!this.connected) this.peopleChanged([]);
+    else if (this.synced) this.reportPeople();
   }
 
   publishSelection(selection: Selection): void {
