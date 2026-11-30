@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, owner/collaborator access and local persistence implemented. Production database, server source filesystem and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access and local persistence implemented. Production database, server source filesystem and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -31,6 +31,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 13. [Workspace sharing and local storage walkthrough](docs/11-sharing-and-storage.md)
 14. [Saved workspaces and naming walkthrough](docs/12-workspace-library.md)
 15. [Accounts, session security and workspace permissions](docs/13-accounts-and-access.md)
+16. [Invitation lifecycle, security and acceptance flow](docs/14-workspace-invitations.md)
 
 ## Local checks
 
@@ -49,7 +50,7 @@ npm run check
 
 This checks design documents, TypeScript and model tests. Run `npm run build` for production output and `npm run test:browser` for Chromium interaction tests (install its browser first with `npx playwright install chromium`).
 
-Create your first local account after starting the server; it becomes owner of pre-account saved rooms. Collaborators register their own local accounts, then the owner adds their emails through Manage access. Run npm run test:auth for the separate authentication/authorization browser suite. See the [upgrade and permissions guide](docs/13-accounts-and-access.md).
+Create your first local account after starting the server; it becomes owner of pre-account saved rooms. Invite collaborators through Manage access → Invitations, or add registered emails under Members. Run npm run test:auth for the separate authentication/authorization browser suite. See the [upgrade and permissions guide](docs/13-accounts-and-access.md) and [invitation flow](docs/14-workspace-invitations.md).
 
 ## First implementation milestone
 

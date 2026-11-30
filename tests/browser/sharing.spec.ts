@@ -17,7 +17,7 @@ test('sharing enters the shared room automatically with invite controls and a pr
   await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
   await expect(page).toHaveURL(/\?room=/);
   await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
-  await expect(page.getByRole('button', { name: 'Copy invite link', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy workspace link', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create shared room', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Join room', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Share this workspace', exact: true })).toHaveCount(0);
@@ -67,7 +67,7 @@ test('failed sharing leaves all local text available and allows retry', async ({
   await page.unroute('**/api/workspaces');
   await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
   await expect(page).toHaveURL(/\?room=/);
-  await expect(page.getByRole('button', { name: 'Copy invite link', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy workspace link', exact: true })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Storage unavailable.' })).toHaveCount(0);
 });
 

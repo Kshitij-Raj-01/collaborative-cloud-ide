@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import type { InvitationSummary } from '../src/account/invitations';
 
 type User = { id: string; email: string; salt: string; passwordHash: string };
 type Session = { hash: string; userId: string; expiresAt: number };
 type Access = { ownerId: string; members: string[] };
-type State = { version: 1; users: User[]; sessions: Session[]; workspaces: Record<string, Access> };
+type Invitation = InvitationSummary & { room: string; tokenHash: string; createdBy: string; redeemedBy: string[] };
+type State = { version: 1; users: User[]; sessions: Session[]; workspaces: Record<string, Access>; invitations: Invitation[] };
 export type Identity = { id: string; email: string; sessionHash: string; legacyOwner: boolean };
 export class AccessError extends Error { constructor(message: string, readonly status = 401) { super(message); } }
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -18,13 +20,14 @@ async function derive(password: unknown, salt: string): Promise<Buffer> {
 }
 
 export class IdentityStore {
-  private state: State = { version: 1, users: [], sessions: [], workspaces: {} };
+  private state: State = { version: 1, users: [], sessions: [], workspaces: {}, invitations: [] };
   private hashing = 0;
   constructor(private readonly path: string, private readonly legacyRooms: string[]) {
     if (existsSync(path)) {
       const value = JSON.parse(readFileSync(path, 'utf8'));
       if (value.version !== 1 || !Array.isArray(value.users) || !Array.isArray(value.sessions) || !value.workspaces || typeof value.workspaces !== 'object') throw new Error('Identity storage is invalid. Restore a backup before starting.');
-      this.state = value;
+      if (value.invitations !== undefined && !Array.isArray(value.invitations)) throw new Error('Invitation storage is invalid. Restore a backup before starting.');
+      this.state = { ...value, invitations: value.invitations ?? [] };
     }
   }
   get firstAccount() { return this.state.users.length === 0; }
@@ -109,5 +112,44 @@ export class IdentityStore {
     this.require(room, identity.id, true);
     if (typeof userId !== 'string' || this.state.workspaces[room].ownerId === userId) throw new AccessError('The workspace owner cannot be removed.', 400);
     const next = structuredClone(this.state); next.workspaces[room].members = next.workspaces[room].members.filter(id => id !== userId); this.commit(next);
+  }
+  invitations(room: string, identity: Identity): InvitationSummary[] {
+    this.require(room, identity.id, true);
+    return this.state.invitations.filter(item => item.room === room).map(item => this.invitationSummary(item)).reverse();
+  }
+  private invitationSummary(item: Invitation): InvitationSummary {
+    const { id, expiresAt, revokedAt, maxUses, useCount, createdAt } = item;
+    return { id, expiresAt, revokedAt, maxUses, useCount, createdAt };
+  }
+  invite(room: string, identity: Identity, hours: unknown, uses: unknown) {
+    this.require(room, identity.id, true);
+    if (typeof hours !== 'number' || !Number.isSafeInteger(hours) || hours < 1 || hours > 168 || typeof uses !== 'number' || !Number.isSafeInteger(uses) || uses < 1 || uses > 10) throw new AccessError('Choose 1–168 hours and 1–10 uses.', 400);
+    if (this.state.invitations.filter(item => item.room === room).length >= 128) throw new AccessError('Local invitation history limit reached for this workspace (128).', 429);
+    const token = randomBytes(32).toString('base64url'); const createdAt = Date.now();
+    const item: Invitation = { id: randomUUID(), room, tokenHash: digest(token), createdBy: identity.id, expiresAt: createdAt + hours * 3600000, maxUses: uses, useCount: 0, revokedAt: null, createdAt, redeemedBy: [] };
+    const next = structuredClone(this.state); next.invitations.push(item); this.commit(next);
+    // The raw token is returned once and is never part of persisted state/listing.
+    return { token, invitation: this.invitationSummary(item) };
+  }
+  revokeInvite(room: string, identity: Identity, id: string) {
+    this.require(room, identity.id, true);
+    const next = structuredClone(this.state); const item = next.invitations.find(invite => invite.id === id && invite.room === room);
+    if (!item) throw new AccessError('Invitation not found.', 404);
+    if (item.revokedAt === null) { item.revokedAt = Date.now(); this.commit(next); }
+    return this.invitationSummary(item);
+  }
+  redeemInvite(identity: Identity, token: unknown) {
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new AccessError('Invitation is invalid or no longer available.', 410);
+    const tokenHash = digest(token);
+    const item = this.state.invitations.find(invite => invite.tokenHash === tokenHash);
+    if (!item || item.revokedAt !== null || item.expiresAt <= Date.now() || !this.state.workspaces[item.room]) throw new AccessError('Invitation is invalid or no longer available.', 410);
+    if (this.role(item.room, identity.id)) return { room: item.room, alreadyMember: true };
+    if (item.useCount >= item.maxUses || item.redeemedBy.includes(identity.id)) throw new AccessError('Invitation has already been used or reached its usage limit.', 410);
+    // No await occurs between checking the budget and committing membership and
+    // usage in one snapshot: concurrent requests serialize in this one process.
+    const next = structuredClone(this.state); const invitation = next.invitations.find(invite => invite.id === item.id)!;
+    next.workspaces[item.room].members.push(identity.id); invitation.useCount++; invitation.redeemedBy.push(identity.id);
+    this.commit(next);
+    return { room: item.room, alreadyMember: false };
   }
 }

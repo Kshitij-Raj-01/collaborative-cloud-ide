@@ -3,6 +3,7 @@ import { AccessError, IdentityStore } from './identity';
 
 export type Revoke = (filter: { sessionHash?: string; room?: string; userId?: string }) => void;
 const attempts = new Map<string, { count: number; until: number }>();
+const redemptionAttempts = new Map<string, { count: number; until: number }>();
 export async function identityRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, origins: Set<string>, revoke: Revoke): Promise<boolean> {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (!path.startsWith('/api/')) return false;
@@ -23,7 +24,12 @@ export async function identityRequest(request: IncomingMessage, response: Server
   }
   if (!identities) return false;
   const members = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/members(?:\/(remove))?$/.exec(path);
-  if (!path.startsWith('/api/auth/') && !members) return false;
+  const invitations = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/invitations(?:\/([a-f0-9-]{36})\/revoke)?$/.exec(path);
+  const redeeming = path === '/api/invitations/redeem';
+  if (!path.startsWith('/api/auth/') && !members && !invitations && !redeeming) return false;
+  if (invitations && request.method === 'GET' && !invitations[2]) {
+    response.end(JSON.stringify({ invitations: identities.invitations(invitations[1], identities.fromCookie(request.headers.cookie)) })); return true;
+  }
   if (members && request.method === 'GET' && !members[2]) {
     response.end(JSON.stringify(identities.members(members[1], identities.fromCookie(request.headers.cookie)))); return true;
   }
@@ -45,6 +51,18 @@ export async function identityRequest(request: IncomingMessage, response: Server
     response.end(JSON.stringify({ user: result.user })); return true;
   }
   const actor = identities.fromCookie(request.headers.cookie);
+  if (redeeming) {
+    const now = Date.now();
+    for (const [key, window] of redemptionAttempts) if (window.until <= now) redemptionAttempts.delete(key);
+    const window = redemptionAttempts.get(actor.sessionHash) ?? { count: 0, until: now + 60000 };
+    redemptionAttempts.set(actor.sessionHash, window);
+    if (++window.count > 30) throw new AccessError('Too many invitation attempts. Wait one minute.', 429);
+    response.end(JSON.stringify(identities.redeemInvite(actor, body.token))); return true;
+  }
+  if (invitations) {
+    const result = invitations[2] ? { invitation: identities.revokeInvite(invitations[1], actor, invitations[2]) } : identities.invite(invitations[1], actor, body.hours, body.maxUses);
+    response.end(JSON.stringify(result)); return true;
+  }
   if (path === '/api/auth/logout') {
     identities.logout(actor); revoke({ sessionHash: actor.sessionHash });
     response.setHeader('Set-Cookie', 'coderoom_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');

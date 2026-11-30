@@ -11,7 +11,7 @@ Date: 2026-11-30. Local M3 implementation. Production hosting, TLS and productio
 5. Both members can edit files. Only the owner can rename the workspace, add collaborators or remove them. Removing a member immediately closes their active editing connections and blocks subsequent file/API access.
 6. Sign out revokes that session, including its active editing tabs. Other independently signed-in sessions remain valid. Sessions expire after eight hours; a five-second server sweep closes idle expired connections, and every incoming editing message also checks current session and membership.
 
-Copy invite link currently copies an access URL for already-added members. It is not an expiring invitation token and does not grant access by itself. Token invitations and redemption remain SHARE-001 work.
+The toolbar now calls the ordinary access URL Copy workspace link. It grants no membership by itself. Expiring invitation tokens and explicit acceptance are implemented under [Manage access → Invitations](14-workspace-invitations.md).
 
 ## Storage and upgrade
 
@@ -54,4 +54,4 @@ Identity tests verify password/token hashing, persistent sessions, first-owner a
 
 Run npm run check, npm run build, npm run test:browser and npm run test:auth. The older 36 editor/collaboration regressions explicitly enable COLLABORATION_TEST_LEGACY on isolated ports/data to retain their original scenarios. That test-only switch is forbidden on the ordinary development port 1234. The separate auth suite never enables it; it tests the default protected server. CI runs both suites.
 
-Password reset/change, email verification, MFA, invitation tokens, an account administrator/recovery UI, an external identity provider and production database transactions are not implemented. The server remains bound to loopback; this is not a public deployment approval or a hostile multi-tenant runtime boundary.
+Password reset/change, email verification, MFA, an account administrator/recovery UI, an external identity provider and production database transactions are not implemented. Invitation tokens are now available through [the invitation flow](14-workspace-invitations.md). The server remains bound to loopback; this is not a public deployment approval or a hostile multi-tenant runtime boundary.

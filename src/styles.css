@@ -213,3 +213,10 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .account-card .account-migration { padding: 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); }
 .account-email { overflow-wrap: anywhere; font-size: 12px; }
 .library-list strong { overflow-wrap: anywhere; }
+.access-tabs { display: flex; gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.access-tabs [aria-pressed=true] { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.invitation-copy { padding: 12px; border: 1px solid var(--border); border-radius: 5px; margin-top: 14px; }
+.invitation-copy label { display: block; font-size: 13px; }
+.invitation-copy input { display: block; width: 100%; padding: 9px; margin: 8px 0; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font-size: 13px; }
+.invitation-copy .save-button { margin-left: 0; }
+.account-card .invitation-account { overflow-wrap: anywhere; }

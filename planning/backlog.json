@@ -57,12 +57,12 @@
     "id": "SHARE-001",
     "milestone": "M3",
     "title": "Implement invitations and membership revocation",
-    "status": "in_progress",
+    "status": "done",
     "requirements": [
       "FR-10",
       "FR-14"
     ],
-    "evidence": "Owner-only addition of registered collaborators and live membership revocation implemented. Expiring invitation tokens/redemption remain open; see docs/13-accounts-and-access.md."
+    "evidence": "Owner-managed expiring hashed invitations, bounded atomic redemption, replay prevention, and independent link/member revocation tested; see docs/14-workspace-invitations.md."
   },
   {
     "id": "FILE-UI-001",

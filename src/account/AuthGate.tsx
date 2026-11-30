@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Workbench } from '../workspace/Workbench';
 import { apiBase, type Account } from './client';
+import { AcceptInvitation } from './AcceptInvitation';
 
 export function AuthGate() {
+  const [invitation, setInvitation] = useState(() => {
+    const token = new URLSearchParams(location.hash.slice(1)).get('invite');
+    if (token !== null) history.replaceState({ ...history.state, invitationPending: true }, '', location.pathname + location.search);
+    return token;
+  });
   const [status, setStatus] = useState<{ enabled: boolean; firstAccount: boolean; user: Account | null } | null>(null);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -18,6 +24,12 @@ export function AuthGate() {
     } catch (reason) { setError(reason instanceof TypeError ? 'Cannot reach the account service. Start or restart npm run dev.' : reason instanceof Error ? reason.message : 'Account service unavailable.'); }
   };
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    // Hash-only navigation can reuse the current page. Reload through the usual
+    // unsaved-work guard rather than unmounting an editor that holds local edits.
+    const changed = () => { if (new URLSearchParams(location.hash.slice(1)).has('invite')) location.reload(); };
+    addEventListener('hashchange', changed); return () => removeEventListener('hashchange', changed);
+  }, []);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setPending(true); setError('');
     try {
@@ -33,11 +45,15 @@ export function AuthGate() {
     setMode('login'); setError('');
     setStatus(current => current && { ...current, user: null });
   };
+  const cancelInvitation = () => { history.replaceState({ ...history.state, invitationPending: false }, '', location.pathname + location.search); setInvitation(null); setStatus(current => current && { ...current }); };
+  if (status?.enabled && status.user && invitation !== null) return <AcceptInvitation token={invitation} account={status.user} onCancel={cancelInvitation} onSwitchAccount={signOut} />;
+  if (status?.enabled && status.user && history.state?.invitationPending) return <main className="account-screen"><section className="account-card"><h1>Reopen your invitation</h1><p>The invitation token was kept only in memory and was cleared by this page reload. Open the original invitation link again to review it.</p><button className="save-button" onClick={cancelInvitation}>Back to editor</button></section></main>;
   if (status && (!status.enabled || status.user)) return <Workbench key={status.user?.id ?? 'legacy-test'} account={status.user} onSignOut={status.enabled ? signOut : undefined} />;
   return <main className="account-screen"><section className="account-card">
     <span className="account-brand">CodeRoom / local alpha</span>
     <h1>{!status ? 'Connecting to CodeRoom' : mode === 'register' ? 'Create your account' : 'Welcome back'}</h1>
     <p>Sign in to create private shared workspaces and collaborate with registered members. Browser drafts remain on this device.</p>
+    {invitation !== null && <p className="account-migration">You have a workspace invitation. Sign in or create an account, then review and accept it.</p>}
     {error && <p role="alert" className="file-error">{error}</p>}
     {!status ? <button className="save-button" onClick={() => void load()}>Retry connection</button> : <>
       {status.firstAccount && <p className="account-migration">This is the first local account. It will own the saved rooms created before accounts were added.</p>}

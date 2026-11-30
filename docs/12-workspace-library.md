@@ -25,7 +25,7 @@ The existing room JSON optionally includes metadata with name, nameVersion and u
 
 A summary contains room, name, nameVersion, updatedAt and fileCount. Text/file mutations update the timestamp but retain the name version. Only rename increments nameVersion. File-tree version remains independent, so typing does not cause rename conflicts and naming does not invalidate file operations. A missing room cannot be created accidentally by rename.
 
-All routes retain the existing accepted-origin checks and now require a session. Membership controls discovery/opening and only owners may rename rooms. The [account/access implementation](13-accounts-and-access.md) describes the full enforcement and migration path; expiring invitation tokens remain SHARE-001 work.
+All routes retain the existing accepted-origin checks and now require a session. Membership controls discovery/opening and only owners may rename rooms. The [account/access implementation](13-accounts-and-access.md) describes enforcement and migration; [expiring invitations](14-workspace-invitations.md) grant collaborator membership after explicit acceptance.
 
 ## Code walkthrough
 

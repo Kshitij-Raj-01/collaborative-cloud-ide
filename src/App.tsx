@@ -248,7 +248,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         {room ? <>
           <strong>Room: {room}</strong>
           <span role="status" data-testid="connection-status">{connectionLabel}</span>
-          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Added members can open it in another local browser session.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy invite link</button>
+          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Existing members can open it; create invitations under Manage access.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy workspace link</button>
           <a href="/">Local editor</a>
         </> : <>
           <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
