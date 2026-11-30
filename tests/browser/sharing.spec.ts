@@ -56,3 +56,20 @@ test('failed sharing leaves all local text available and allows retry', async ({
   await expect(page.getByRole('link', { name: 'Open shared workspace' })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Storage unavailable.' })).toHaveCount(0);
 });
+
+test('unreachable or outdated backend gives recovery instructions without losing the local draft', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Code editor' }).fill('keep my work');
+  await page.route('**/api/workspaces', route => route.abort('failed'));
+  await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'Cannot reach the sharing API' }).first();
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('restart npm run dev');
+  await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('keep my work');
+  await expect(page.getByRole('button', { name: 'Share this workspace', exact: true })).toBeEnabled();
+  await page.unroute('**/api/workspaces');
+  await page.route('**/api/workspaces', route => route.fulfill({ status: 200, contentType: 'text/plain', body: 'Old server response' }));
+  await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'incompatible response' }).first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('keep my work');
+});

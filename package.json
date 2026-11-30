@@ -17,7 +17,7 @@
     "test:browser": "playwright test",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",
-    "dev:sync": "tsx server/collaboration.ts"
+    "dev:sync": "tsx watch server/collaboration.ts"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.9.0",

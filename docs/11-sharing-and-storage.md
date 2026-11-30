@@ -10,6 +10,8 @@ Sharing copies the workspace as it was when you clicked. It leaves the original 
 
 Stop and restart the collaboration server, then reopen the same shared URL. Files, folders, metadata versions, deletion markers and Yjs document identities are restored. Undo history is held by each browser session and starts fresh after refresh; it is not restored from disk. Presence is temporary and is never persisted.
 
+If Share reports that it cannot reach the API, check that both services from npm run dev are running and open http://127.0.0.1:5173/. A previously launched backend can remain outdated while Vite updates the frontend. Save local drafts and download important files from any old memory-only rooms before stopping that old process with Ctrl+C, then run npm run dev again. The backend now uses tsx watch so subsequent server source changes reload automatically. Transport errors identify the API address and page origin; incompatible responses explicitly request a restart.
+
 ## Where the code lives
 
 | Mode | Location | What it stores |

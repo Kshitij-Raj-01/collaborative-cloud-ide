@@ -179,13 +179,20 @@ export function Workbench() {
       const response = await fetch(endpoint.replace(/\/workspaces\/.*$/, '/workspaces'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), signal: AbortSignal.timeout(15000),
       });
-      const result = await response.json();
+      let result;
+      try { result = await response.json(); }
+      catch { throw new Error('The collaboration server returned an incompatible response. Restart npm run dev to load the latest server. Your local files are unchanged.'); }
       if (!response.ok) throw new Error(result.error ?? 'Sharing failed. Your local workspace is unchanged.');
       if (typeof result.room !== 'string' || !ROOM_PATTERN.test(result.room)) throw new Error('Invalid server response.');
       setSharedRoom(result.room);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Sharing failed. Your local workspace is unchanged.');
-      throw reason;
+      const failure = reason instanceof TypeError
+        ? new Error(`Cannot reach the sharing API at ${new URL(endpoint).origin}. The server may be stopped, outdated, or rejecting this page’s origin (${location.origin}). Save local drafts and download any old memory-only rooms, then restart npm run dev and open http://127.0.0.1:5173/. Your local files are unchanged.`)
+        : reason instanceof DOMException && reason.name === 'TimeoutError'
+          ? new Error('Sharing timed out. Your local files are unchanged. Check the collaboration server before retrying; the previous request may have created a room.')
+          : reason instanceof Error ? reason : new Error('Sharing failed. Your local workspace is unchanged.');
+      setError(failure.message);
+      throw failure;
     } finally { setSharing(false); }
   };
 
