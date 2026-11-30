@@ -21,7 +21,7 @@ it('serves the same imported workspace after an abrupt server process restart', 
   async function start() {
     child = spawn(process.execPath, ['--import', 'tsx', 'server/collaboration.ts'], {
       cwd: process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, COLLABORATION_PORT: String(port), COLLABORATION_WEB_PORT: '5174', WORKSPACE_DATA_DIR: directory },
+      env: { ...process.env, COLLABORATION_PORT: String(port), COLLABORATION_WEB_PORT: '5174', WORKSPACE_DATA_DIR: directory, COLLABORATION_TEST_LEGACY: '1' },
     });
     child.stdout?.on('data', data => { output = (output + data).slice(-4000); });
     child.stderr?.on('data', data => { output = (output + data).slice(-4000); });

@@ -46,21 +46,23 @@
     "id": "AUTH-001",
     "milestone": "M3",
     "title": "Implement user sessions and project authorization",
-    "status": "todo",
+    "status": "done",
     "requirements": [
       "FR-01",
       "FR-02"
-    ]
+    ],
+    "evidence": "Local registration, hashed sessions, private catalogs, HTTP/document membership checks and live logout/removal revocation tested; see docs/13-accounts-and-access.md. Production identity deployment remains out of scope."
   },
   {
     "id": "SHARE-001",
     "milestone": "M3",
     "title": "Implement invitations and membership revocation",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-10",
       "FR-14"
-    ]
+    ],
+    "evidence": "Owner-only addition of registered collaborators and live membership revocation implemented. Expiring invitation tokens/redemption remain open; see docs/13-accounts-and-access.md."
   },
   {
     "id": "FILE-UI-001",

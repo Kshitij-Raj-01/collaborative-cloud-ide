@@ -2,6 +2,8 @@
 
 Initial release is a local, small trusted-team alpha. It is not an unrestricted public code execution service. Public repository visibility is independent of runtime exposure.
 
+Implemented local account/session and membership enforcement, including HTTP and WebSocket revocation, is documented in [accounts and access](13-accounts-and-access.md). The boundaries below also include future runtime and deployment requirements.
+
 ## Boundaries
 
 1. Browser to control API: authentication, CSRF/Origin checks, validation, limits.

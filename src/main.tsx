@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { Workbench } from './workspace/Workbench';
+import { AuthGate } from './account/AuthGate';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(<Workbench />);
+createRoot(document.getElementById('root')!).render(<AuthGate />);

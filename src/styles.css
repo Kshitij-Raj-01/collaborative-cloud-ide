@@ -97,14 +97,14 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 @media (max-width: 760px) { .workspace { grid-template-columns: minmax(0,1fr); } .sidebar { display: none; } .breadcrumb { display: none; } .topbar { height: 54px; padding: 0 16px; } .version { display: none; } .explorer-toggle { display: none; } .file-tab { padding-inline: 14px; } .editor-topline { padding-right: 8px; } .download-action { font-size: 0; padding: 7px; } .action-divider { margin: 0 4px; } .save-button { padding: 7px; margin-left: 2px; } .editor-actions { gap: 0; } .line-numbers { width: 46px; padding-right: 13px; } .code-input, .line-numbers { font-size: 13px; } .editor-bottom { padding-inline: 12px; } .editor-bottom>span { max-width: 240px; line-height: 1.6; } .statusbar { flex-wrap: wrap; gap: 5px; font-size: 9px; } .statusbar>div { gap: 8px; } .find-bar { padding-inline: 9px; gap: 4px; } }
 
 .collaboration-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 10px 22px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 14px; }
-.collaboration-bar form { display: flex; align-items: center; gap: 6px; }
-.collaboration-bar input { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; width: 175px; font-size: 14px; }
+.collaboration-bar>form { display: flex; align-items: center; gap: 6px; }
+.collaboration-bar>form input { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; width: 175px; font-size: 14px; }
 .collaboration-bar>span { color: var(--muted); font-size: 13px; }
 .collaboration-bar .text-button, .collaboration-bar .save-button { font-size: 14px; }
 .collaboration-bar a { font-size: 14px; text-underline-offset: 3px; }
 .participants { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 9px 22px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--muted); }
 .participant-count { margin-left: auto; }
-@media (max-width: 760px) { .collaboration-bar, .participants { padding-inline: 12px; gap: 8px; } .collaboration-bar>span { width: 100%; } .collaboration-bar form { flex-wrap: wrap; } }
+@media (max-width: 760px) { .collaboration-bar, .participants { padding-inline: 12px; gap: 8px; } .collaboration-bar>span { width: 100%; } .collaboration-bar>form { flex-wrap: wrap; } }
 
 /* The native textarea still owns all input and the local selection/caret. */
 .editor-input-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
@@ -199,3 +199,17 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .topbar .breadcrumb>span, .topbar .breadcrumb>svg { flex-shrink: 0; }
 .topbar .breadcrumb>strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) { .workspace-library { padding: 16px; } .library-list li { padding-inline: 0; gap: 6px; } }
+
+.account-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.account-card { width: min(440px, 100%); padding: 30px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 60px #0002; }
+.account-brand { color: var(--accent); font-size: 14px; }
+.account-card h1 { font-size: 28px; line-height: 1.2; margin: 20px 0 12px; }
+.account-card p { font-size: 14px; line-height: 1.6; color: var(--muted); }
+.account-card label { display: block; margin: 16px 0 8px; font-size: 14px; }
+.account-card input { display: block; width: 100%; margin-top: 8px; padding: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; }
+.account-card small { display: block; color: var(--muted); margin-bottom: 18px; }
+.account-card .save-button { margin-left: 0; padding: 10px 16px; }
+.account-card>.text-button { margin: 16px 0 0; padding-left: 0; }
+.account-card .account-migration { padding: 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); }
+.account-email { overflow-wrap: anywhere; font-size: 12px; }
+.library-list strong { overflow-wrap: anywhere; }

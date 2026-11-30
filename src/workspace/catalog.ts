@@ -1,5 +1,5 @@
 export type WorkspaceMetadata = { name: string; nameVersion: number; updatedAt: string };
-export type WorkspaceSummary = WorkspaceMetadata & { room: string; fileCount: number };
+export type WorkspaceSummary = WorkspaceMetadata & { room: string; fileCount: number; role?: 'owner' | 'collaborator' };
 
 export function validateWorkspaceName(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Enter a workspace name.');

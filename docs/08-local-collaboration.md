@@ -82,7 +82,7 @@ The test runner starts both services. Use npm run dev:web and npm run dev:sync s
 
 ## Limits and next steps
 
-No accounts, authorization, encrypted transport, durable room database, server-side source files, terminal or code execution. Do not expose the prototype through LAN binding, tunnels or public hosting. Origin allowlisting is a local browser guard, not authentication; non-browser local processes can set headers.
+Local [accounts and authorization](13-accounts-and-access.md) and [file-backed persistence](11-sharing-and-storage.md) are now implemented. Encrypted transport, a production room database, executable server source files, terminals and code execution remain future work. The prototype remains loopback-only. Origin checks complement session/membership verification; non-browser processes can set Origin headers.
 
 Retained state is bounded by 32 room slots and a basic 16-active-connection check; these are prototype guards, not hardened quotas. Each incoming WebSocket payload is capped at 2 MiB. Local editor replacements are capped at 100 KiB, but concurrent remote merges can collectively exceed that UI limit; robust server-side document quotas are deferred. Long editing histories also consume memory and storage. Rooms now survive a process restart through the [local persistence adapter](11-sharing-and-storage.md).
 

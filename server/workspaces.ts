@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { WorkspaceStorage, type WorkspaceRecord } from './storage';
 import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
+import type { Identity, IdentityStore } from './identity';
 
 export class WorkspaceStore {
   readonly trees = new Map<string, FileTree>();
@@ -97,6 +98,7 @@ export class WorkspaceStore {
 export async function workspaceRequest(
   request: IncomingMessage, response: ServerResponse, store: WorkspaceStore,
   origins: Set<string>, deleted: (room: string, fileId: string) => void,
+  access?: { actor: Identity; identities: IdentityStore },
 ): Promise<boolean> {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (!path.startsWith('/api/')) return false;
@@ -115,7 +117,9 @@ export async function workspaceRequest(
   if (!match && !importing && !naming) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
   try {
     const room = match?.[1];
-    if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list() })); return true; }
+    if (room) access?.identities.require(room, access.actor.id);
+    if (naming) access?.identities.require(naming[1], access.actor.id, true);
+    if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list().filter(item => !access || access.identities.role(item.room, access.actor.id)).map(item => ({ ...item, ...(access ? { role: access.identities.role(item.room, access.actor.id) } : {}) })) })); return true; }
     if (request.method === 'GET' && room) { const tree = store.get(room); response.end(JSON.stringify({ ...tree, workspace: store.summary(room) })); return true; }
     if (request.method !== 'POST') { response.writeHead(405).end(); return true; }
     if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('JSON required.');
@@ -134,6 +138,7 @@ export async function workspaceRequest(
     }
     if (importing) {
       const room = store.import(body);
+      access?.identities.own(room, access.actor);
       response.writeHead(201).end(JSON.stringify({ room }));
       return true;
     }
@@ -144,7 +149,8 @@ export async function workspaceRequest(
     response.end(JSON.stringify(tree));
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Invalid file operation.';
-    response.writeHead(message.startsWith('Workspace changed.') ? 409 : message === 'Workspace not found.' ? 404 : 400).end(JSON.stringify({ error: message }));
+    const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : message.startsWith('Workspace changed.') ? 409 : message === 'Workspace not found.' ? 404 : 400;
+    response.writeHead(status).end(JSON.stringify({ error: message }));
   }
   return true;
 }

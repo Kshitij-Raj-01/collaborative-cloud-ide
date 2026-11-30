@@ -1,0 +1,34 @@
+import { useRef, useState } from 'react';
+import { apiBase } from './client';
+type Member = { id: string; email: string; role: string };
+export function AccessPanel({ room }: { room: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [data, setData] = useState<{ owner: boolean; members: Member[] } | null>(null);
+  const [error, setError] = useState(''); const [email, setEmail] = useState(''); const [busy, setBusy] = useState(false);
+  const request = async (action?: string, body?: unknown) => {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/members${action === 'remove' ? '/remove' : ''}`, {
+        credentials: 'include', method: action ? 'POST' : 'GET', cache: 'no-store',
+        ...(action ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15000),
+      });
+      const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Access request failed.');
+      setData(result); if (action === 'add') setEmail('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load members.'); }
+    finally { setBusy(false); }
+  };
+  return <><button className="text-button" onClick={() => { dialog.current?.showModal(); void request(); }}>Manage access</button>
+    <dialog className="workspace-library" ref={dialog} aria-label="Workspace access">
+      <div className="library-heading"><h2>Workspace access</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close access</button></div>
+      <p className="library-description">Only members can open this workspace. Copying its URL does not grant access.</p>
+      {error && <p role="alert" className="file-error">{error}</p>}
+      {data?.owner && <form className="file-form" onSubmit={event => { event.preventDefault(); void request('add', { email }); }}>
+        <label>Collaborator email<input type="email" aria-label="Collaborator email" value={email} onChange={event => setEmail(event.target.value)} required disabled={busy} /></label>
+        <p className="library-description">Ask your collaborator to create a local account first, then add their email here.</p>
+        <button type="submit" className="save-button" disabled={busy}>Add collaborator</button>
+      </form>}
+      <ul className="library-list">{data?.members.map(member => <li key={member.id}><div><strong>{member.email}</strong><p>{member.role}</p></div>{data.owner && member.role !== 'owner' && <button className="text-button" aria-label={`Remove ${member.email}`} disabled={busy} onClick={() => void request('remove', { userId: member.id })}>Remove</button>}</li>)}</ul>
+      <button className="text-button" disabled={busy} onClick={() => void request()}>Refresh access</button>
+    </dialog>
+  </>;
+}

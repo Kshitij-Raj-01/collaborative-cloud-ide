@@ -77,4 +77,4 @@ Seven additional model cases cover stable rename identity, sibling uniqueness, u
 
 The full suite has 22 model tests and 29 Chromium tests. Run npm run check, npm run build and npm run test:browser. Dedicated test services use ports 5174/1235, leaving an existing development server alone.
 
-No accounts, project permissions, executable server source filesystem, import/export archives, binary files, file moves or code execution yet. Local API origin checks are not authentication. Real OS IME and other desktop-browser validation remain open. Local persistence is implemented; authenticated production storage and filesystem/runtime integration remain.
+Local [accounts and membership permissions](13-accounts-and-access.md) are now implemented. Executable server source filesystem, import/export archives, binary files, file moves and code execution remain future work. Real OS IME and other desktop-browser validation remain open. Local persistence is implemented; production database storage and filesystem/runtime integration remain.

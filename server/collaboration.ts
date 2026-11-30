@@ -3,9 +3,12 @@ import * as Y from 'yjs';
 import { WorkspaceStore, workspaceRequest } from './workspaces';
 import { documentName as nameForFile } from '../src/workspace/files';
 import { WorkspaceStorage } from './storage';
+import { join } from 'node:path';
+import { AccessError, IdentityStore } from './identity';
+import { identityRequest, type Revoke } from './identity-http';
 
-// This prototype is deliberately loopback-only and has no account system.
-// Origin checks prevent ordinary unrelated web pages from joining local rooms.
+// Accounts and membership are enforced on loopback HTTP and document sync.
+// Origin checks also prevent unrelated web pages from using local cookies.
 const port = Number(process.env.COLLABORATION_PORT ?? 1234);
 const webPort = Number(process.env.COLLABORATION_WEB_PORT ?? 5173);
 for (const value of [port, webPort]) {
@@ -14,8 +17,17 @@ for (const value of [port, webPort]) {
 const origins = new Set([`http://127.0.0.1:${webPort}`, `http://localhost:${webPort}`]);
 const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces');
 const workspaces = new WorkspaceStore(storage);
+// Existing editor regression tests explicitly use isolated, non-default ports.
+const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
+if (legacyTests && port === 1234) throw new Error('Legacy test mode is forbidden on the normal development port.');
+const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
+type Context = { sessionHash?: string; userId?: string };
+const active = new Map<string, { room: string; context: Context; close: () => void }>();
+const revoke: Revoke = filter => {
+  for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
+};
 let storageFailed = false;
-const server = new Server({
+const server = new Server<Context>({
   port,
   address: '127.0.0.1',
   quiet: true,
@@ -32,30 +44,46 @@ const server = new Server({
   async onConnect({ documentName, requestHeaders, instance }) {
     if (storageFailed) throw new Error('Workspace storage unavailable. Keep local copies and restart the server.');
     if (!origins.has(requestHeaders.get('origin') ?? '')) throw new Error('Local editor origin required');
-    workspaces.resolveDocument(documentName);
     if (instance.getConnectionsCount() >= 16) throw new Error('Local connection limit reached');
 
   },
+  async onAuthenticate({ documentName, requestHeaders }) {
+    const room = documentName.split('~')[0];
+    const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
+    if (actor) identities!.require(room, actor.id);
+    workspaces.resolveDocument(documentName);
+    return actor ? { sessionHash: actor.sessionHash, userId: actor.id } : {};
+  },
   async onRequest({ request, response, instance }) {
-    if (storageFailed) {
-      const origin = request.headers.origin ?? '';
-      if (origins.has(origin)) response.setHeader('Access-Control-Allow-Origin', origin);
-      response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
+    try {
+      if (await identityRequest(request, response, identities, origins, revoke)) throw null;
+      if (!(request.url ?? '').startsWith('/api/')) return;
+      if (storageFailed) {
+        response.writeHead(503).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
+        throw null;
+      }
+      const actor = identities?.fromCookie(request.headers.cookie);
+      if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
+        instance.closeConnections(nameForFile(room, id));
+      }, actor ? { actor, identities: identities! } : undefined)) throw null;
+    } catch (error) {
+      if (error === null) throw null;
+      response.writeHead(error instanceof AccessError ? error.status : 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error instanceof AccessError ? error.message : 'Account service unavailable. Preserve open work and check the server.' }));
       throw null;
     }
-    if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
-      instance.closeConnections(nameForFile(room, id));
-    })) throw null;
   },
-  async beforeHandleMessage({ documentName }) {
+  async beforeHandleMessage({ documentName, context }) {
     if (storageFailed) throw new Error('Workspace storage unavailable.');
+    if (identities) { const actor = identities.fromHash(context.sessionHash ?? ''); identities.require(documentName.split('~')[0], actor.id); }
     workspaces.resolveDocument(documentName);
   },
-  async connected({ connection }) {
+  async connected({ connection, context, socketId, documentName }) {
+    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
     // Ask each already connected peer to republish its own presence, instead of
     // trusting stale equal-clock entries on the reconnecting client.
     connection.document.broadcastStateless('presence:refresh');
   },
+  async onDisconnect({ socketId, documentName }) { active.delete(`${socketId}:${documentName}`); },
   async onLoadDocument({ documentName, document }) {
     const state = workspaces.loadDocument(documentName);
     if (state?.length) Y.applyUpdate(document, state);
@@ -76,6 +104,11 @@ const server = new Server({
 });
 
 await server.listen();
+const expiry = setInterval(() => {
+  if (!identities) return;
+  for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
+}, 5000);
+expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => { void server.destroy().then(() => process.exit(0)); });

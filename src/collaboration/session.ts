@@ -22,7 +22,7 @@ export class CollaborationSession {
     private readonly peopleChanged: (people: Participant[]) => void,
   ) {
     this.socket = new HocuspocusProviderWebsocket({
-      url: import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234',
+      url: import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`,
       autoConnect: false,
       minDelay: 200,
       maxDelay: 2000,
@@ -30,9 +30,13 @@ export class CollaborationSession {
     this.provider = new HocuspocusProvider({
       websocketProvider: this.socket,
       name: room,
+      token: 'session-cookie',
       document: model.doc,
       onDisconnect: () => { this.connected = false; this.synced = false; this.report(); },
-      onClose: () => { this.connected = false; this.synced = false; this.report(); },
+      onClose: ({ event }) => {
+        if (event.reason === 'Session or workspace access ended.') { this.rejected = true; this.socket.disconnect(); }
+        this.connected = false; this.synced = false; this.report();
+      },
       onStatus: ({ status }) => { this.connected = status === 'connected'; if (!this.connected) this.synced = false; this.report(); },
       onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },
       onUnsyncedChanges: ({ number }) => { this.pending = number; this.report(); },

@@ -24,6 +24,7 @@
     "tests",
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.auth.config.ts",
     "server"
   ]
 }

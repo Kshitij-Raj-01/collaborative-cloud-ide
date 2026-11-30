@@ -20,7 +20,7 @@ export function WorkspaceLibrary({ apiBase, room, onRename }: Props) {
     if (busy.current) return;
     busy.current = true; setLoading(true);
     try {
-      const response = await fetch(`${apiBase}/api/workspaces`, { cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
+      const response = await fetch(`${apiBase}/api/workspaces`, { credentials: 'include', cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok || !Array.isArray(result.workspaces)) throw new Error(result.error ?? 'Saved workspaces are unavailable. Restart npm run dev if the server is outdated.');
       setItems(result.workspaces);
@@ -44,7 +44,7 @@ export function WorkspaceLibrary({ apiBase, room, onRename }: Props) {
     try {
       const nextName = validateWorkspaceName(name);
       const response = await fetch(`${apiBase}/api/workspaces/${editing.room}/name`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: nextName, version: editing.nameVersion }), signal: AbortSignal.timeout(15000),
       });
       const result = await response.json();
@@ -77,7 +77,7 @@ export function WorkspaceLibrary({ apiBase, room, onRename }: Props) {
           <div><a href={`/?room=${encodeURIComponent(item.room)}`} aria-current={item.room === room ? 'page' : undefined}>{item.name}</a>{item.room === room && <span className="current-workspace">Current</span>}
             <p>{item.fileCount} file{item.fileCount === 1 ? '' : 's'} · {new Date(item.updatedAt).getTime() === 0 ? 'Saved earlier' : `Updated ${new Date(item.updatedAt).toLocaleString()}`}</p>
             <code>{item.room}</code>
-          </div><button className="text-button" aria-label={`Rename workspace ${item.room}`} disabled={saving} onClick={() => { setEditing(item); setName(item.name); setError(''); }}>Rename</button>
+          </div>{item.role !== 'collaborator' && <button className="text-button" aria-label={`Rename workspace ${item.room}`} disabled={saving} onClick={() => { setEditing(item); setName(item.name); setError(''); }}>Rename</button>}
         </li>)}
       </ul>
       {!loading && !error && !items.length && <p className="library-empty">No shared workspaces yet. Share your local workspace or create a shared room to get started.</p>}

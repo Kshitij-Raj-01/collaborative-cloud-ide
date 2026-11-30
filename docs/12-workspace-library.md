@@ -1,6 +1,6 @@
 # Saved workspaces and names
 
-Date: 2026-11-30. This is the local project-discovery slice of M3. Account-scoped projects and permissions are still pending; this list includes all shared rooms on the local server.
+Date: 2026-11-30. This is the local project-discovery slice of M3. The subsequent [account/access implementation](13-accounts-and-access.md) now scopes the list to the signed-in user's memberships and restricts naming to owners.
 
 ## Requirements and behavior
 
@@ -25,7 +25,7 @@ The existing room JSON optionally includes metadata with name, nameVersion and u
 
 A summary contains room, name, nameVersion, updatedAt and fileCount. Text/file mutations update the timestamp but retain the name version. Only rename increments nameVersion. File-tree version remains independent, so typing does not cause rename conflicts and naming does not invalidate file operations. A missing room cannot be created accidentally by rename.
 
-All routes retain the existing accepted-origin checks. There is no account ownership yet; any allowed local editor session can list and rename rooms. This implements local discovery and naming, not the full FR-02 acceptance gate that requires user isolation. Authentication remains AUTH-001 and invitation permissions remain SHARE-001.
+All routes retain the existing accepted-origin checks and now require a session. Membership controls discovery/opening and only owners may rename rooms. The [account/access implementation](13-accounts-and-access.md) describes the full enforcement and migration path; expiring invitation tokens remain SHARE-001 work.
 
 ## Code walkthrough
 
@@ -39,4 +39,4 @@ All routes retain the existing accepted-origin checks. There is no account owner
 
 Model tests cover name validation, stale renames, stable room and CRDT identities, legacy room records and disk-write failure. The real-process restart test verifies both the named room and catalog survive abrupt restart. Browser cases cover naming/reopening from a separate local editor, modal Escape and narrow layout, concurrent rename review, retry after network failure and origin rejection. Existing editor/collaboration tests remain regression checks.
 
-The list is bounded by the existing 32-room server limit. It loads when opened and when Refresh list is clicked; it is not a live activity feed. Last update means a server state write, not a separate user-issued Save action. Search, project deletion, owner-only naming, account-scoped discovery and production database storage remain future work.
+The list is bounded by the existing 32-room server limit. It loads when opened and when Refresh list is clicked; it is not a live activity feed. Last update means a server state write, not a separate user-issued Save action. Search, project deletion and production database storage remain future work. Owner-only naming and account-scoped discovery are now implemented.

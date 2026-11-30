@@ -1,0 +1,59 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AccessError, IdentityStore } from './identity';
+
+export type Revoke = (filter: { sessionHash?: string; room?: string; userId?: string }) => void;
+const attempts = new Map<string, { count: number; until: number }>();
+export async function identityRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, origins: Set<string>, revoke: Revoke): Promise<boolean> {
+  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  if (!path.startsWith('/api/')) return false;
+  const origin = request.headers.origin ?? '';
+  if (!origins.has(origin)) throw new AccessError('Local editor origin required.', 403);
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Access-Control-Allow-Credentials', 'true');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader('Vary', 'Origin');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Content-Type', 'application/json');
+  if (request.method === 'OPTIONS') { response.writeHead(204).end(); return true; }
+  if (path === '/api/auth/me' && request.method === 'GET') {
+    let user = null;
+    try { const actor = identities?.fromCookie(request.headers.cookie); if (actor) user = { id: actor.id, email: actor.email, legacyOwner: actor.legacyOwner }; } catch (error) { if (!(error instanceof AccessError)) throw error; }
+    response.end(JSON.stringify({ enabled: !!identities, firstAccount: identities?.firstAccount ?? false, user })); return true;
+  }
+  if (!identities) return false;
+  const members = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/members(?:\/(remove))?$/.exec(path);
+  if (!path.startsWith('/api/auth/') && !members) return false;
+  if (members && request.method === 'GET' && !members[2]) {
+    response.end(JSON.stringify(identities.members(members[1], identities.fromCookie(request.headers.cookie)))); return true;
+  }
+  if (request.method !== 'POST') throw new AccessError('Unsupported account request.', 405);
+  if (!request.headers['content-type']?.startsWith('application/json')) throw new AccessError('JSON required.', 400);
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const chunk of request) { size += chunk.length; if (size > 4096) throw new AccessError('Account request too large.', 413); chunks.push(Buffer.from(chunk)); }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AccessError('Invalid JSON.', 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccessError('Invalid account request.', 400);
+  if (path === '/api/auth/register' || path === '/api/auth/login') {
+    const ip = request.socket.remoteAddress ?? 'local'; const now = Date.now();
+    for (const [key, window] of attempts) if (window.until <= now) attempts.delete(key);
+    const window = attempts.get(ip) ?? { count: 0, until: now + 60000 };
+    attempts.set(ip, window);
+    if (++window.count > 30) throw new AccessError('Too many sign-in attempts. Wait one minute.', 429);
+    const result = path.endsWith('/register') ? await identities.register(body.email, body.password) : await identities.login(body.email, body.password);
+    response.setHeader('Set-Cookie', `coderoom_session=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
+    response.end(JSON.stringify({ user: result.user })); return true;
+  }
+  const actor = identities.fromCookie(request.headers.cookie);
+  if (path === '/api/auth/logout') {
+    identities.logout(actor); revoke({ sessionHash: actor.sessionHash });
+    response.setHeader('Set-Cookie', 'coderoom_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    response.end(JSON.stringify({ ok: true })); return true;
+  }
+  if (members) {
+    if (members[2]) { identities.remove(members[1], actor, body.userId); revoke({ room: members[1], userId: body.userId }); }
+    else identities.add(members[1], actor, body.email);
+    response.end(JSON.stringify(identities.members(members[1], actor))); return true;
+  }
+  throw new AccessError('Unknown account route.', 404);
+}

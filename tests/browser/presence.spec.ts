@@ -99,9 +99,11 @@ test('empty final lines, emoji and tabs are measured without corrupting input', 
     await expect(editor(b)).toHaveValue(content);
     await select(b, content.length);
     await expectCaret(a, content.length);
+    const emptyLine = await a.getByTestId('remote-caret').boundingBox();
     // Before and after a tab should differ by exactly a two-space tab stop.
     await select(b, content.indexOf('World'));
-    await expect(a.getByTestId('remote-caret')).toHaveCount(1);
+    // Wait for the new remote selection to be painted before measuring it.
+    await expect.poll(async () => (await a.getByTestId('remote-caret').boundingBox())?.x).toBeGreaterThan(emptyLine!.x + 5);
     const afterTab = await a.getByTestId('remote-caret').boundingBox();
     await select(b, content.indexOf('\t'));
     await expect.poll(async () => (await a.getByTestId('remote-caret').boundingBox())?.x).toBeLessThan(afterTab!.x - 5);

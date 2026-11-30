@@ -1,6 +1,6 @@
 # Sharing a workspace and retaining shared code
 
-Date: 2026-11-30. Local development implementation; accounts and runtime execution remain future work.
+Date: 2026-11-30. Local development implementation. [Accounts and access checks](13-accounts-and-access.md) have since been added; runtime execution remains future work.
 
 ## Try it
 

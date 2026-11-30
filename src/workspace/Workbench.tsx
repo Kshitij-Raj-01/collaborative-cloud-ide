@@ -8,14 +8,16 @@ import type { FileBuffer } from './buffer';
 import { validateSnapshot } from './snapshot';
 import { WorkspaceLibrary } from './WorkspaceLibrary';
 import type { WorkspaceSummary } from './catalog';
+import { apiBase, type Account } from '../account/client';
+import { AccessPanel } from '../account/AccessPanel';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
 type InitialWorkspace = { tree: FileTree; contents: Record<string, string>; notice: string };
 
-function localWorkspace(): InitialWorkspace {
+function localWorkspace(key = LOCAL_KEY, allowLegacy = false): InitialWorkspace {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY);
+    const raw = localStorage.getItem(key) ?? (allowLegacy ? localStorage.getItem(LOCAL_KEY) : null);
     if (raw) {
       const value = JSON.parse(raw);
       if (!value || !Number.isInteger(value.tree?.version) || !Array.isArray(value.tree?.entries) || value.tree.entries.length > 64 || !value.contents || typeof value.contents !== 'object') throw new Error('Invalid draft');
@@ -41,7 +43,7 @@ function localWorkspace(): InitialWorkspace {
       }
       return { ...value, notice: 'Restored your browser workspace. Undo history starts fresh.' };
     }
-    const legacy = localStorage.getItem('coderoom.local.main.v1');
+    const legacy = key === LOCAL_KEY || allowLegacy ? localStorage.getItem('coderoom.local.main.v1') : null;
     return { tree: initialTree(), contents: { main: legacy ? JSON.parse(legacy).text : SAMPLE }, notice: legacy ? 'Restored your browser draft.' : '' };
   } catch { return { tree: initialTree(), contents: { main: SAMPLE }, notice: 'Stored workspace unavailable. Starting a new local workspace.' }; }
 }
@@ -52,10 +54,13 @@ function downloadText(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Workbench() {
+export function Workbench({ account, onSignOut }: { account?: Account | null; onSignOut?: () => Promise<void> }) {
+  const localKey = account ? `${LOCAL_KEY}.${account.id}` : LOCAL_KEY;
   const room = new URLSearchParams(location.search).get('room');
+  const [backupFailure, setBackupFailure] = useState(false);
+  const [signoutBackup] = useState(() => { try { return room && account ? localStorage.getItem(`coderoom.signout.${account.id}.${room}`) : null; } catch { return null; } });
   const invalid = !!room && !ROOM_PATTERN.test(room);
-  const [initial] = useState<InitialWorkspace>(() => room ? { tree: initialTree(), contents: {}, notice: '' } : localWorkspace());
+  const [initial] = useState<InitialWorkspace>(() => room ? { tree: initialTree(), contents: {}, notice: '' } : localWorkspace(localKey, account?.legacyOwner));
   const [tree, setTree] = useState(initial.tree);
   const treeRef = useRef(tree); treeRef.current = tree;
   const buffers = useRef(new Map<string, FileBuffer>());
@@ -83,7 +88,6 @@ export function Workbench() {
     buffers.current.set(currentKey, { model: new EditorDocument(text), saved: text, notice: initial.notice });
   }
   const buffer = buffers.current.get(currentKey)!;
-  const apiBase = (import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234').replace(/^ws/, 'http');
   const endpoint = apiBase + `/api/workspaces/${room}/files`;
 
   const accept = (next: FileTree & { workspace?: WorkspaceSummary }) => {
@@ -102,7 +106,7 @@ export function Workbench() {
       if (busy) return;
       busy = true;
       try {
-        const response = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' });
+        const response = await fetch(endpoint, { credentials: 'include', signal: controller.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Could not load workspace files.');
         const next = await response.json() as FileTree;
         if (next.version < treeRef.current.version) throw new Error('The server workspace reset. Download open buffers, then refresh.');
@@ -146,7 +150,7 @@ export function Workbench() {
     try {
       let next: FileTree;
       if (room) {
-        const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: treeRef.current.version, operation }) });
+        const response = await fetch(endpoint, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: treeRef.current.version, operation }) });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error ?? 'File operation failed.');
         next = data;
@@ -169,26 +173,26 @@ export function Workbench() {
       buffer.saved = buffer.model.value;
     } else {
       const contents = Object.fromEntries(tree.entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
-      localStorage.setItem(LOCAL_KEY, JSON.stringify({ tree, contents }));
+      localStorage.setItem(localKey, JSON.stringify({ tree, contents }));
       for (const item of buffers.current.values()) item.saved = item.model.value;
       savedVersion.current = tree.version;
     }
   };
 
-  const share = async () => {
+  const share = async (empty = false) => {
     if (room || sharing) return;
     setSharing(true); setError('');
     try {
       const entries = treeRef.current.entries.filter(entry => !entry.deleted);
       const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
-      const snapshot = { entries, contents };
+      const snapshot = empty ? { entries: initialTree().entries, contents: { main: '' } } : { entries, contents };
       validateSnapshot(snapshot);
       if ([...buffers.current].some(([id, item]) => item.recoveryText && recoveryDownloads.current.get(id) !== item.recoveryText)) throw new Error('Download recovered input before sharing so it is preserved when the shared room opens.');
       // Preserve the complete local source before navigating to its shared copy.
       try { save(); }
       catch { throw new Error('Could not save a local backup. Free browser storage and retry sharing. Your open files are still available.'); }
       const response = await fetch(endpoint.replace(/\/workspaces\/.*$/, '/workspaces'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), signal: AbortSignal.timeout(15000),
+        credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), signal: AbortSignal.timeout(15000),
       });
       let result;
       try { result = await response.json(); }
@@ -247,5 +251,12 @@ export function Workbench() {
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <AccessPanel room={room} />}<button className="text-button" onClick={() => {
+    try {
+      if (!room) save();
+      else localStorage.setItem(`coderoom.signout.${account.id}.${room}`, JSON.stringify({ tree: treeRef.current, buffers: Object.fromEntries([...buffers.current].map(([id, item]) => [id, { text: item.model.value, recoveryText: item.recoveryText }])) }));
+      void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.'));
+    } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
+  }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} accountControls={accountControls} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }
