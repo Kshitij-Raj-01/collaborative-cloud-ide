@@ -1,5 +1,7 @@
 import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
+import { WorkspaceStore, workspaceRequest } from './workspaces';
+import { documentName as nameForFile } from '../src/workspace/files';
 
 // This prototype is deliberately loopback-only and has no account system.
 // Origin checks prevent ordinary unrelated web pages from joining local rooms.
@@ -10,6 +12,7 @@ for (const value of [port, webPort]) {
 }
 const origins = new Set([`http://127.0.0.1:${webPort}`, `http://localhost:${webPort}`]);
 const rooms = new Map<string, Uint8Array>();
+const workspaces = new WorkspaceStore();
 const server = new Server({
   port,
   address: '127.0.0.1',
@@ -26,11 +29,17 @@ const server = new Server({
   },
   async onConnect({ documentName, requestHeaders, instance }) {
     if (!origins.has(requestHeaders.get('origin') ?? '')) throw new Error('Local editor origin required');
-    if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(documentName)) throw new Error('Invalid room name');
-    if (!rooms.has(documentName) && rooms.size >= 32) throw new Error('Local room limit reached; restart server');
+    workspaces.resolveDocument(documentName);
     if (instance.getConnectionsCount() >= 16) throw new Error('Local connection limit reached');
-    // Reserve the room synchronously so parallel first joins cannot bypass limit.
-    if (!rooms.has(documentName)) rooms.set(documentName, new Uint8Array());
+
+  },
+  async onRequest({ request, response, instance }) {
+    if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
+      instance.closeConnections(nameForFile(room, id));
+    })) throw null;
+  },
+  async beforeHandleMessage({ documentName }) {
+    workspaces.resolveDocument(documentName);
   },
   async connected({ connection }) {
     // Ask each already connected peer to republish its own presence, instead of

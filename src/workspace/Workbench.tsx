@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from 'react';
+import { FileCode2, FolderOpen, Plus, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
+import { EditorView } from '../App';
+import { EditorDocument, MAX_BYTES } from '../editor/document';
+import { ROOM_PATTERN } from '../collaboration/session';
+import { applyFileOperation, initialTree, entryPath, validateName, type Entry, type FileTree, type FileOperation } from './files';
+import type { FileBuffer } from './buffer';
+
+const LOCAL_KEY = 'coderoom.workspace.local.v1';
+const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
+type InitialWorkspace = { tree: FileTree; contents: Record<string, string>; notice: string };
+
+function localWorkspace(): InitialWorkspace {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    if (raw) {
+      const value = JSON.parse(raw);
+      if (!value || !Number.isInteger(value.tree?.version) || !Array.isArray(value.tree?.entries) || value.tree.entries.length > 64 || !value.contents || typeof value.contents !== 'object') throw new Error('Invalid draft');
+      const ids = new Set<string>();
+      for (const entry of value.tree.entries) {
+        if (!entry || typeof entry.id !== 'string' || ids.has(entry.id) || typeof entry.name !== 'string' || !['file', 'folder'].includes(entry.kind) || typeof entry.deleted !== 'boolean') throw new Error('Invalid draft');
+        validateName(entry.name);
+        if (typeof entry.parentId !== 'string' && entry.parentId !== null) throw new Error('Invalid parent');
+        if (value.tree.entries.some((other: Entry) => other !== entry && !other.deleted && !entry.deleted && other.parentId === entry.parentId && other.name?.toLowerCase() === entry.name.toLowerCase())) throw new Error('Duplicate stored name');
+        ids.add(entry.id);
+        if (entry.kind === 'file' && typeof value.contents[entry.id] !== 'string') throw new Error('Invalid draft');
+        if (new TextEncoder().encode(value.contents[entry.id] ?? '').length > MAX_BYTES) throw new Error('Oversized draft');
+      }
+      for (const entry of value.tree.entries) {
+        if (entry.parentId !== null && !value.tree.entries.some((parent: Entry) => parent.id === entry.parentId && parent.kind === 'folder' && (entry.deleted || !parent.deleted))) throw new Error('Invalid folder');
+        const visited = new Set<string>();
+        let current: Entry | undefined = entry;
+        while (current) {
+          if (visited.has(current.id)) throw new Error('Invalid folder cycle');
+          visited.add(current.id);
+          current = value.tree.entries.find((parent: Entry) => parent.id === current!.parentId);
+        }
+      }
+      return { ...value, notice: 'Restored your browser workspace. Undo history starts fresh.' };
+    }
+    const legacy = localStorage.getItem('coderoom.local.main.v1');
+    return { tree: initialTree(), contents: { main: legacy ? JSON.parse(legacy).text : SAMPLE }, notice: legacy ? 'Restored your browser draft.' : '' };
+  } catch { return { tree: initialTree(), contents: { main: SAMPLE }, notice: 'Stored workspace unavailable. Starting a new local workspace.' }; }
+}
+
+function downloadText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a'); link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function Workbench() {
+  const room = new URLSearchParams(location.search).get('room');
+  const invalid = !!room && !ROOM_PATTERN.test(room);
+  const [initial] = useState<InitialWorkspace>(() => room ? { tree: initialTree(), contents: {}, notice: '' } : localWorkspace());
+  const [tree, setTree] = useState(initial.tree);
+  const treeRef = useRef(tree); treeRef.current = tree;
+  const buffers = useRef(new Map<string, FileBuffer>());
+  const savedVersion = useRef(tree.version);
+  const [active, setActive] = useState<string | null>('main');
+  const [tabs, setTabs] = useState<string[]>(['main']);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const [form, setForm] = useState<{ kind: 'file' | 'folder' | 'rename' | 'delete'; target?: string } | null>(null);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [connectionError, setConnectionError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [treeReady, setTreeReady] = useState(!room);
+  const live = tree.entries.filter(entry => !entry.deleted);
+  const file = live.find(entry => entry.id === active && entry.kind === 'file') ?? null;
+  const currentKey = file?.id ?? '__empty__';
+  if (!buffers.current.has(currentKey)) {
+    let text = initial.contents[currentKey] ?? '';
+    if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BYTES) text = SAMPLE;
+    buffers.current.set(currentKey, { model: new EditorDocument(text), saved: text, notice: initial.notice });
+  }
+  const buffer = buffers.current.get(currentKey)!;
+  const endpoint = (import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234').replace(/^ws/, 'http') + `/api/workspaces/${room}/files`;
+
+  const accept = (next: FileTree) => {
+    if (next.version < treeRef.current.version) return;
+    if (next.version !== treeRef.current.version) { treeRef.current = next; setTree(next); }
+    setTreeReady(true);
+    setConnectionError('');
+  };
+
+  useEffect(() => {
+    if (!room || invalid) return;
+    const controller = new AbortController();
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const response = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not load workspace files.');
+        const next = await response.json() as FileTree;
+        if (next.version < treeRef.current.version) throw new Error('The server workspace reset. Download open buffers, then refresh.');
+        accept(next);
+      } catch (reason) {
+        if (!controller.signal.aborted) setConnectionError(reason instanceof Error ? reason.message : 'Workspace connection failed. Restart npm run dev if the server is outdated.');
+      } finally { busy = false; }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 750);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [endpoint, invalid, room]);
+
+  useEffect(() => {
+    const ids = new Set(tree.entries.filter(entry => !entry.deleted && entry.kind === 'file').map(entry => entry.id));
+    setTabs(current => current.filter(id => ids.has(id)));
+    if (active && !ids.has(active)) setActive(null);
+    if (folder && !tree.entries.some(entry => entry.id === folder && entry.kind === 'folder' && !entry.deleted)) setFolder(null);
+  }, [tree, active, folder]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (treeRef.current.version !== savedVersion.current || [...buffers.current.values()].some(buffer => buffer.model.value !== buffer.saved || buffer.recoveryText)) {
+        event.preventDefault(); event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => { window.removeEventListener('beforeunload', warn); };
+  }, []);
+
+  const open = (id: string) => { setTabs(current => current.includes(id) ? current : [...current, id]); setActive(id); };
+  const close = (id: string) => {
+    const remaining = tabs.filter(tab => tab !== id);
+    setTabs(remaining);
+    if (active === id) setActive(remaining.at(-1) ?? null);
+    // Buffer/model remains cached. Closing a tab never discards unsaved text or history.
+  };
+  const mutate = async (operation: FileOperation) => {
+    setPending(true); setError('');
+    try {
+      let next: FileTree;
+      if (room) {
+        const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: treeRef.current.version, operation }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? 'File operation failed.');
+        next = data;
+      } else next = applyFileOperation(treeRef.current, operation, crypto.randomUUID());
+      const added = next.entries.find(entry => !treeRef.current.entries.some(old => old.id === entry.id));
+      accept(next);
+      if (added?.kind === 'file') open(added.id);
+      if (added?.kind === 'folder') { setFolder(added.id); setExpanded(current => new Set([...current, added.id])); }
+      if (operation.type === 'create' && operation.parentId) setExpanded(current => new Set([...current, operation.parentId!]));
+      if (operation.type === 'delete' && operation.id === folder) setFolder(null);
+      setForm(null); setName('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'File operation failed.'); }
+    finally { setPending(false); }
+  };
+
+  const save = () => {
+    if (room) {
+      if (!file) return;
+      localStorage.setItem(`coderoom.snapshot.${room}.${file.id}`, JSON.stringify({ text: buffer.model.value, name: file.name, version: 1 }));
+      buffer.saved = buffer.model.value;
+    } else {
+      const contents = Object.fromEntries(tree.entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
+      localStorage.setItem(LOCAL_KEY, JSON.stringify({ tree, contents }));
+      for (const item of buffers.current.values()) item.saved = item.model.value;
+      savedVersion.current = tree.version;
+    }
+  };
+
+  const renderEntries = (parentId: string | null, depth = 0): React.ReactNode => live.filter(entry => entry.parentId === parentId).sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.name.localeCompare(b.name)).map(entry => <div key={entry.id}>
+    <div className={`tree-row ${entry.id === active || (entry.kind === 'folder' && entry.id === folder) ? 'selected' : ''}`} style={{ paddingLeft: 6 + Math.min(depth, 6) * 14 }}>
+      <button className="tree-entry" aria-label={`${entry.kind === 'file' ? 'Open' : 'Folder'} ${entryPath(live, entry.id)}`} aria-expanded={entry.kind === 'folder' ? expanded.has(entry.id) : undefined} onClick={() => {
+        if (entry.kind === 'file') open(entry.id);
+        else { setFolder(entry.id); setExpanded(current => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next; }); }
+      }}>{entry.kind === 'file' ? <FileCode2 size={15} /> : <FolderOpen size={15} />}<span>{entry.name}</span></button>
+      <button className="icon-button tree-action" aria-label={`Rename ${entry.name}`} disabled={pending || !treeReady} onClick={() => { setForm({ kind: 'rename', target: entry.id }); setName(entry.name); }}><Pencil size={12} /></button>
+      <button className="icon-button tree-action" aria-label={`Delete ${entry.name}`} disabled={pending || !treeReady} onClick={() => setForm({ kind: 'delete', target: entry.id })}><Trash2 size={12} /></button>
+    </div>
+    {entry.kind === 'folder' && expanded.has(entry.id) && renderEntries(entry.id, depth + 1)}
+  </div>);
+
+  const recovered = [...buffers.current].filter(([id, item]) => id !== '__empty__' && (tree.entries.some(entry => entry.id === id && entry.deleted) || item.recoveryText));
+  const explorer = <>
+    <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
+    {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : 'File details'} onSubmit={event => {
+      event.preventDefault();
+      void mutate(form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });
+    }}>
+      <label>{form.kind === 'delete' ? `Delete ${live.find(entry => entry.id === form.target)?.name ?? 'entry'}? Open buffers remain downloadable.` : form.kind === 'rename' ? 'Rename entry' : `New ${form.kind}`}
+        {form.kind !== 'delete' && <input autoFocus aria-label="Entry name" value={name} maxLength={100} onChange={event => setName(event.target.value)} required />}
+      </label>
+      {(form.kind === 'file' || form.kind === 'folder') && <label>Parent folder<select aria-label="Parent folder" value={folder ?? ''} onChange={event => setFolder(event.target.value || null)}><option value="">Workspace root</option>{live.filter(entry => entry.kind === 'folder').map(entry => <option key={entry.id} value={entry.id}>{entryPath(live, entry.id)}</option>)}</select></label>}
+      <div><button className="save-button" disabled={pending} type="submit">{pending ? 'Working...' : form.kind === 'delete' ? 'Confirm delete' : form.kind === 'rename' ? 'Rename' : 'Create'}</button><button className="text-button" type="button" onClick={() => setForm(null)}>Cancel</button></div>
+    </form>}
+    {(error || connectionError) && <p role="alert" className="file-error">{error || connectionError}</p>}
+    <div className="file-tree">{renderEntries(null)}{!live.length && <p>No files yet. Create a file to begin.</p>}</div>
+    {!!recovered.length && <div className="recovery-list"><strong>Recovered buffers</strong>{recovered.map(([id, item]) => <button className="text-button" key={id} onClick={() => downloadText(tree.entries.find(entry => entry.id === id)?.name ?? 'recovered.txt', item.recoveryText ?? item.model.value)}>Download {tree.entries.find(entry => entry.id === id)?.name ?? 'interrupted input'}</button>)}</div>}
+    <p className="file-storage-note">{room ? 'Shared in server memory. Download files before stopping the server.' : 'Save draft stores this workspace in your browser.'}</p>
+  </>;
+  const tabBar = <div className="workspace-tabs" role="tablist" aria-label="Open files">{tabs.map(id => {
+    const entry = live.find(item => item.id === id); if (!entry) return null;
+    return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
+  })}</div>;
+  return <EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onViewState={state => Object.assign(buffer, state)} />;
+}

@@ -63,15 +63,29 @@
     ]
   },
   {
+    "id": "FILE-UI-001",
+    "milestone": "M3",
+    "title": "Logical workspace files, folders, tabs and session recovery",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-06",
+      "FR-15"
+    ],
+    "evidence": "Independent Yjs documents, cached per-file undo, versioned metadata API and recovery downloads. See docs/10-workspace-files.md."
+  },
+  {
     "id": "FILES-001",
     "milestone": "M3",
     "title": "Add stable file identities, shared-state persistence and explicit external-change conflicts",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-04",
       "FR-09",
       "FR-12"
-    ]
+    ],
+    "evidence": "Stable logical file identities and shared metadata implemented. Durable shared checkpoints and filesystem reconciliation remain open; see docs/10-workspace-files.md."
   },
   {
     "id": "RUNTIME-001",

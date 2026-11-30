@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** local editor and loopback browser-to-browser collaboration implemented. Accounts, durable shared storage, project files and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, and logical files/folders/tabs implemented. Accounts, durable shared storage, server filesystem and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -25,8 +25,9 @@ A browser development environment for small teams to edit, run, and preview a pr
 7. [Delivery plan and acceptance tests](docs/06-delivery.md)
 8. [Git and contribution workflow](CONTRIBUTING.md)
 9. [Current custom-editor decision](docs/adr/0002-custom-editor-yjs.md)
-10. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
-11. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
+10. [Files, folders and tabs walkthrough](docs/10-workspace-files.md)
+11. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
+12. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
 
 ## Local checks
 

@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src/editor",
+    "test": "vitest run src/editor src/workspace",
     "test:browser": "playwright test",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",
