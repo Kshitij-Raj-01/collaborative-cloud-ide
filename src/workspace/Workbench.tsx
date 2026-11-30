@@ -57,6 +57,7 @@ export function Workbench() {
   const [tree, setTree] = useState(initial.tree);
   const treeRef = useRef(tree); treeRef.current = tree;
   const buffers = useRef(new Map<string, FileBuffer>());
+  const recoveryDownloads = useRef(new Map<string, string>());
   const savedVersion = useRef(tree.version);
   const [active, setActive] = useState<string | null>('main');
   const [tabs, setTabs] = useState<string[]>(['main']);
@@ -68,7 +69,7 @@ export function Workbench() {
   const [connectionError, setConnectionError] = useState('');
   const [pending, setPending] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [sharedRoom, setSharedRoom] = useState<string | null>(null);
+  const navigationAllowed = useRef(false);
   const [treeReady, setTreeReady] = useState(!room);
   const live = tree.entries.filter(entry => !entry.deleted);
   const file = live.find(entry => entry.id === active && entry.kind === 'file') ?? null;
@@ -119,6 +120,7 @@ export function Workbench() {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
+      if (navigationAllowed.current) return;
       if (treeRef.current.version !== savedVersion.current || [...buffers.current.values()].some(buffer => buffer.model.value !== buffer.saved || buffer.recoveryText)) {
         event.preventDefault(); event.returnValue = '';
       }
@@ -176,6 +178,10 @@ export function Workbench() {
       const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
       const snapshot = { entries, contents };
       validateSnapshot(snapshot);
+      if ([...buffers.current].some(([id, item]) => item.recoveryText && recoveryDownloads.current.get(id) !== item.recoveryText)) throw new Error('Download recovered input before sharing so it is preserved when the shared room opens.');
+      // Preserve the complete local source before navigating to its shared copy.
+      try { save(); }
+      catch { throw new Error('Could not save a local backup. Free browser storage and retry sharing. Your open files are still available.'); }
       const response = await fetch(endpoint.replace(/\/workspaces\/.*$/, '/workspaces'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), signal: AbortSignal.timeout(15000),
       });
@@ -184,8 +190,10 @@ export function Workbench() {
       catch { throw new Error('The collaboration server returned an incompatible response. Restart npm run dev to load the latest server. Your local files are unchanged.'); }
       if (!response.ok) throw new Error(result.error ?? 'Sharing failed. Your local workspace is unchanged.');
       if (typeof result.room !== 'string' || !ROOM_PATTERN.test(result.room)) throw new Error('Invalid server response.');
-      setSharedRoom(result.room);
+      navigationAllowed.current = true;
+      location.assign(`/?room=${encodeURIComponent(result.room)}`);
     } catch (reason) {
+      navigationAllowed.current = false;
       const failure = reason instanceof TypeError
         ? new Error(`Cannot reach the sharing API at ${new URL(endpoint).origin}. The server may be stopped, outdated, or rejecting this page’s origin (${location.origin}). Save local drafts and download any old memory-only rooms, then restart npm run dev and open http://127.0.0.1:5173/. Your local files are unchanged.`)
         : reason instanceof DOMException && reason.name === 'TimeoutError'
@@ -193,7 +201,7 @@ export function Workbench() {
           : reason instanceof Error ? reason : new Error('Sharing failed. Your local workspace is unchanged.');
       setError(failure.message);
       throw failure;
-    } finally { setSharing(false); }
+    } finally { if (!navigationAllowed.current) setSharing(false); }
   };
 
   const renderEntries = (parentId: string | null, depth = 0): React.ReactNode => live.filter(entry => entry.parentId === parentId).sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.name.localeCompare(b.name)).map(entry => <div key={entry.id}>
@@ -223,12 +231,15 @@ export function Workbench() {
     </form>}
     {(error || connectionError) && <p role="alert" className="file-error">{error || connectionError}</p>}
     <div className="file-tree">{renderEntries(null)}{!live.length && <p>No files yet. Create a file to begin.</p>}</div>
-    {!!recovered.length && <div className="recovery-list"><strong>Recovered buffers</strong>{recovered.map(([id, item]) => <button className="text-button" key={id} onClick={() => downloadText(tree.entries.find(entry => entry.id === id)?.name ?? 'recovered.txt', item.recoveryText ?? item.model.value)}>Download {tree.entries.find(entry => entry.id === id)?.name ?? 'interrupted input'}</button>)}</div>}
+    {!!recovered.length && <div className="recovery-list"><strong>Recovered buffers</strong>{recovered.map(([id, item]) => <button className="text-button" key={id} onClick={() => {
+      downloadText(tree.entries.find(entry => entry.id === id)?.name ?? 'recovered.txt', item.recoveryText ?? item.model.value);
+      if (item.recoveryText) recoveryDownloads.current.set(id, item.recoveryText);
+    }}>Download {tree.entries.find(entry => entry.id === id)?.name ?? 'interrupted input'}</button>)}</div>}
     <p className="file-storage-note">{room ? 'Shared workspace stored on this server’s local disk. Save draft keeps a separate browser snapshot.' : 'Save draft stores this workspace in your browser.'}</p>
   </>;
   const tabBar = <div className="workspace-tabs" role="tablist" aria-label="Open files">{tabs.map(id => {
     const entry = live.find(item => item.id === id); if (!entry) return null;
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
-  return <EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onShare={share} sharing={sharing} sharedRoom={sharedRoom} onViewState={state => Object.assign(buffer, state)} />;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

@@ -18,9 +18,9 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
-  onShare: () => Promise<void>; sharing: boolean; sharedRoom: string | null;
+  onShare: () => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, sharedRoom }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -166,10 +166,10 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
 
   useEffect(() => {
     if (!dirty && !composingUI) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const warn = (event: BeforeUnloadEvent) => { if (!navigationAllowed.current) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, composingUI]);
+  }, [dirty, composingUI, navigationAllowed]);
 
   const commitInput = (input: HTMLTextAreaElement, isolated = false) => {
     const next = selectionOf(input);
@@ -247,17 +247,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         {room ? <>
           <strong>Room: {room}</strong>
           <span role="status" data-testid="connection-status">{connectionLabel}</span>
-          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Room link copied. Open it in another local browser session.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy room link</button>
+          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Invite link copied. Open it in another local browser session.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy invite link</button>
           <a href="/">Local editor</a>
         </> : <>
           <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
-          {sharedRoom && <a href={`/?room=${sharedRoom}`} target="_blank" rel="noreferrer">Open shared workspace</a>}
           <button className="save-button" onClick={() => joinRoom(crypto.randomUUID().slice(0, 12))}>Create shared room</button>
           <form onSubmit={event => { event.preventDefault(); joinRoom(roomInput); }}>
             <input aria-label="Room name" placeholder="Enter room name" value={roomInput} onChange={event => setRoomInput(event.target.value)} maxLength={48} />
             <button className="text-button" type="submit">Join room</button>
           </form>
-          <span>{sharedRoom ? 'Copied at Share click. Open the shared copy to collaborate.' : 'Share copies current files; Create starts an empty room. Local server only.'}</span>
+          <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
       </section>
       {room && <div className="participants" aria-label="Collaborators">

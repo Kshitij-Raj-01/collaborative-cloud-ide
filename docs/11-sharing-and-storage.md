@@ -4,9 +4,9 @@ Date: 2026-11-30. Local development implementation; accounts and runtime executi
 
 ## Try it
 
-Start npm run dev. Edit main.ts, create a folder and another file, and close that file's tab. Click **Share this workspace**, then **Open shared workspace**. The new room contains the live tree and the latest text of every file, including unsaved and closed buffers. Open its link in another local browser session to collaborate.
+Start npm run dev. Edit main.ts, create a folder and another file, and close that file's tab. Click **Share this workspace**. After the import succeeds, the editor automatically opens the new shared room. The new room contains the live tree and the latest text of every file, including unsaved and closed buffers. Use **Copy invite link** to invite another local browser session. Create/Join controls are replaced by the shared room's synchronization status, invite control and collaborator list.
 
-Sharing copies the workspace as it was when you clicked. It leaves the original local workspace open. Later local edits do not update the shared copy; continue editing in the shared room. Create shared room still starts an empty room. If sharing fails, the local tree, buffers and undo history remain available. A request whose response is lost can leave an unused server room; retries create a separate room rather than overwriting work.
+Sharing saves a browser backup of the local workspace before sending the import. Editing is paused while sharing so the snapshot cannot fall behind new local changes. Navigation happens only after a successful import and bypasses the unload warning for this backed-up transition. Ordinary unsaved-work warnings remain active. The Local editor link can restore the backup. If backup storage is unavailable, sharing stays local and reports the error; interrupted composition recovery must be downloaded before leaving. Create shared room still starts an empty room. If sharing fails, the local tree, buffers and undo history remain available. A request whose response is lost can leave an unused server room; retries create a separate room rather than overwriting work.
 
 Stop and restart the collaboration server, then reopen the same shared URL. Files, folders, metadata versions, deletion markers and Yjs document identities are restored. Undo history is held by each browser session and starts fresh after refresh; it is not restored from disk. Presence is temporary and is never persisted.
 
@@ -25,7 +25,7 @@ The default directory in this checkout is D:\Project\IDE\data\workspaces. WORKSP
 
 ## Follow the code
 
-1. [Workbench.tsx](../src/workspace/Workbench.tsx) gathers nondeleted entries, reads cached models first and falls back to unopened saved contents. It sends POST /api/workspaces and displays a link only after success. No navigation is needed to preserve local work.
+1. [Workbench.tsx](../src/workspace/Workbench.tsx) gathers nondeleted entries, reads cached models first and falls back to unopened saved contents. It saves the local backup, sends POST /api/workspaces and navigates to the returned room only after success. A shared navigation ref allows both unload handlers to recognize this safe transition; the inert wrapper prevents edits during the request.
 2. [snapshot.ts](../src/workspace/snapshot.ts) validates IDs, filenames, parent folders, cycles, sibling uniqueness and text sizes. Imports allow 64 live entries, 100 KiB per file and a 2 MiB JSON request. Deletion markers are not copied into a new room.
 3. [workspaces.ts](../server/workspaces.ts) assigns a new random room, creates one Y.Doc per file and inserts its text exactly once. This initialization happens before anyone connects. Yjs state preserves CRDT identities; saving only plain strings would make reconnecting clients merge duplicated text after a restart.
 4. [storage.ts](../server/storage.ts) writes the complete room snapshot to a temporary file, flushes it and renames it over the previous snapshot. Only after the write succeeds does the store publish its new cached record. File metadata and imported text are one replacement, so an import cannot publish half a workspace.

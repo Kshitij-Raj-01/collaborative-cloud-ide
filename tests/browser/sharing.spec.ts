@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test('shares unsaved active and closed files, nested folders and opens an independent collaborative copy', async ({ page, browser }, testInfo) => {
+test('sharing enters the shared room automatically with invite controls and a preserved local backup', async ({ page, browser }, testInfo) => {
   const editor = page.getByRole('textbox', { name: 'Code editor' });
+  const dialogs: string[] = [];
+  page.on('dialog', async dialog => { dialogs.push(dialog.type()); await dialog.dismiss(); });
   await page.goto('/');
   await editor.fill('unsaved main content');
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
@@ -13,33 +15,44 @@ test('shares unsaved active and closed files, nested folders and opens an indepe
   await editor.fill('export const answer = 42;');
   await page.getByRole('button', { name: 'Close helper.ts', exact: true }).click();
   await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
-  const link = page.getByRole('link', { name: 'Open shared workspace', exact: true });
-  await expect(link).toBeVisible();
+  await expect(page).toHaveURL(/\?room=/);
+  await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+  await expect(page.getByRole('button', { name: 'Copy invite link', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create shared room', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Join room', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share this workspace', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Room name', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Collaborators')).toBeVisible();
+  await expect(editor).toHaveValue('unsaved main content');
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  expect(dialogs).toEqual([]);
+  const backup = await page.evaluate(() => JSON.parse(localStorage.getItem('coderoom.workspace.local.v1')!));
+  expect(backup.contents.main).toBe('unsaved main content');
+  expect(Object.values(backup.contents)).toContain('export const answer = 42;');
   await page.screenshot({ path: testInfo.outputPath('sharing-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('sharing-mobile.png'), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const href = (await link.getAttribute('href'))!;
-  // Sharing never navigates away or clears the unsaved local source.
-  await expect(editor).toHaveValue('unsaved main content');
-  await expect(page).toHaveURL(/5174\/$/);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Show explorer', exact: true }).click();
   const context = await browser.newContext();
-  const shared = await context.newPage();
+  const peer = await context.newPage();
   try {
-    await shared.goto(href);
-    await expect(shared.getByTestId('connection-status')).toHaveText('Synced to local server');
-    await expect(shared.getByRole('textbox', { name: 'Code editor' })).toHaveValue('unsaved main content');
-    await expect(shared.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-    await shared.getByRole('button', { name: 'Folder src', exact: true }).click();
-    await shared.getByRole('button', { name: 'Open src/helper.ts', exact: true }).click();
-    await expect(shared.getByRole('textbox', { name: 'Code editor' })).toHaveValue('export const answer = 42;');
-    await shared.getByRole('textbox', { name: 'Code editor' }).fill('shared edit');
-    await expect(shared.getByTestId('connection-status')).toHaveText('Synced to local server');
-    await shared.reload();
-    await shared.getByRole('button', { name: 'Folder src', exact: true }).click();
-    await shared.getByRole('button', { name: 'Open src/helper.ts', exact: true }).click();
-    await expect(shared.getByRole('textbox', { name: 'Code editor' })).toHaveValue('shared edit');
-    await expect(editor).toHaveValue('unsaved main content');
+    await peer.goto(page.url());
+    await expect(peer.getByRole('textbox', { name: 'Code editor' })).toHaveValue('unsaved main content');
+    await page.getByRole('button', { name: 'Folder src', exact: true }).click();
+    await page.getByRole('button', { name: 'Open src/helper.ts', exact: true }).click();
+    await expect(editor).toHaveValue('export const answer = 42;');
+    await peer.getByRole('button', { name: 'Folder src', exact: true }).click();
+    await peer.getByRole('button', { name: 'Open src/helper.ts', exact: true }).click();
+    await editor.fill('shared edit');
+    await expect(peer.getByRole('textbox', { name: 'Code editor' })).toHaveValue('shared edit');
+    await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    // A separate local-editor tab restores the backup made before sharing.
+    const local = await page.context().newPage();
+    await local.goto('/');
+    await expect(local.getByRole('textbox', { name: 'Code editor' })).toHaveValue('unsaved main content');
+    await local.close();
   } finally { await context.close(); }
 });
 
@@ -53,7 +66,8 @@ test('failed sharing leaves all local text available and allows retry', async ({
   await expect(page.getByRole('link', { name: 'Open shared workspace' })).toHaveCount(0);
   await page.unroute('**/api/workspaces');
   await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Open shared workspace' })).toBeVisible();
+  await expect(page).toHaveURL(/\?room=/);
+  await expect(page.getByRole('button', { name: 'Copy invite link', exact: true })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Storage unavailable.' })).toHaveCount(0);
 });
 
@@ -72,4 +86,20 @@ test('unreachable or outdated backend gives recovery instructions without losing
   await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'incompatible response' }).first()).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('keep my work');
+});
+
+test('backup failure prevents sharing navigation and preserves the open text', async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Storage full', 'QuotaExceededError'); };
+  });
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Code editor' }).fill('unsaved text stays open');
+  let imports = 0;
+  await page.route('**/api/workspaces', route => { imports++; return route.abort(); });
+  await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not save a local backup' }).first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('unsaved text stays open');
+  await expect(page.getByRole('button', { name: 'Share this workspace', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL(/5174\/$/);
+  expect(imports).toBe(0);
 });
