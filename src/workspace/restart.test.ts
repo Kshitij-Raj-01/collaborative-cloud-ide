@@ -43,11 +43,16 @@ it('serves the same imported workspace after an abrupt server process restart', 
     const { room } = await response.json() as { room: string };
     const renamed = await fetch(`${endpoint}/api/workspaces/${room}/files`, { method: 'POST', headers, body: JSON.stringify({ version: 1, operation: { type: 'rename', id: 'main', name: 'persisted.ts' } }) });
     expect(renamed.status).toBe(200);
+    const named = await fetch(`${endpoint}/api/workspaces/${room}/name`, { method: 'POST', headers, body: JSON.stringify({ version: 0, name: 'Restart project' }) });
+    expect(named.status).toBe(200);
     await stop();
     await start();
     const restored = await (await fetch(`${endpoint}/api/workspaces/${room}/files`, { headers })).json();
     expect(restored.version).toBe(2);
     expect(restored.entries[0].name).toBe('persisted.ts');
+    expect(restored.workspace.name).toBe('Restart project');
+    const catalog = await (await fetch(`${endpoint}/api/workspaces`, { headers })).json();
+    expect(catalog.workspaces).toEqual([expect.objectContaining({ room, name: 'Restart project', fileCount: 1 })]);
     const record = JSON.parse(readFileSync(join(directory, `${room}.json`), 'utf8'));
     const doc = new Y.Doc(); Y.applyUpdate(doc, Buffer.from(record.documents.main, 'base64'));
     expect(doc.getText('code').toString()).toBe('survives process restart'); doc.destroy();

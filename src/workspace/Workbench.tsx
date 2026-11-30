@@ -6,6 +6,8 @@ import { ROOM_PATTERN } from '../collaboration/session';
 import { applyFileOperation, initialTree, entryPath, validateName, type Entry, type FileTree, type FileOperation } from './files';
 import type { FileBuffer } from './buffer';
 import { validateSnapshot } from './snapshot';
+import { WorkspaceLibrary } from './WorkspaceLibrary';
+import type { WorkspaceSummary } from './catalog';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -71,6 +73,7 @@ export function Workbench() {
   const [sharing, setSharing] = useState(false);
   const navigationAllowed = useRef(false);
   const [treeReady, setTreeReady] = useState(!room);
+  const [workspaceName, setWorkspaceName] = useState('Untitled workspace');
   const live = tree.entries.filter(entry => !entry.deleted);
   const file = live.find(entry => entry.id === active && entry.kind === 'file') ?? null;
   const currentKey = file?.id ?? '__empty__';
@@ -80,12 +83,14 @@ export function Workbench() {
     buffers.current.set(currentKey, { model: new EditorDocument(text), saved: text, notice: initial.notice });
   }
   const buffer = buffers.current.get(currentKey)!;
-  const endpoint = (import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234').replace(/^ws/, 'http') + `/api/workspaces/${room}/files`;
+  const apiBase = (import.meta.env.VITE_COLLABORATION_URL || 'ws://127.0.0.1:1234').replace(/^ws/, 'http');
+  const endpoint = apiBase + `/api/workspaces/${room}/files`;
 
-  const accept = (next: FileTree) => {
+  const accept = (next: FileTree & { workspace?: WorkspaceSummary }) => {
     if (next.version < treeRef.current.version) return;
     if (next.version !== treeRef.current.version) { treeRef.current = next; setTree(next); }
     setTreeReady(true);
+    if (next.workspace) setWorkspaceName(next.workspace.name);
     setConnectionError('');
   };
 
@@ -241,5 +246,6 @@ export function Workbench() {
     const entry = live.find(item => item.id === id); if (!entry) return null;
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

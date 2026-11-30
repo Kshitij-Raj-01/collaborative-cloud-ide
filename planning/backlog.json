@@ -96,6 +96,14 @@
     "evidence": "Validated whole-workspace import, atomic local snapshots, restart recovery and failed-share retention tests; see docs/11-sharing-and-storage.md."
   },
   {
+    "id": "CATALOG-001",
+    "milestone": "M3",
+    "title": "List, name and reopen locally persisted shared workspaces",
+    "status": "done",
+    "requirements": ["FR-02", "FR-09"],
+    "evidence": "Local catalog, versioned names, legacy storage compatibility and restart recovery tested. Account-scoped project isolation remains under AUTH-001; see docs/12-workspace-library.md."
+  },
+  {
     "id": "RUNTIME-001",
     "milestone": "M4",
     "title": "Implement persistent idempotent workspace lifecycle",

@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing and local disk persistence implemented. Accounts, production database, server source filesystem and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library and local disk persistence implemented. Accounts, production database, server source filesystem and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -29,6 +29,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 11. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
 12. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
 13. [Workspace sharing and local storage walkthrough](docs/11-sharing-and-storage.md)
+14. [Saved workspaces and naming walkthrough](docs/12-workspace-library.md)
 
 ## Local checks
 

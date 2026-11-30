@@ -19,8 +19,9 @@ type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: () => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
+  workspaceName: string; library: ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -239,7 +240,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
       <a className="skip-link" href="#code-editor">Skip to editor</a>
       <header className="topbar">
         <a className="brand" href="#code-editor" aria-label="CodeRoom editor"><span className="brand-mark"><Code2 size={19} /></span>CodeRoom<span className="version">/ alpha</span></a>
-        <div className="breadcrumb"><span>Local workspace</span><ChevronRight size={14} /><strong>Getting started</strong></div>
+        <div className="breadcrumb"><span>{room ? 'Shared workspace' : 'Local workspace'}</span><ChevronRight size={14} /><strong title={room ? workspaceName : undefined}>{room ? workspaceName : 'Getting started'}</strong></div>
         <span className="local-badge"><span />{room ? 'Local shared room' : 'Local only'}</span>
       </header>
 
@@ -258,6 +259,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </form>
           <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
+        {library}
       </section>
       {room && <div className="participants" aria-label="Collaborators">
         <span>You{ready ? `: Developer ${model.doc.clientID.toString(36).slice(-4)}` : ''}</span>

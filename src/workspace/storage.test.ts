@@ -70,7 +70,36 @@ it('does not publish metadata or an imported room when its disk write fails', ()
   expect(() => store.mutate('existing-room', 0, { type: 'rename', id: 'main', name: 'lost.ts' })).toThrow('disk failure');
   expect(store.get('existing-room').entries[0].name).toBe('main.ts');
   expect(store.get('existing-room').version).toBe(0);
+  expect(() => store.rename('existing-room', 0, 'Should not persist')).toThrow('disk failure');
+  expect(store.summary('existing-room').name).toBe('Untitled workspace');
   expect(() => store.import({ entries: initialTree().entries, contents: { main: 'safe' } })).toThrow('disk failure');
   expect(store.trees.size).toBe(1);
   write.mockRestore();
+});
+
+it('persists workspace names without changing room IDs or file histories and rejects stale renames', () => {
+  const disk = storage(); let store = new WorkspaceStore(disk);
+  const room = store.import({ entries: initialTree().entries, contents: { main: 'keep identities' } });
+  const state = store.loadDocument(room)!;
+  const first = store.summary(room);
+  expect(first.fileCount).toBe(1);
+  expect(first.nameVersion).toBe(0);
+  const renamed = store.rename(room, 0, '  Robotics Dashboard  ');
+  expect(renamed.name).toBe('Robotics Dashboard');
+  expect(renamed.room).toBe(room);
+  expect(store.get(room).version).toBe(1);
+  expect(() => store.rename(room, 0, 'Stale title')).toThrow('Workspace changed');
+  expect(() => store.rename('not-a-room', 0, 'No ghost room')).toThrow('not found');
+  expect(() => store.rename(room, 1, '\n')).toThrow('1–80');
+  expect(() => store.rename(room, 1, 'x'.repeat(81))).toThrow('1–80');
+  store.saveDocument(room, state);
+  store = new WorkspaceStore(new WorkspaceStorage(disk.directory));
+  expect(store.list()).toEqual([expect.objectContaining({ room, name: 'Robotics Dashboard', nameVersion: 1, fileCount: 1 })]);
+  expect(store.loadDocument(room)).toEqual(state);
+  const record = JSON.parse(readFileSync(join(disk.directory, `${room}.json`), 'utf8'));
+  delete record.metadata; // Existing pre-library data remains readable.
+  writeFileSync(join(disk.directory, `${room}.json`), JSON.stringify(record));
+  store = new WorkspaceStore(new WorkspaceStorage(disk.directory));
+  expect(store.summary(room).name).toBe('Untitled workspace');
+  expect(store.loadDocument(room)).toEqual(state);
 });
