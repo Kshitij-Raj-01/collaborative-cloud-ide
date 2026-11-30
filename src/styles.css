@@ -95,3 +95,13 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 }
 @media (max-width: 1050px) { .topbar { gap: 24px; } .workspace { grid-template-columns: 210px minmax(0,1fr); } .engine-label { display: none; } .status-secondary { display: none !important; } }
 @media (max-width: 760px) { .workspace { grid-template-columns: minmax(0,1fr); } .sidebar { display: none; } .breadcrumb { display: none; } .topbar { height: 54px; padding: 0 16px; } .version { display: none; } .explorer-toggle { display: none; } .file-tab { padding-inline: 14px; } .editor-topline { padding-right: 8px; } .download-action { font-size: 0; padding: 7px; } .action-divider { margin: 0 4px; } .save-button { padding: 7px; margin-left: 2px; } .editor-actions { gap: 0; } .line-numbers { width: 46px; padding-right: 13px; } .code-input, .line-numbers { font-size: 13px; } .editor-bottom { padding-inline: 12px; } .editor-bottom>span { max-width: 240px; line-height: 1.6; } .statusbar { flex-wrap: wrap; gap: 5px; font-size: 9px; } .statusbar>div { gap: 8px; } .find-bar { padding-inline: 9px; gap: 4px; } }
+
+.collaboration-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 10px 22px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 14px; }
+.collaboration-bar form { display: flex; align-items: center; gap: 6px; }
+.collaboration-bar input { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; width: 175px; font-size: 14px; }
+.collaboration-bar>span { color: var(--muted); font-size: 13px; }
+.collaboration-bar .text-button, .collaboration-bar .save-button { font-size: 14px; }
+.collaboration-bar a { font-size: 14px; text-underline-offset: 3px; }
+.participants { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 9px 22px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--muted); }
+.participant-count { margin-left: auto; }
+@media (max-width: 760px) { .collaboration-bar, .participants { padding-inline: 12px; gap: 8px; } .collaboration-bar>span { width: 100%; } .collaboration-bar form { flex-wrap: wrap; } }

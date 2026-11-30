@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { CompositionDraft } from './composition';
 import { EditorDocument, MAX_BYTES, findReplacement, normalizeText } from './document';
 import { indent, matches, newline } from './commands';
 
@@ -121,5 +122,40 @@ describe('editing commands', () => {
     expect(matches('a.b a.b', 'a.b')).toEqual([0, 4]);
     expect(matches('aaa', 'aa')).toEqual([0]);
     expect(matches('abc', '')).toEqual([]);
+  });
+});
+
+
+describe('relative selections and composition with remote edits', () => {
+  it('rebases local selection and undo caret through a remote prefix insertion', () => {
+    const a = new EditorDocument('Hello World');
+    a.replace({ start: 6, end: 11, text: 'Earth' }, { start: 6, end: 11 }, caret(11), true);
+    const selected = a.anchor({ start: 6, end: 11 });
+    a.doc.transact(() => a.text.insert(0, 'Remote '), 'remote');
+    expect(a.resolve(selected)).toMatchObject({ start: 13, end: 18 });
+    expect(a.undo()).toMatchObject({ start: 13, end: 18 });
+    expect(a.value).toBe('Remote Hello World');
+    a.destroy();
+  });
+
+  it('merges a composing replacement without deleting concurrent remote insertion', () => {
+    const model = new EditorDocument('Hello World');
+    const draft = new CompositionDraft(model, { start: 6, end: 11 });
+    model.doc.transact(() => model.text.insert(6, 'Remote '), 'remote');
+    draft.commit('Hello Earth', caret(11));
+    expect(model.value).toBe('Hello Remote Earth');
+    model.undo();
+    expect(model.value).toBe('Hello Remote World');
+    model.destroy();
+  });
+
+  it('cancelled composition does not remove remote edits or add undo history', () => {
+    const model = new EditorDocument('Hello');
+    const draft = new CompositionDraft(model, caret(5));
+    model.doc.transact(() => model.text.insert(0, 'Remote '), 'remote');
+    draft.commit('Hello', caret(5));
+    expect(model.value).toBe('Remote Hello');
+    expect(model.canUndo).toBe(false);
+    model.destroy();
   });
 });

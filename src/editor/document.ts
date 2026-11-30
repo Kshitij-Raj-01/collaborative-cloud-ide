@@ -3,7 +3,8 @@ import * as Y from 'yjs';
 export const MAX_BYTES = 100 * 1024;
 export type Selection = { start: number; end: number; direction?: 'forward' | 'backward' | 'none' };
 export type Replacement = { start: number; end: number; text: string };
-type HistorySelection = { before: Selection; after: Selection };
+export type AnchoredSelection = { start: Y.RelativePosition; end: Y.RelativePosition; direction?: Selection['direction'] };
+type HistorySelection = { before: AnchoredSelection; after: AnchoredSelection };
 const SELECTION = 'editor-selection';
 
 export function normalizeText(text: string): string {
@@ -68,7 +69,7 @@ export class EditorDocument {
     this.history.on('stack-item-popped', ({ stackItem, type }) => {
       const selection = stackItem.meta.get(SELECTION) as HistorySelection | undefined;
       if (!selection) return;
-      this.restored = type === 'undo' ? selection.before : selection.after;
+      this.restored = this.resolve(type === 'undo' ? selection.before : selection.after);
       const reverse = type === 'undo' ? this.history.redoStack : this.history.undoStack;
       reverse.at(-1)?.meta.set(SELECTION, selection);
     });
@@ -93,11 +94,12 @@ export class EditorDocument {
     this.validate(current.slice(0, change.start) + inserted + current.slice(change.end));
     if (change.start === change.end && !inserted) return;
     if (separate) this.breakHistory();
-    this.pending = { before: { ...before }, after: { ...after } };
+    this.pending = { before: this.anchor(before), after: this.anchor(before) };
     try {
       this.doc.transact(() => {
         this.text.delete(change.start, change.end - change.start);
         this.text.insert(change.start, inserted);
+        this.pending!.after = this.anchor(after);
       }, this.origin);
     } finally {
       this.pending = undefined;
@@ -108,6 +110,39 @@ export class EditorDocument {
   applyInput(value: string, before: Selection, after: Selection, separate = false): void {
     const next = normalizeText(value);
     if (next !== this.value) this.replace(findReplacement(this.value, next), before, after, separate);
+  }
+
+  anchor(selection: Selection): AnchoredSelection {
+    const bound = (n: number) => Math.max(0, Math.min(n, this.text.length));
+    return {
+      start: Y.createRelativePositionFromTypeIndex(this.text, bound(selection.start)),
+      end: Y.createRelativePositionFromTypeIndex(this.text, bound(selection.end)),
+      direction: selection.direction,
+    };
+  }
+
+  resolve(selection: AnchoredSelection): Selection {
+    const start = Y.createAbsolutePositionFromRelativePosition(selection.start, this.doc)?.index ?? 0;
+    const end = Y.createAbsolutePositionFromRelativePosition(selection.end, this.doc)?.index ?? start;
+    return { start: Math.min(start, end), end: Math.max(start, end), direction: selection.direction };
+  }
+
+  // Composition edits are made on a snapshot document, then merged as one local
+  // update. Remote characters inserted meanwhile are not deleted by a string diff.
+  mergeDraft(draft: Y.Doc, baseVector: Uint8Array, before: AnchoredSelection, after: AnchoredSelection): Selection {
+    const update = Y.encodeStateAsUpdate(draft, baseVector);
+    const probe = new Y.Doc();
+    try {
+      Y.applyUpdate(probe, Y.encodeStateAsUpdate(this.doc));
+      Y.applyUpdate(probe, update);
+      this.validate(probe.getText('code').toString());
+    } finally { probe.destroy(); }
+    this.breakHistory();
+    this.pending = { before, after };
+    try { Y.applyUpdate(this.doc, update, this.origin); }
+    finally { this.pending = undefined; }
+    this.breakHistory();
+    return this.resolve(after);
   }
 
   breakHistory(): void { this.history.stopCapturing(); }

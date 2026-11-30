@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** first working local-editor slice implemented. Network collaboration, project files and execution are not connected yet.
+**Status:** local editor and loopback browser-to-browser collaboration implemented. Accounts, durable shared storage, project files and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -36,7 +36,7 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/. See [local-editor behavior and limits](docs/07-local-editor.md).
+Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collaboration server together. Click Create shared room and open its URL in another browser window. See [collaboration setup and code walkthrough](docs/08-local-collaboration.md) and [local-editor behavior](docs/07-local-editor.md). Shared rooms are memory-only; download important work.
 
 ```sh
 npm run check
@@ -46,7 +46,7 @@ This checks design documents, TypeScript and model tests. Run `npm run build` fo
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. The initial local-editor implementation is available; real input-method validation remains open before M1 closes. No runtime is connected yet.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Real OS input-method validation and remote-caret overlays remain open. No runtime is connected yet.
 
 ## Repository boundaries
 
