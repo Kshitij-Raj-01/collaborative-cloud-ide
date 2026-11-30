@@ -5,6 +5,7 @@ import { EditorDocument, MAX_BYTES } from '../editor/document';
 import { ROOM_PATTERN } from '../collaboration/session';
 import { applyFileOperation, initialTree, entryPath, validateName, type Entry, type FileTree, type FileOperation } from './files';
 import type { FileBuffer } from './buffer';
+import { validateSnapshot } from './snapshot';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -66,6 +67,8 @@ export function Workbench() {
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const [pending, setPending] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [sharedRoom, setSharedRoom] = useState<string | null>(null);
   const [treeReady, setTreeReady] = useState(!room);
   const live = tree.entries.filter(entry => !entry.deleted);
   const file = live.find(entry => entry.id === active && entry.kind === 'file') ?? null;
@@ -165,6 +168,27 @@ export function Workbench() {
     }
   };
 
+  const share = async () => {
+    if (room || sharing) return;
+    setSharing(true); setError('');
+    try {
+      const entries = treeRef.current.entries.filter(entry => !entry.deleted);
+      const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
+      const snapshot = { entries, contents };
+      validateSnapshot(snapshot);
+      const response = await fetch(endpoint.replace(/\/workspaces\/.*$/, '/workspaces'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), signal: AbortSignal.timeout(15000),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Sharing failed. Your local workspace is unchanged.');
+      if (typeof result.room !== 'string' || !ROOM_PATTERN.test(result.room)) throw new Error('Invalid server response.');
+      setSharedRoom(result.room);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Sharing failed. Your local workspace is unchanged.');
+      throw reason;
+    } finally { setSharing(false); }
+  };
+
   const renderEntries = (parentId: string | null, depth = 0): React.ReactNode => live.filter(entry => entry.parentId === parentId).sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.name.localeCompare(b.name)).map(entry => <div key={entry.id}>
     <div className={`tree-row ${entry.id === active || (entry.kind === 'folder' && entry.id === folder) ? 'selected' : ''}`} style={{ paddingLeft: 6 + Math.min(depth, 6) * 14 }}>
       <button className="tree-entry" aria-label={`${entry.kind === 'file' ? 'Open' : 'Folder'} ${entryPath(live, entry.id)}`} aria-expanded={entry.kind === 'folder' ? expanded.has(entry.id) : undefined} onClick={() => {
@@ -193,11 +217,11 @@ export function Workbench() {
     {(error || connectionError) && <p role="alert" className="file-error">{error || connectionError}</p>}
     <div className="file-tree">{renderEntries(null)}{!live.length && <p>No files yet. Create a file to begin.</p>}</div>
     {!!recovered.length && <div className="recovery-list"><strong>Recovered buffers</strong>{recovered.map(([id, item]) => <button className="text-button" key={id} onClick={() => downloadText(tree.entries.find(entry => entry.id === id)?.name ?? 'recovered.txt', item.recoveryText ?? item.model.value)}>Download {tree.entries.find(entry => entry.id === id)?.name ?? 'interrupted input'}</button>)}</div>}
-    <p className="file-storage-note">{room ? 'Shared in server memory. Download files before stopping the server.' : 'Save draft stores this workspace in your browser.'}</p>
+    <p className="file-storage-note">{room ? 'Shared workspace stored on this server’s local disk. Save draft keeps a separate browser snapshot.' : 'Save draft stores this workspace in your browser.'}</p>
   </>;
   const tabBar = <div className="workspace-tabs" role="tablist" aria-label="Open files">{tabs.map(id => {
     const entry = live.find(item => item.id === id); if (!entry) return null;
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
-  return <EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onViewState={state => Object.assign(buffer, state)} />;
+  return <EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} onSave={save} onShare={share} sharing={sharing} sharedRoom={sharedRoom} onViewState={state => Object.assign(buffer, state)} />;
 }

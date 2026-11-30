@@ -1,16 +1,57 @@
 import { applyFileOperation, initialTree, type FileTree, type FileOperation } from '../src/workspace/files';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
+import { WorkspaceStorage, type WorkspaceRecord } from './storage';
+import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 
 export class WorkspaceStore {
   readonly trees = new Map<string, FileTree>();
+  private readonly documents = new Map<string, Record<string, string>>();
+  constructor(private readonly storage?: WorkspaceStorage) {
+    for (const room of storage?.rooms() ?? []) {
+      const record = storage!.read(room);
+      if (!record.tree || !Number.isInteger(record.tree.version) || !Array.isArray(record.tree.entries) || !record.documents || typeof record.documents !== 'object') throw new Error(`Invalid stored workspace: ${room}. Restore a backup before starting.`);
+      this.trees.set(room, record.tree);
+      this.documents.set(room, record.documents);
+    }
+  }
+  private commit(room: string, record: WorkspaceRecord) {
+    this.storage?.write(room, record);
+    this.trees.set(room, record.tree);
+    this.documents.set(room, record.documents);
+  }
+  import(snapshot: unknown): string {
+    const { tree, contents } = validateSnapshot(snapshot);
+    if (this.trees.size >= 32) throw new Error('Local workspace limit reached (32).');
+    let room: string;
+    do { room = randomUUID(); } while (this.trees.has(room));
+    const documents: Record<string, string> = {};
+    for (const [id, text] of Object.entries(contents)) {
+      const doc = new Y.Doc();
+      doc.getText('code').insert(0, text);
+      documents[id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+      doc.destroy();
+    }
+    this.commit(room, { tree, documents });
+    return room;
+  }
+  loadDocument(name: string): Uint8Array | undefined {
+    const { room, fileId } = this.resolveDocument(name);
+    const state = this.documents.get(room)?.[fileId];
+    return state ? Buffer.from(state, 'base64') : undefined;
+  }
+  saveDocument(name: string, state: Uint8Array) {
+    const { room, fileId } = this.resolveDocument(name);
+    this.commit(room, { tree: this.get(room), documents: { ...this.documents.get(room), [fileId]: Buffer.from(state).toString('base64') } });
+  }
   get(room: string): FileTree {
     if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(room)) throw new Error('Invalid room name.');
     let tree = this.trees.get(room);
     if (!tree) {
-      if (this.trees.size >= 32) throw new Error('Local workspace limit reached; restart server.');
+      if (this.trees.size >= 32) throw new Error('Local workspace limit reached (32).');
       tree = initialTree();
-      this.trees.set(room, tree);
+      this.commit(room, { tree, documents: {} });
     }
     return tree;
   }
@@ -18,7 +59,7 @@ export class WorkspaceStore {
     const tree = this.get(room);
     if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
     const next = applyFileOperation(tree, operation, randomUUID());
-    this.trees.set(room, next);
+    this.commit(room, { tree: next, documents: this.documents.get(room) ?? {} });
     return next;
   }
   resolveDocument(name: string): { room: string; fileId: string } {
@@ -46,23 +87,30 @@ export async function workspaceRequest(
   if (request.method === 'OPTIONS') { response.writeHead(204).end(); return true; }
   response.setHeader('Content-Type', 'application/json');
   const match = /^\/api\/workspaces\/([a-z0-9-]+)\/files$/.exec(path);
-  if (!match) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
+  const importing = path === '/api/workspaces';
+  if (!match && !importing) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
   try {
-    const room = match[1];
-    if (request.method === 'GET') { response.end(JSON.stringify(store.get(room))); return true; }
+    const room = match?.[1];
+    if (request.method === 'GET' && room) { response.end(JSON.stringify(store.get(room))); return true; }
     if (request.method !== 'POST') { response.writeHead(405).end(); return true; }
     if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('JSON required.');
     let size = 0;
     const chunks: Buffer[] = [];
     for await (const chunk of request) {
       size += chunk.length;
-      if (size > 4096) throw new Error('Request too large.');
+      if (size > (importing ? SHARE_MAX_BYTES : 4096)) throw new Error('Request too large.');
       chunks.push(Buffer.from(chunk));
     }
-    const { version, operation } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (importing) {
+      const room = store.import(body);
+      response.writeHead(201).end(JSON.stringify({ room }));
+      return true;
+    }
+    const { version, operation } = body;
     if (!Number.isInteger(version) || !operation || typeof operation !== 'object') throw new Error('Invalid file operation.');
-    const tree = store.mutate(room, version, operation);
-    if (operation.type === 'delete') deleted(room, operation.id);
+    const tree = store.mutate(room!, version, operation);
+    if (operation.type === 'delete') deleted(room!, operation.id);
     response.end(JSON.stringify(tree));
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Invalid file operation.';

@@ -19,7 +19,7 @@ Restart npm run dev if it is already running: the server has new file API routes
 | File | Responsibility |
 | --- | --- |
 | [files.ts](../src/workspace/files.ts) | Entry types, name validation, pure create/rename/delete operations, paths, language labels and stable document names. |
-| [workspaces.ts](../server/workspaces.ts) | In-memory authoritative file trees, optimistic versions, document admission and bounded HTTP requests. |
+| [workspaces.ts](../server/workspaces.ts) | Authoritative file trees, optimistic versions, document admission and bounded HTTP requests; now backed by local storage. |
 | [Workbench.tsx](../src/workspace/Workbench.tsx) | Explorer forms, metadata refresh, tab state, buffer cache, workspace draft storage and recovery downloads. |
 | [buffer.ts](../src/workspace/buffer.ts) | Data retained for each file while the page remains open. |
 | [App.tsx](../src/App.tsx) | EditorView for the current file; no longer owns the lifetime of a cached document. |
@@ -69,7 +69,7 @@ Each browser retains its last observed cached buffer for explicit download. That
 
 In local mode, Save draft stores the complete logical workspace tree and file contents in browser localStorage, including buffers other than the active tab. It also works when no file is open. Reload restores text and tree with fresh undo managers. Existing single-file browser drafts are imported when no newer workspace snapshot exists.
 
-In shared mode, Save draft remains a per-file browser snapshot, not server persistence or an automatic import into a shared document. Download exports the active file under its current filename and remains available for a cached file during reconnect. Server tree and Yjs state are still memory-only. A server reset is reported instead of silently replacing a newer client tree with version zero.
+In shared mode, Save draft remains a per-file browser snapshot. Download exports the active file under its current filename and remains available for a cached file during reconnect. Server tree and Yjs state now persist on local disk; [sharing and storage](11-sharing-and-storage.md) explains the adapter and Share this workspace flow. A server reset is reported instead of silently replacing a newer client tree with version zero.
 
 ## Tests and limits
 
@@ -77,4 +77,4 @@ Seven additional model cases cover stable rename identity, sibling uniqueness, u
 
 The full suite has 22 model tests and 29 Chromium tests. Run npm run check, npm run build and npm run test:browser. Dedicated test services use ports 5174/1235, leaving an existing development server alone.
 
-No accounts, project permissions, server filesystem, import/export archives, binary files, file moves, durable shared storage or code execution yet. Local API origin checks are not authentication. Real OS IME and other desktop-browser validation remain open. The next milestone is authenticated durable project storage, followed by filesystem/runtime integration.
+No accounts, project permissions, executable server source filesystem, import/export archives, binary files, file moves or code execution yet. Local API origin checks are not authentication. Real OS IME and other desktop-browser validation remain open. Local persistence is implemented; authenticated production storage and filesystem/runtime integration remain.

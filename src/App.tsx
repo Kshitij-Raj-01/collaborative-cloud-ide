@@ -18,8 +18,9 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
+  onShare: () => Promise<void>; sharing: boolean; sharedRoom: string | null;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, sharedRoom }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -249,12 +250,14 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Room link copied. Open it in another local browser session.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy room link</button>
           <a href="/">Local editor</a>
         </> : <>
+          <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
+          {sharedRoom && <a href={`/?room=${sharedRoom}`} target="_blank" rel="noreferrer">Open shared workspace</a>}
           <button className="save-button" onClick={() => joinRoom(crypto.randomUUID().slice(0, 12))}>Create shared room</button>
           <form onSubmit={event => { event.preventDefault(); joinRoom(roomInput); }}>
             <input aria-label="Room name" placeholder="Enter room name" value={roomInput} onChange={event => setRoomInput(event.target.value)} maxLength={48} />
             <button className="text-button" type="submit">Join room</button>
           </form>
-          <span>Local server only. No accounts or disk storage yet.</span>
+          <span>{sharedRoom ? 'Copied at Share click. Open the shared copy to collaborate.' : 'Share copies current files; Create starts an empty room. Local server only.'}</span>
         </>}
       </section>
       {room && <div className="participants" aria-label="Collaborators">
@@ -335,7 +338,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
           {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
-          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared room is held in server memory only. No code execution. Save or download a separate copy.' : 'Create or join a local shared room to test collaboration. Code execution is not connected yet.'}</span></div>
+          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Synced indicates network synchronization. No code execution yet.' : 'Create or join a local shared room to test collaboration. Code execution is not connected yet.'}</span></div>
         </main>
       </div>
       <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><span>Ln {line}, Col {column}</span>{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>{file ? languageFor(file.name) : 'No file'}</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>

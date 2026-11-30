@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 export default defineConfig({
   testDir: './tests/browser',
@@ -19,7 +20,7 @@ export default defineConfig({
     {
       command: 'npm run dev:sync',
       url: 'http://127.0.0.1:1235',
-      env: { COLLABORATION_PORT: '1235', COLLABORATION_WEB_PORT: '5174' },
+      env: { COLLABORATION_PORT: '1235', COLLABORATION_WEB_PORT: '5174', WORKSPACE_DATA_DIR: `work/browser-${randomUUID()}` },
       reuseExistingServer: false,
     },
   ],

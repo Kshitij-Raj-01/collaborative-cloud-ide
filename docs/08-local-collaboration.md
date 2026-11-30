@@ -19,7 +19,7 @@ Save or download work before deliberately navigating away. Local draft mode stil
 
 | File | Responsibility |
 | --- | --- |
-| [collaboration.ts](../server/collaboration.ts) | Loopback relay, accepted origins, room validation, in-memory state and shutdown. |
+| [collaboration.ts](../server/collaboration.ts) | Loopback relay, accepted origins, room validation, local storage hooks and shutdown. |
 | [session.ts](../src/collaboration/session.ts) | Browser provider, WebSocket lifecycle, connection/sync state and advisory presence. |
 | [document.ts](../src/editor/document.ts) | Relative selection/history anchors and merging a composition draft with local origin. |
 | [composition.ts](../src/editor/composition.ts) | Snapshot a composing document and merge only its new operations. |
@@ -63,7 +63,7 @@ CompositionDraft snapshots the Yjs document at composition start. Final native i
 
 Awareness advertises a generated session display name and relative selection. The UI shows other participants' line/column and selection size; the [subsequent cursor update](09-collaborator-cursors.md) also draws remote caret/selection overlays. Names and awareness are advisory data, not identity or access permissions.
 
-Synced means the WebSocket handshake completed and pending client updates were acknowledged by the in-memory server. It does not mean saved to disk. Reconnecting goes through synchronization again. Browser offline/online events disconnect/reconnect explicitly; an offline tab can retain edits until reconnect, but refreshing or closing it can lose unsent work.
+Synced means the WebSocket handshake completed and pending client updates were acknowledged by the server. It is not a separate disk acknowledgement. The [local storage update](11-sharing-and-storage.md) now writes shared state to disk. Reconnecting goes through synchronization again. Browser offline/online events disconnect/reconnect explicitly; an offline tab can retain edits until reconnect, but refreshing or closing it can lose unsent work.
 
 ## Validation recorded
 
@@ -84,6 +84,6 @@ The test runner starts both services. Use npm run dev:web and npm run dev:sync s
 
 No accounts, authorization, encrypted transport, durable room database, server-side source files, terminal or code execution. Do not expose the prototype through LAN binding, tunnels or public hosting. Origin allowlisting is a local browser guard, not authentication; non-browser local processes can set headers.
 
-In-memory state is bounded by 32 room slots and a basic 16-active-connection check; these are prototype guards, not hardened quotas. Each incoming WebSocket payload is capped at 2 MiB. Local editor replacements are capped at 100 KiB, but concurrent remote merges can collectively exceed that UI limit; robust server-side document quotas are deferred. Long editing histories also consume memory. Restarting the server clears retained room state; connected live clients may repopulate it, but this is not a recovery guarantee.
+Retained state is bounded by 32 room slots and a basic 16-active-connection check; these are prototype guards, not hardened quotas. Each incoming WebSocket payload is capped at 2 MiB. Local editor replacements are capped at 100 KiB, but concurrent remote merges can collectively exceed that UI limit; robust server-side document quotas are deferred. Long editing histories also consume memory and storage. Rooms now survive a process restart through the [local persistence adapter](11-sharing-and-storage.md).
 
 Next: broader native-input validation, then project/file management, authenticated persistence and filesystem reconciliation. Remote-caret rendering is now implemented. M1 and M2 remain in progress until their remaining acceptance gates pass.

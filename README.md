@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, and logical files/folders/tabs implemented. Accounts, durable shared storage, server filesystem and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing and local disk persistence implemented. Accounts, production database, server source filesystem and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -28,6 +28,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 10. [Files, folders and tabs walkthrough](docs/10-workspace-files.md)
 11. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
 12. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
+13. [Workspace sharing and local storage walkthrough](docs/11-sharing-and-storage.md)
 
 ## Local checks
 
@@ -38,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collaboration server together. Click Create shared room and open its URL in another browser window. See [collaboration setup and code walkthrough](docs/08-local-collaboration.md) and [local-editor behavior](docs/07-local-editor.md). Shared rooms are memory-only; download important work.
+Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collaboration server together. Click Share this workspace to copy your current files, or Create shared room for an empty room. Open the room URL in another local browser session. Shared rooms persist under data/workspaces; see [sharing and storage](docs/11-sharing-and-storage.md), [collaboration setup](docs/08-local-collaboration.md) and [local-editor behavior](docs/07-local-editor.md).
 
 ```sh
 npm run check
