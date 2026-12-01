@@ -1,6 +1,6 @@
 # Workspace source control: real local Git snapshots
 
-Date: 2026-12-01. Implements the bounded local status, comparison and commit workflow in FR-11. This branch is based on main independently of the static-preview PR.
+Date: 2026-12-01. Implements the bounded local status, comparison and commit workflow in FR-11.
 
 ## Try it
 

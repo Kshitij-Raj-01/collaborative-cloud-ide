@@ -245,3 +245,10 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .git-history li { padding: 8px 0; overflow-wrap: anywhere; }
 .git-history time { display: block; color: var(--muted); margin-top: 4px; }
 @media (max-width: 600px) { .git-comparison { grid-template-columns: minmax(0, 1fr); } }
+.preview-frame { display: block; width: 100%; height: min(320px, 40dvh); min-height: 150px; border: 1px solid var(--border); background: white; color-scheme: light; }
+.preview-panel { min-width: 0; }
+
+/* Preserve an editable surface when runtime panels exceed the viewport. */
+.main-panel { overflow-y: auto; }
+.editing-surface { min-height: 180px; flex-shrink: 0; }
+.editor-bottom, .message-strip { flex-shrink: 0; }

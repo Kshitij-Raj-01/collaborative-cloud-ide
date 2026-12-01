@@ -136,16 +136,30 @@
     "evidence": "Idempotent bounded Docker file jobs, immutable source checkpoints, stop/limits, restart cleanup and access revocation implemented. Persistent development environments remain open; see docs/16-docker-file-runner.md."
   },
   {
+    "id": "PREVIEW-STATIC-001",
+    "milestone": "M4",
+    "title": "Preview saved shared HTML/CSS in an isolated static frame",
+    "status": "done",
+    "requirements": [
+      "FR-01",
+      "FR-08",
+      "FR-10",
+      "FR-14"
+    ],
+    "evidence": "Member-authorized bounded snapshots, relative CSS, sandbox/CSP, explicit refresh and fail-closed access checks tested; see docs/17-static-workspace-preview.md. Interactive app previews remain under ACCESS-001."
+  },
+  {
     "id": "ACCESS-001",
     "milestone": "M4",
     "title": "Connect identity-aware IDE and preview gateway",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-01",
       "FR-05",
       "FR-08",
       "FR-10"
-    ]
+    ],
+    "evidence": "Member-authorized static HTML/CSS previews implemented. Persistent application serving and a separate-origin identity-aware runtime gateway remain open; see docs/17-static-workspace-preview.md."
   },
   {
     "id": "EXPORT-001",

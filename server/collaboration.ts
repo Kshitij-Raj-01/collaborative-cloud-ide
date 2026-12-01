@@ -10,6 +10,7 @@ import { RunManager } from './runs';
 import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
+import { previewRequest } from './preview-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -72,6 +73,7 @@ const server = new Server<Context>({
       }
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
+      if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
       if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
         instance.closeConnections(nameForFile(room, id));
