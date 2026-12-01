@@ -1,10 +1,185 @@
 [
-  { "id": "PLAN-001", "milestone": "M0", "title": "Establish SDLC and repository baseline", "status": "in_progress", "requirements": [] },
-  { "id": "SPIKE-001", "milestone": "M1", "title": "Validate independent IDE sessions, collaboration and runtime integration", "status": "todo", "requirements": ["FR-04", "FR-05", "FR-06", "FR-07", "FR-08", "FR-12"] },
-  { "id": "AUTH-001", "milestone": "M2", "title": "Implement user sessions and project authorization", "status": "todo", "requirements": ["FR-01", "FR-02"] },
-  { "id": "SHARE-001", "milestone": "M2", "title": "Implement invitations and membership revocation", "status": "todo", "requirements": ["FR-10", "FR-14"] },
-  { "id": "RUNTIME-001", "milestone": "M3", "title": "Implement persistent idempotent workspace lifecycle", "status": "todo", "requirements": ["FR-03", "FR-09"] },
-  { "id": "ACCESS-001", "milestone": "M4", "title": "Connect identity-aware IDE and preview gateway", "status": "todo", "requirements": ["FR-01", "FR-05", "FR-08", "FR-10"] },
-  { "id": "TOOLS-001", "milestone": "M4", "title": "Verify supported Git workflows and source export", "status": "todo", "requirements": ["FR-11", "FR-13"] },
-  { "id": "RELEASE-001", "milestone": "M5", "title": "Measure collaboration, recovery and usability acceptance", "status": "todo", "requirements": ["FR-04", "FR-06", "FR-07", "FR-09", "FR-12", "FR-14"] }
+  {
+    "id": "PLAN-001",
+    "milestone": "M0",
+    "title": "Establish SDLC and repository baseline",
+    "status": "done",
+    "requirements": []
+  },
+  {
+    "id": "EDITOR-001",
+    "milestone": "M1",
+    "title": "Build native-input single-user editor with explicit operations and selective undo",
+    "status": "in_progress",
+    "requirements": [
+      "FR-04",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Initial editor shipped with model/browser tests; see docs/07-local-editor.md. Real OS IME and additional desktop-browser checks remain before M1 closure."
+  },
+  {
+    "id": "COLLAB-001",
+    "milestone": "M2",
+    "title": "Bind custom editor to Yjs transport, relative selections and independent undo",
+    "status": "in_progress",
+    "requirements": [
+      "FR-05",
+      "FR-06",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Local sync, anchored history, composition merges, participant locations and visible cursor/selection overlays implemented. See docs/08-local-collaboration.md and docs/09-collaborator-cursors.md. Real OS IME and broader browser validation remain."
+  },
+  {
+    "id": "CURSOR-001",
+    "milestone": "M2",
+    "title": "Render collaborator carets and selections aligned with native input",
+    "status": "done",
+    "requirements": [
+      "FR-05",
+      "FR-06"
+    ],
+    "evidence": "Four browser scenarios verify position, scroll/resize, Unicode/tab, composition and reconnect. See docs/09-collaborator-cursors.md."
+  },
+  {
+    "id": "AUTH-001",
+    "milestone": "M3",
+    "title": "Implement user sessions and project authorization",
+    "status": "done",
+    "requirements": [
+      "FR-01",
+      "FR-02"
+    ],
+    "evidence": "Local registration, hashed sessions, private catalogs, HTTP/document membership checks and live logout/removal revocation tested; see docs/13-accounts-and-access.md. Production identity deployment remains out of scope."
+  },
+  {
+    "id": "SHARE-001",
+    "milestone": "M3",
+    "title": "Implement invitations and membership revocation",
+    "status": "done",
+    "requirements": [
+      "FR-10",
+      "FR-14"
+    ],
+    "evidence": "Owner-managed expiring hashed invitations, bounded atomic redemption, replay prevention, and independent link/member revocation tested; see docs/14-workspace-invitations.md."
+  },
+  {
+    "id": "FILE-UI-001",
+    "milestone": "M3",
+    "title": "Logical workspace files, folders, tabs and session recovery",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-06",
+      "FR-15"
+    ],
+    "evidence": "Independent Yjs documents, cached per-file undo, versioned metadata API and recovery downloads. See docs/10-workspace-files.md."
+  },
+  {
+    "id": "FILES-001",
+    "milestone": "M3",
+    "title": "Add stable file identities, shared-state persistence and explicit external-change conflicts",
+    "status": "in_progress",
+    "requirements": [
+      "FR-04",
+      "FR-09",
+      "FR-12"
+    ],
+    "evidence": "Stable file IDs, local Yjs persistence and validated immutable runtime source materialization implemented. Mutable filesystem/external-change reconciliation and production database remain open; see docs/16-docker-file-runner.md."
+  },
+  {
+    "id": "SHARE-COPY-001",
+    "milestone": "M3",
+    "title": "Copy a local workspace into a new shared room with local restart recovery",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-09"
+    ],
+    "evidence": "Validated whole-workspace import, atomic local snapshots, restart recovery and failed-share retention tests; see docs/11-sharing-and-storage.md."
+  },
+  {
+    "id": "CATALOG-001",
+    "milestone": "M3",
+    "title": "List, name and reopen locally persisted shared workspaces",
+    "status": "done",
+    "requirements": [
+      "FR-02",
+      "FR-09"
+    ],
+    "evidence": "Local catalog, versioned names, legacy storage compatibility and restart recovery tested. Account-scoped project isolation remains under AUTH-001; see docs/12-workspace-library.md."
+  },
+  {
+    "id": "RUN-FILE-001",
+    "milestone": "M4",
+    "title": "Run a saved JS/TS source snapshot in a restricted Docker job with shared output",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Owner-only execution, member output, limits/stop, immutable source, idempotency and crash recovery tested with real Docker and browser flows; see docs/16-docker-file-runner.md."
+  },
+  {
+    "id": "RUNTIME-001",
+    "milestone": "M4",
+    "title": "Implement persistent idempotent workspace lifecycle",
+    "status": "in_progress",
+    "requirements": [
+      "FR-03",
+      "FR-09"
+    ],
+    "evidence": "Idempotent bounded Docker file jobs, immutable source checkpoints, stop/limits, restart cleanup and access revocation implemented. Persistent development environments remain open; see docs/16-docker-file-runner.md."
+  },
+  {
+    "id": "ACCESS-001",
+    "milestone": "M4",
+    "title": "Connect identity-aware IDE and preview gateway",
+    "status": "todo",
+    "requirements": [
+      "FR-01",
+      "FR-05",
+      "FR-08",
+      "FR-10"
+    ]
+  },
+  {
+    "id": "EXPORT-001",
+    "milestone": "M4",
+    "title": "Export the complete local or authorized shared workspace as source ZIP",
+    "status": "done",
+    "requirements": [
+      "FR-13"
+    ],
+    "evidence": "Bounded, path-validated ZIP exports preserve folders, unsaved local buffers and server-saved shared files. Authorization, deleted-file exclusion and download recovery tested; see docs/15-workspace-export.md."
+  },
+  {
+    "id": "TOOLS-001",
+    "milestone": "M4",
+    "title": "Verify supported Git workflows and source export",
+    "status": "in_progress",
+    "requirements": [
+      "FR-11",
+      "FR-13"
+    ],
+    "evidence": "Local/current and member-authorized shared ZIP export implemented and tested; integrated Git workflows remain open. See docs/15-workspace-export.md."
+  },
+  {
+    "id": "RELEASE-001",
+    "milestone": "M5",
+    "title": "Measure collaboration, recovery and usability acceptance",
+    "status": "todo",
+    "requirements": [
+      "FR-04",
+      "FR-06",
+      "FR-07",
+      "FR-09",
+      "FR-12",
+      "FR-14"
+    ]
+  }
 ]

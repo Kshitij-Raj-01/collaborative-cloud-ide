@@ -2,8 +2,46 @@
   "name": "collaborative-cloud-ide",
   "version": "0.0.0",
   "private": true,
-  "description": "Requirements and engineering baseline for a collaborative browser IDE",
+  "description": "Original browser code editor with native input and Yjs selective history",
   "type": "module",
-  "engines": { "node": ">=24 <25" },
-  "scripts": { "check": "node scripts/check-project.mjs" }
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others -n web,sync \"npm:dev:web\" \"npm:dev:sync\"",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check:docs": "node scripts/check-project.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src/editor src/workspace",
+    "test:browser": "playwright test",
+    "test:auth": "playwright test --config playwright.auth.config.ts",
+    "check": "npm run check:docs && npm run typecheck && npm test",
+    "dev:web": "vite",
+    "dev:sync": "tsx watch server/collaboration.ts",
+    "runtime:setup": "node scripts/setup-runtime.mjs",
+    "test:runtime": "vitest run tests/docker",
+    "test:runtime:browser": "playwright test --config playwright.runtime.config.ts"
+  },
+  "dependencies": {
+    "@hocuspocus/provider": "4.9.0",
+    "@hocuspocus/server": "4.9.0",
+    "fflate": "0.8.3",
+    "lucide-react": "1.84.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "concurrently": "10.0.7",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
 }

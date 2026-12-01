@@ -1,0 +1,125 @@
+import { test, expect, type BrowserContext } from '@playwright/test';
+const api = 'http://127.0.0.1:1236';
+const headers = { Origin: 'http://127.0.0.1:5176' };
+const fresh = () => ({ email: `test-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` });
+async function account(context: BrowserContext) {
+  const credentials = fresh();
+  const response = await context.request.post(`${api}/api/auth/register`, { headers, data: credentials });
+  expect(response.status()).toBe(200);
+  return { ...credentials, user: (await response.json()).user };
+}
+async function makeRoom(context: BrowserContext, text = 'private code') {
+  const response = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }], contents: { main: text } } });
+  expect(response.status()).toBe(201); return (await response.json()).room as string;
+}
+
+test('registration, sign-out and sign-in preserve the browser draft and use an HttpOnly session', async ({ page, context }, testInfo) => {
+  const credentials = fresh();
+  await page.addInitScript(() => localStorage.setItem('coderoom.local.main.v1', JSON.stringify({ text: 'legacy browser draft' })));
+  await page.goto('/');
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('account-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('account-mobile.png'), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  if (await page.getByRole('button', { name: 'Create an account', exact: true }).isVisible()) await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill(credentials.email);
+  await page.getByLabel('Password', { exact: true }).fill(credentials.password);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Code editor' });
+  await expect(editor).toHaveValue('legacy browser draft'); await editor.fill('my local draft');
+  const cookie = (await context.cookies(api)).find(item => item.name === 'coderoom_session')!;
+  expect(cookie.httpOnly).toBe(true); expect(cookie.sameSite).toBe('Strict');
+  expect(await page.evaluate(() => document.cookie)).not.toContain('coderoom_session');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await page.getByLabel('Email', { exact: true }).fill(credentials.email);
+  await page.getByLabel('Password', { exact: true }).fill(credentials.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(editor).toHaveValue('my local draft');
+  await page.getByRole('button', { name: 'Share this workspace', exact: true }).click();
+  await expect(page).toHaveURL(/\?room=/);
+  await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+  await expect(editor).toHaveValue('my local draft');
+});
+
+test('outsiders cannot list, read, rename or synchronize another account’s workspace', async ({ browser }) => {
+  const owner = await browser.newContext(); const outsider = await browser.newContext(); const anonymous = await browser.newContext();
+  try {
+    await account(owner); await account(outsider); const room = await makeRoom(owner, 'owner secret');
+    expect((await anonymous.request.get(`${api}/api/workspaces`, { headers })).status()).toBe(401);
+    expect((await anonymous.request.get(`${api}/api/workspaces`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
+    const list = await (await outsider.request.get(`${api}/api/workspaces`, { headers })).json();
+    expect(list.workspaces.some((item: { room: string }) => item.room === room)).toBe(false);
+    expect((await outsider.request.get(`${api}/api/workspaces/${room}/files`, { headers })).status()).toBe(404);
+    expect((await outsider.request.post(`${api}/api/workspaces/${room}/name`, { headers, data: { version: 0, name: 'stolen' } })).status()).toBe(404);
+    const denied = await outsider.newPage(); await denied.goto(`/?room=${room}`);
+    await expect(denied.getByRole('textbox', { name: 'Code editor' })).toBeEmpty();
+    await expect(denied.getByRole('textbox', { name: 'Code editor' })).not.toBeEditable();
+    await expect(denied.getByTestId('connection-status')).toContainText('rejected');
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('owner secret');
+  } finally { await owner.close(); await outsider.close(); await anonymous.close(); }
+});
+
+test('owners add collaborators and removal cuts off established editing connections', async ({ browser }, testInfo) => {
+  const owner = await browser.newContext(); const collaborator = await browser.newContext();
+  try {
+    await account(owner); const person = await account(collaborator); const room = await makeRoom(owner);
+    const a = await owner.newPage(); await a.goto(`/?room=${room}`);
+    await expect(a.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await a.getByRole('button', { name: 'Manage access', exact: true }).click();
+    const dialog = a.getByRole('dialog', { name: 'Workspace access' });
+    await dialog.getByRole('textbox', { name: 'Collaborator email' }).fill(person.email);
+    await dialog.getByRole('button', { name: 'Add collaborator', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true })).toBeVisible();
+    await a.screenshot({ path: testInfo.outputPath('workspace-access.png'), fullPage: true });
+    await a.setViewportSize({ width: 390, height: 844 });
+    await a.screenshot({ path: testInfo.outputPath('workspace-access-mobile.png'), fullPage: true });
+    expect(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await a.setViewportSize({ width: 1280, height: 720 });
+    const b = await collaborator.newPage(); await b.goto(`/?room=${room}`);
+    await expect(b.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await b.getByRole('textbox', { name: 'Code editor' }).fill('collaborator edit');
+    await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('collaborator edit');
+    expect((await collaborator.request.post(`${api}/api/workspaces/${room}/name`, { headers, data: { version: 0, name: 'not owner' } })).status()).toBe(404);
+    expect((await collaborator.request.post(`${api}/api/workspaces/${room}/members/remove`, { headers, data: { userId: person.user.id } })).status()).toBe(404);
+    await dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true }).click();
+    await expect(b.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
+    expect((await collaborator.request.get(`${api}/api/workspaces/${room}/files`, { headers })).status()).toBe(404);
+    await expect(b.getByRole('textbox', { name: 'Code editor' })).not.toBeEditable();
+  } finally { await owner.close(); await collaborator.close(); }
+});
+
+test('logout revokes the same session in an already connected tab', async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    await account(context); const room = await makeRoom(context);
+    const page = await context.newPage(); await page.goto(`/?room=${room}`);
+    await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    const response = await context.request.post(`${api}/api/auth/logout`, { headers, data: {} });
+    expect(response.status()).toBe(200);
+    await expect(page.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
+    expect((await context.request.get(`${api}/api/workspaces`, { headers })).status()).toBe(401);
+  } finally { await context.close(); }
+});
+
+test('different accounts in the same browser have separate local drafts', async ({ context, page }) => {
+  const alice = await account(context);
+  await page.goto('/');
+  const editor = page.getByRole('textbox', { name: 'Code editor' });
+  await editor.fill('Alice local draft');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await account(context);
+  await page.reload();
+  await expect(editor).not.toHaveValue('Alice local draft');
+  await editor.fill('Bob local draft');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  const response = await context.request.post(`${api}/api/auth/login`, { headers, data: { email: alice.email, password: alice.password } });
+  expect(response.status()).toBe(200);
+  await page.reload();
+  await expect(editor).toHaveValue('Alice local draft');
+});

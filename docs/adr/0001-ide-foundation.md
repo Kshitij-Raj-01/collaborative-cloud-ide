@@ -1,6 +1,6 @@
 # ADR 0001: Reuse an IDE foundation
 
-Date: 2026-11-28. Status: strategy accepted by owner; Theia/OCT selection proposed pending M1.
+Date: 2026-11-28. Status: superseded on 2026-11-29 by [ADR 0002](0002-custom-editor-yjs.md). Historical decision retained for context; not the current architecture.
 
 ## Context
 

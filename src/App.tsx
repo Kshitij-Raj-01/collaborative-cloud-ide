@@ -1,0 +1,351 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
+import * as Y from 'yjs';
+import { PresenceOverlay } from './editor/PresenceOverlay';
+import { presenceColor } from './editor/presence-layout';
+import { CompositionDraft } from './editor/composition';
+import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Participant } from './collaboration/session';
+import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
+import { documentName, languageFor, type Entry } from './workspace/files';
+import type { FileBuffer } from './workspace/buffer';
+import type { ReactNode } from 'react';
+import { indent, matches, newline } from './editor/commands';
+
+function selectionOf(input: HTMLTextAreaElement): Selection {
+  return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+}
+
+type Props = {
+  initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
+  explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
+  onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
+  workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
+};
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime }: Props) {
+  const model = initial.model;
+
+  const [roomInput, setRoomInput] = useState('');
+  const [connection, setConnection] = useState<ConnectionState>('connecting');
+  const [ready, setReady] = useState(!room);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const session = useRef<CollaborationSession | null>(null);
+  const compositionDraft = useRef<CompositionDraft | null>(null);
+  const remoteSelection = useRef<AnchoredSelection | null>(null);
+  const [text, setText] = useState(model.value);
+  const [savedText, setSavedText] = useState(initial.saved);
+  const [notice, setNotice] = useState(initial.notice);
+  const [error, setError] = useState('');
+  const [selection, setSelection] = useState<Selection>(initial.selection ?? { start: 0, end: 0 });
+  const [sidebar, setSidebar] = useState(() => window.innerWidth > 760);
+  const [help, setHelp] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [composingUI, setComposingUI] = useState(false);
+  const [, setHistoryRevision] = useState(0);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const numbers = useRef<HTMLDivElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const beforeInput = useRef<Selection>({ start: 0, end: 0 });
+  const separateInput = useRef(false);
+  const escapeTab = useRef(false);
+  const dirty = text !== savedText;
+  const hits = matches(text, query);
+  const activeHit = hits.indexOf(selection.start);
+  const line = text.slice(0, selection.start).split('\n').length;
+  const column = selection.start - (text.slice(0, selection.start).lastIndexOf('\n') + 1) + 1;
+  const lineCount = text.split('\n').length;
+
+  const restoreSelection = (next?: Selection) => {
+    const input = textarea.current;
+    if (!input) return;
+    if (input.value !== model.value) input.value = model.value;
+    if (next) input.setSelectionRange(next.start, next.end, next.direction);
+    beforeInput.current = selectionOf(input);
+    setSelection(beforeInput.current);
+  };
+
+  const history = (kind: 'undo' | 'redo') => {
+    if (composing.current) return;
+    const next = model[kind]();
+    restoreSelection(next);
+    setHistoryRevision(value => value + 1);
+    textarea.current?.focus();
+  };
+
+  const save = () => {
+    if (composing.current) return;
+    try {
+      onSave();
+      setSavedText(model.value);
+      setNotice(room ? 'Snapshot saved in this browser only; it is not restored into shared rooms. Download to keep a file.' : 'Draft saved in this browser. Download a file for a separate copy.');
+      setError('');
+    } catch {
+      setError('Browser storage is unavailable or full. Download your file to keep your changes.');
+    }
+  };
+
+  const openSearch = () => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => findInput.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!room || initial.invalid || !file) return;
+    const live = new CollaborationSession(model, documentName(room, file.id), (state, initialized) => {
+      setConnection(state);
+      if (initialized) setReady(true);
+    }, setParticipants);
+    session.current = live;
+    return () => { session.current = null; live.destroy(); };
+  }, [model, room, initial.invalid, file?.id]);
+
+  useEffect(() => {
+    if (ready && !composingUI) session.current?.publishSelection(selection);
+  }, [selection, ready, composingUI]);
+
+  useEffect(() => {
+    const captureRemoteSelection = (transaction: Y.Transaction) => {
+      remoteSelection.current = null;
+      if (transaction.origin !== model.origin && transaction.origin !== model.history && !composing.current && textarea.current) {
+        remoteSelection.current = model.anchor(selectionOf(textarea.current));
+      }
+    };
+    model.doc.on('beforeTransaction', captureRemoteSelection);
+    const update = () => {
+      if (!composing.current) {
+        const input = textarea.current;
+        if (input && input.value !== model.value) input.value = model.value;
+        if (input && remoteSelection.current) {
+          const mapped = model.resolve(remoteSelection.current);
+          input.setSelectionRange(mapped.start, mapped.end, mapped.direction);
+          beforeInput.current = selectionOf(input);
+          setSelection(beforeInput.current);
+          remoteSelection.current = null;
+        }
+        setText(model.value);
+        setHistoryRevision(value => value + 1);
+      }
+    };
+    const input = textarea.current;
+    if (!input) return;
+    model.text.observe(update);
+    if (initial.selection) input.setSelectionRange(initial.selection.start, initial.selection.end, initial.selection.direction);
+    input.scrollTop = initial.scrollTop ?? 0;
+    input.scrollLeft = initial.scrollLeft ?? 0;
+    if (numbers.current) numbers.current.scrollTop = input.scrollTop;
+    const capture = (event: InputEvent) => {
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        event.preventDefault();
+        history(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+        return;
+      }
+      if (!composing.current) {
+        beforeInput.current = selectionOf(input);
+        if (input.selectionStart !== input.selectionEnd) model.breakHistory();
+      }
+      separateInput.current = /paste|drop|replacement/i.test(event.inputType);
+    };
+    input.addEventListener('beforeinput', capture);
+    return () => {
+      input.removeEventListener('beforeinput', capture);
+      model.text.unobserve(update);
+      model.doc.off('beforeTransaction', captureRemoteSelection);
+      onViewState({ selection: selectionOf(input), scrollTop: input.scrollTop, scrollLeft: input.scrollLeft,
+        ...(composing.current && input.value !== model.value ? { recoveryText: input.value } : {}) });
+      compositionDraft.current?.destroy();
+      model.breakHistory();
+    };
+  }, [model]);
+
+  useEffect(() => {
+    const media = matchMedia('(max-width: 760px)');
+    const collapse = () => { if (media.matches) setSidebar(false); };
+    media.addEventListener('change', collapse);
+    return () => media.removeEventListener('change', collapse);
+  }, []);
+
+  useEffect(() => {
+    if (!dirty && !composingUI) return;
+    const warn = (event: BeforeUnloadEvent) => { if (!navigationAllowed.current) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, composingUI, navigationAllowed]);
+
+  const commitInput = (input: HTMLTextAreaElement, isolated = false) => {
+    const next = selectionOf(input);
+    try {
+      model.applyInput(input.value, beforeInput.current, next, isolated || separateInput.current);
+      setError('');
+      beforeInput.current = next;
+      setSelection(next);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'This edit could not be applied.');
+      restoreSelection(beforeInput.current);
+    }
+    separateInput.current = false;
+  };
+
+  const applyCommand = (command: ReturnType<typeof indent>) => {
+    try {
+      model.replace(command.change, selectionOf(textarea.current!), command.selection, true);
+      restoreSelection(command.selection);
+      setError('');
+    } catch (reason) { setError(String(reason)); }
+  };
+
+  const navigateSearch = (backward = false) => {
+    if (!hits.length) return;
+    const current = textarea.current?.selectionStart ?? 0;
+    const position = backward
+      ? (hits.filter(hit => hit < current).at(-1) ?? hits.at(-1)!)
+      : (hits.find(hit => hit > current || (hit === current && activeHit === -1)) ?? hits[0]);
+    const input = textarea.current!;
+    input.focus();
+    input.setSelectionRange(position, position + query.length);
+    input.scrollTop = Math.max(0, (text.slice(0, position).split('\n').length - 5) * 24);
+    if (numbers.current) numbers.current.scrollTop = input.scrollTop;
+    model.breakHistory();
+    setSelection(selectionOf(input));
+  };
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([model.value], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file?.name ?? 'recovered.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(`Downloaded ${file?.name ?? 'file'}.`);
+  };
+
+  const joinRoom = (id: string) => {
+    const normalized = id.trim().toLowerCase();
+    if (!ROOM_PATTERN.test(normalized)) {
+      setError('Room names need 3-48 lowercase letters, digits or hyphens.');
+      return;
+    }
+    location.assign(`/?room=${encodeURIComponent(normalized)}`);
+  };
+
+  const connectionLabel = initial.invalid ? 'Invalid room' : !file ? 'No file open' : !room ? 'Single-user session'
+    : connection === 'synced' ? 'Synced to local server'
+    : connection === 'syncing' ? 'Synchronizing...'
+    : connection === 'rejected' ? 'Room connection rejected'
+    : connection === 'disconnected' ? 'Disconnected - edits held in this tab'
+    : 'Connecting to local server...';
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#code-editor">Skip to editor</a>
+      <header className="topbar">
+        <a className="brand" href="#code-editor" aria-label="CodeRoom editor"><span className="brand-mark"><Code2 size={19} /></span>CodeRoom<span className="version">/ alpha</span></a>
+        <div className="breadcrumb"><span>{room ? 'Shared workspace' : 'Local workspace'}</span><ChevronRight size={14} /><strong title={room ? workspaceName : undefined}>{room ? workspaceName : 'Getting started'}</strong></div>
+        <span className="local-badge"><span />{room ? 'Local shared room' : 'Local only'}</span>
+      </header>
+
+      <section className="collaboration-bar" aria-label="Collaboration">
+        {room ? <>
+          <strong>Room: {room}</strong>
+          <span role="status" data-testid="connection-status">{connectionLabel}</span>
+          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Existing members can open it; create invitations under Manage access.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy workspace link</button>
+          <a href="/">Local editor</a>
+        </> : <>
+          <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
+          <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare(true).catch(reason => setError(reason instanceof Error ? reason.message : 'Room creation failed.')); }}>Create shared room</button>
+          <form onSubmit={event => { event.preventDefault(); joinRoom(roomInput); }}>
+            <input aria-label="Room name" placeholder="Enter room name" value={roomInput} onChange={event => setRoomInput(event.target.value)} maxLength={48} />
+            <button className="text-button" type="submit">Join room</button>
+          </form>
+          <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
+        </>}
+        <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
+        {library}
+        {accountControls}
+      </section>
+      {room && <div className="participants" aria-label="Collaborators">
+        <span>You{ready ? `: Developer ${model.doc.clientID.toString(36).slice(-4)}` : ''}</span>
+        {participants.map(person => <span key={person.id} className={`participant-name presence-color-${presenceColor(person.id)}`}><span className="participant-swatch" />{person.name}{person.selection ? ` - Ln ${text.slice(0, person.selection.start).split('\n').length}, Col ${person.selection.start - (text.slice(0, person.selection.start).lastIndexOf('\n') + 1) + 1}${person.selection.end > person.selection.start ? ` (${person.selection.end - person.selection.start} selected)` : ''}` : ''}</span>)}
+        <span className="participant-count">{participants.length + 1} in this session</span>
+      </div>}
+      <div className={`workspace ${sidebar ? '' : 'sidebar-hidden'}`}>
+        {sidebar && <aside className="sidebar" aria-label="Workspace explorer">
+          <button className="icon-button mobile-explorer-close" aria-label="Close explorer" onClick={() => setSidebar(false)}><X size={17} /></button>
+          {explorer}
+        </aside>}
+
+        <main className="main-panel">
+          <div className="editor-topline">
+            <div className="tab-group"><button className="icon-button explorer-toggle" aria-label={sidebar ? 'Hide explorer' : 'Show explorer'} onClick={() => setSidebar(value => !value)}>{sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}</button>{tabs}</div>
+            <div className="editor-actions"><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI || initial.invalid || !file}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI || !ready || initial.invalid}><Save size={14} />Save draft</button></div>
+          </div>
+          <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>{path || 'No open file'}</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
+
+          {searchOpen && <div className="find-bar" role="search" aria-label="Find in file"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>}
+
+          {!file && <div className="empty-editor"><FileCode2 size={32} /><h2>No file open</h2><p>Open a file from the explorer or create a new one.</p><button className="text-button" onClick={() => setSidebar(true)}>Open explorer</button></div>}
+          {file && <div className="editing-surface">
+            <div className="line-numbers" ref={numbers} aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => <div key={i} className={line === i + 1 ? 'current-line' : ''}>{i + 1}</div>)}</div>
+            <div className="editor-input-wrap">
+            <textarea id="code-editor" className="code-input" ref={textarea} aria-label="Code editor" aria-describedby="editor-instructions" defaultValue={model.value} readOnly={!ready || initial.invalid || connection === 'rejected'} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={event => { if (!composing.current) commitInput(event.currentTarget); }}
+              onSelect={event => { const next = selectionOf(event.currentTarget); setSelection(next); if (!composing.current) beforeInput.current = next; }}
+              onPointerDown={() => model.breakHistory()}
+              onPaste={() => { model.breakHistory(); separateInput.current = true; }}
+              onCompositionStart={event => {
+                composing.current = true;
+                setComposingUI(true);
+                beforeInput.current = selectionOf(event.currentTarget);
+                model.breakHistory();
+                compositionDraft.current = new CompositionDraft(model, beforeInput.current);
+              }}
+              onCompositionEnd={event => {
+                const draft = compositionDraft.current;
+                compositionDraft.current = null;
+                // Keep composing=true while merging: the observer must not replace
+                // the native IME buffer halfway through this operation.
+                try {
+                  const next = draft?.commit(event.currentTarget.value, selectionOf(event.currentTarget));
+                  composing.current = false;
+                  restoreSelection(next);
+                  setText(model.value);
+                  setHistoryRevision(value => value + 1);
+                  setError('');
+                } catch (reason) {
+                  composing.current = false;
+                  restoreSelection(beforeInput.current);
+                  setText(model.value);
+                  setError(String(reason));
+                }
+                remoteSelection.current = null;
+                setComposingUI(false);
+              }}
+              onScroll={event => { if (numbers.current) numbers.current.scrollTop = event.currentTarget.scrollTop; }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+                const modifier = event.ctrlKey || event.metaKey;
+                if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
+                if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
+                if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+                if (modifier && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
+                if (event.key === 'Escape') { escapeTab.current = true; model.breakHistory(); return; }
+                if (event.key === 'Tab') {
+                  if (escapeTab.current) { escapeTab.current = false; return; }
+                  event.preventDefault(); applyCommand(indent(model.value, selectionOf(event.currentTarget), event.shiftKey)); return;
+                }
+                escapeTab.current = false;
+                if (event.key === 'Enter' && !modifier && !event.altKey) { event.preventDefault(); applyCommand(newline(model.value, selectionOf(event.currentTarget))); return; }
+                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) model.breakHistory();
+              }} />
+            <PresenceOverlay textarea={textarea} text={text} participants={participants} enabled={!!room && ready && !composingUI && connection !== 'disconnected' && connection !== 'rejected'} />
+            </div>
+          </div>}
+          {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
+          <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
+        </main>
+      </div>
+      <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><span>Ln {line}, Col {column}</span>{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>{file ? languageFor(file.name) : 'No file'}</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>
+    </div>
+  );
+}

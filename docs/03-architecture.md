@@ -1,145 +1,144 @@
-# Architecture: HLD, LLD and flows
+# Architecture: custom editor, HLD, LLD and flows
 
-Status: proposed. IDE topology is gated by M1; diagrams are logical responsibilities, not a claim that every box requires a separate service.
+Revised 2026-11-29. Accepted strategy: our own editor plus Yjs, per [ADR 0002](adr/0002-custom-editor-yjs.md). No prebuilt editor engine. Components below are proposed, not implemented.
 
 ## High-level design
 
 ```mermaid
 flowchart TB
-  A[Owner browser] --> Portal[Project portal]
-  B[Collaborator browser] --> Portal
-  Portal --> API[Control API]
-  API --> DB[(PostgreSQL metadata)]
-  API --> Jobs[Lifecycle operations]
-  Jobs --> Agent[Local orchestration agent]
-  Agent --> Runtime[Project runtime]
-  A --> Gateway[Authenticated IDE and preview gateway]
-  B --> Gateway
-  Gateway --> Sessions[Independent IDE sessions]
-  Sessions <--> OCT[Collaboration service]
-  Sessions <--> Runtime
-  Runtime --> Files[(Persistent project files)]
-  Runtime --> App[Node app and preview ports]
-  Gateway --> App
+  A[Browser A: our React editor] <--> Sync[Authenticated collaboration server]
+  B[Browser B: our React editor] <--> Sync
+  A --> API[Express control API]
+  B --> API
+  API --> DB[(PostgreSQL metadata and Yjs checkpoints)]
+  Sync --> DB
+  Sync <--> Bridge[Filesystem synchronization bridge]
+  Bridge <--> Files[(Persistent project volume)]
+  API --> Agent[Restricted runtime orchestrator]
+  Agent --> Runtime[Docker project environment]
+  Runtime <--> Files
+  A --> Gate[Authorized terminal and preview gateway]
+  B --> Gate
+  Gate --> Runtime
 ```
 
-Control plane and runtimes use separate networks. Only the local orchestration agent can access the Docker control interface. The public API must not expose arbitrary Docker operations.
+Use one collaboration server initially. Hocuspocus is the candidate transport/persistence host, subject to version verification. Redis scaling is deferred. Each text file has a stable ID and its own Y.Doc/Y.Text; path changes do not change document identity. No browser is a permanent host.
 
-## Critical topology decision
-
-OCT documents host/guest live-sharing. It does not establish that many browser clients can safely share one IDE backend. Theia + OCT is the candidate, not a completed architecture.
-
-M1 must determine whether host runtime plus separate guest IDE backends can provide reliable shared files, execution, previews, identity binding and revocation. Guest temporary state must not become a competing persistent filesystem authority. Do not mount one writable volume into several unrelated IDE backends and assume that implements collaboration.
-
-If terminal sharing is unsupported, demonstrate owner execution and member preview first, explicitly document the limitation, and revise FR-07 with the owner before calling the milestone complete. If secure identity/revocation cannot be integrated, evaluate another foundation rather than retaining a misleading access-control facade.
-
-## Low-level control plane
+## Low-level editor design
 
 ```mermaid
 flowchart LR
-  Routes[HTTP routes] --> Auth[Session middleware]
-  Auth --> Policy[Project policy service]
-  Policy --> Projects[Project service]
-  Policy --> Invitations[Invitation service]
-  Policy --> Workspace[Workspace service]
-  Workspace --> Ops[Operation repository]
-  Ops --> Reconcile[Lifecycle reconciler]
-  Reconcile --> Adapter[Runtime adapter]
-  Adapter --> Agent[Restricted orchestration agent]
-  Policy --> Grants[Access grant service]
-  Grants --> Gateway[Gateway authorization]
-  Projects --> DB[(Prisma / PostgreSQL)]
-  Invitations --> DB
-  Ops --> DB
-  Grants --> DB
-  Policy --> Audit[Audit service]
-  Audit --> DB
+  Input[Native textarea input and selection] --> Controller[Input and command controller]
+  Controller --> Adapter[Document adapter: replace range]
+  Adapter --> Text[Y.Text in Y.Doc]
+  Text --> Projection[Observed text and selection projection]
+  Projection --> Input
+  Controller --> Undo[Origin-scoped Y.UndoManager]
+  Undo --> Text
+  Text <--> Provider[Collaboration provider]
+  Provider <--> Server[Document authorization and sync]
+  Input --> Presence[Relative-position presence adapter]
+  Presence <--> Provider
 ```
 
-| Module | Contract |
+| Module | Responsibility |
 | --- | --- |
-| SessionService | Validate and revoke sessions; hash opaque refresh/session tokens. |
-| ProjectPolicy | Check current membership for every protected operation. |
-| ProjectService | Transactionally create project and owner membership. |
-| InvitationService | Hash tokens; redeem atomically; bound expiry and uses. |
-| WorkspaceService | Request desired state; serialize conflicting lifecycle transitions. |
-| RuntimeAdapter | Inspect/start/stop labelled project environments with allowlisted templates. |
-| Reconciler | Compare desired and observed state after startup/crash; resume operations safely. |
-| AccessGrantService | Issue short-lived, audience-bound access grants; bind to session and project. |
-| Gateway | Authorize HTTP and WebSocket routes; close connections when access is revoked. |
+| DocumentAdapter | Read, replace range, observe deltas, undo/redo and dispose. One canonical Y.Text, including in local mode. |
+| InputController | Translate browser input into bounded range changes; handle selection, paste, IME, keyboard commands and history events. |
+| SelectionAdapter | Convert textarea UTF-16 offsets to stable shared positions; map selections after remote edits. |
+| HistoryController | Track only this editor's local origin; group typing and split at meaningful command boundaries. |
+| CollaborationProvider | Connect, reauthorize, synchronize and clean up listeners; transport origin is distinct from local editing. |
+| FileService | Stable IDs, tree metadata, path validation and deletion tombstones. |
+| PersistenceService | Store encoded shared state with revision checkpoints; report durability accurately. |
+| FilesystemBridge | Materialize shared text, detect external writes, suppress self-generated events and expose conflicts. |
 
-## Workspace state machine
+Avoid a React-controlled full-value replacement on every remote update. Preserve focus/selection, avoid input-observer feedback loops, and handle composition explicitly. Start with bounded documents rather than prematurely implementing a rope or piece table alongside Yjs. Browser selection offsets and grapheme-aware commands require distinct treatment.
+
+## Input and undo contract
+
+```mermaid
+sequenceDiagram
+  participant U as Developer
+  participant I as Input controller
+  participant D as Y.Text / local history
+  participant S as Sync server
+  participant B as Other editor
+  U->>I: Replace selected range
+  I->>D: Transaction with local origin
+  D-->>I: Text delta and selection update
+  D->>S: Binary update
+  S->>B: Remote update
+  B->>B: Apply without adding to local undo
+  U->>I: Undo
+  I->>D: Selective undo
+  D->>S: Synchronize resulting operation
+  S->>B: Apply undo update
+```
+
+Undo is per editor session, not a document snapshot or guaranteed persisted history. An overlap can yield surprising but convergent text; do not promise intention preservation. Native browser undo and application history must not both execute. A later file restore is an explicit shared change.
+
+During IME composition keep native composing input stable. Before enabling network composition, implement and test mapping the local composing range through remote updates and applying the final intent without resetting the shared document. If that is not correct, the feature is not complete; do not silently drop incoming changes.
+
+## File authority and persistence
+
+Live open text is represented by the collaboration server's Yjs state. Metadata and encoded checkpoints live in PostgreSQL. Runtime files are a materialized representation for tools and execution; external tools can also write them. This is a reconciliation boundary, not two independent last-writer-wins authorities.
+
+- Opening: authorize membership, obtain stable file ID, load persisted shared state, synchronize and bind input.
+- Saving: serialize checkpoint/filesystem writes per file and report which revision is persisted/materialized.
+- External write without unsaved divergence: import as a server-origin transaction after base-revision validation.
+- External write with divergence: retain both current shared content and external content, show an explicit resolution state. Do not silently replace either.
+- Resolution: compare-and-set against the reviewed revision; stale resolution choices refresh. Applying a resolution is a new shared transaction.
+- Self-generated filesystem changes: suppress using revision/content hashes and serialized bridge operations; do not rely on timestamps alone.
+- Rename/delete: update metadata transactionally, serialize filesystem actions and reject stale writes to tombstoned IDs.
+- Recovery: PostgreSQL checkpoints and filesystem writes are not one atomic transaction. Persist checkpoint and pending materialization state, write file atomically, then record completion. Reconcile pending work after crash and detect unexpected disk changes before replay.
+
+Save states distinguish local-only, synced, checkpoint persisted, materializing, saved-to-runtime and failed. Running tools must use a flushed filesystem checkpoint or explicitly show pending changes. Abrupt crashes can lose unacknowledged edits; no zero-loss claim.
+
+## User flow
+
+```mermaid
+flowchart TD
+  Start[Open project] --> Auth{Session and membership valid?}
+  Auth -->|No| Deny[Sign in or access denied]
+  Auth -->|Yes| Tree[Load file tree]
+  Tree --> Open[Open stable file ID]
+  Open --> Sync[Synchronize and bind native input]
+  Sync --> Edit[Edit and selectively undo]
+  Edit --> Save[Checkpoint and materialize revision]
+  Save --> Run[Start authorized runtime command]
+  Run --> Preview[Open protected application preview]
+  Edit --> Disconnect[Disconnected]
+  Disconnect --> Reauth[Reauthorize and resynchronize]
+  Reauth --> Sync
+```
+
+## Control plane and runtime lifecycle
+
+Keep SessionService, ProjectPolicy, InvitationService, WorkspaceService, RuntimeAdapter, lifecycle reconciler, gateway grants and metadata-only audit. Current membership is checked on REST and document/terminal/preview connections; revocation closes established connections.
 
 ```mermaid
 stateDiagram-v2
   [*] --> STOPPED
-  STOPPED --> STARTING: start request
-  STARTING --> RUNNING: health check passes
-  STARTING --> FAILED: timeout or runtime failure
-  RUNNING --> STOPPING: stop request
-  RUNNING --> FAILED: unhealthy or lost runtime
-  STOPPING --> STOPPED: process exit confirmed
-  STOPPING --> FAILED: stop failure
-  FAILED --> STARTING: reconcile then retry
+  STOPPED --> STARTING: idempotent start
+  STARTING --> RUNNING: health confirmed
+  STARTING --> FAILED: timeout
+  RUNNING --> STOPPING: stop
+  RUNNING --> FAILED: runtime lost
+  STOPPING --> STOPPED: exit confirmed
+  STOPPING --> FAILED: cleanup failure
+  FAILED --> STARTING: reconcile and retry
   FAILED --> STOPPING: cleanup
 ```
 
-State stored in PostgreSQL is not proof a runtime exists. Reconcile against Docker labels/runtime IDs. Use unique active operation constraints and idempotency keys; retrying a request must not create duplicate workspaces. Polling operation status is sufficient for alpha; no message broker required initially.
+Only the local agent can control Docker. No orchestration socket or control-plane credentials in project environments. Configure CPU/RAM/PID limits after measuring the host. Each terminal has an authorized owner/session and explicit sharing policy; PTY execution remains inside the runtime.
 
-## Open workspace sequence
+Preview applications use an origin separate from platform UI and scoped session exchange. Route only registered runtime/port combinations, never arbitrary URLs. Support authorized HMR WebSocket upgrades. Filesystem and runtime services validate paths, permissions and bounded requests.
 
-```mermaid
-sequenceDiagram
-  actor U as Member
-  participant P as Portal
-  participant A as API
-  participant D as Database
-  participant R as Reconciler
-  participant W as Runtime
-  participant G as Gateway
-  U->>P: Open project
-  P->>A: POST start with idempotency key
-  A->>D: Verify membership and persist operation
-  A-->>P: 202 operation ID
-  R->>D: Claim operation
-  R->>W: Inspect or start labelled runtime
-  W-->>R: Health and route details
-  R->>D: Record observed state
-  P->>A: Read operation status
-  A-->>P: Ready
-  P->>A: Request IDE access grant
-  A->>D: Recheck session and membership
-  A-->>P: One-time access exchange
-  P->>G: Exchange for workspace session
-  G->>W: Route authorized IDE connection
-```
+## Delivery boundary
 
-Do not place long-lived session or invitation secrets in query strings. Exact IDE cookie/origin handling is part of M1, including WebSocket Origin checks and route-specific session scoping.
+M1 is a loopback single-user editor with no command execution. M2 adds local collaboration proof without claiming production authorization. M3 introduces identity, files and persistence; M4 adds isolated execution and preview. Never expose development experiments as a public execution service.
 
-## Collaboration flow and save contract
+## References
 
-```mermaid
-flowchart TD
-  Join[Member opens project] --> Check{Current membership valid?}
-  Check -->|No| Deny[Reject]
-  Check -->|Yes| Connect[Create authorized independent IDE session]
-  Connect --> Share[Join collaboration session]
-  Share --> Edit[Edit shared files]
-  Edit --> Merge[Integration synchronizes editor state]
-  Merge --> Saved[Save to authoritative project filesystem]
-  Saved --> Preview[Run app and inspect protected preview]
-  Edit --> Drop[Connection lost]
-  Drop --> Reauth[Reauthorize and resynchronize]
-  Reauth --> Share
-```
-
-Distinguish editor synchronization, filesystem save and backup. Do not label synchronized content durable without filesystem confirmation. Active host/guest buffer ownership, external writes, save conflicts, rename/delete, formatter and Git checkout behavior need recorded M1 results.
-
-## Preview routing
-
-Each preview uses a separate origin from control UI and IDE sessions. This prevents executed project JavaScript from inheriting platform session authority. Proxy only runtime routes registered by the agent and allowlisted ports (initially 3000 and 5173); never accept an arbitrary target URL. Include WebSocket upgrades for HMR. Preview HTML/assets and WebSocket traffic all require access checks.
-
-## Sources checked 2026-11-28
-
-- [Theia composition guide](https://theia-ide.org/docs/composing_applications/): modular IDE foundation and extension composition.
-- [OCT repository](https://github.com/eclipse-oct/open-collaboration-tools): host/guest sharing and in-memory collaboration service. Single collaboration instance initially; restart/rejoin requires testing.
+- [Selective undo and origins](https://docs.yjs.dev/api/undo-manager)
+- [Browser composition events](https://developer.mozilla.org/en-US/docs/Web/API/Element/compositionstart_event)

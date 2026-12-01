@@ -2,6 +2,8 @@
 
 Initial release is a local, small trusted-team alpha. It is not an unrestricted public code execution service. Public repository visibility is independent of runtime exposure.
 
+Implemented local account/session and membership enforcement, including HTTP and WebSocket revocation, is documented in [accounts and access](13-accounts-and-access.md). The boundaries below also include future runtime and deployment requirements.
+
 ## Boundaries
 
 1. Browser to control API: authentication, CSRF/Origin checks, validation, limits.
@@ -9,7 +11,7 @@ Initial release is a local, small trusted-team alpha. It is not an unrestricted 
 3. Agent to Docker: privileged capability confined to the operator side; never in a project container.
 4. Project runtime to host/control plane: separate network, volumes and credentials.
 5. IDE/preview gateway: current membership and session checks for HTTP and WebSockets.
-6. Collaboration service: bind participant identity to platform authorization; possession of an OCT session ID alone is insufficient.
+6. Collaboration service: bind Yjs document access to current project membership; possession of a document ID is not authorization. Transaction origins and awareness names are not trusted user identities.
 
 ## Threats and controls
 
@@ -30,7 +32,7 @@ Initial release is a local, small trusted-team alpha. It is not an unrestricted 
 | Action | Owner | Collaborator |
 | --- | --- | --- |
 | Read/edit project | Yes | Yes |
-| Run commands | Yes | Target; must pass integration spike |
+| Run commands | First bounded Docker file runner available | Shared output only in first runner; terminal execution policy remains future work |
 | Open preview | Yes | Yes |
 | Start/stop environment | Yes | No initially |
 | Invite/remove members | Yes | No |

@@ -1,0 +1,108 @@
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import * as Y from 'yjs';
+import type { EditorDocument, Selection } from '../editor/document';
+
+export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'rejected';
+export type Participant = { id: number; name: string; selection?: Selection };
+export const ROOM_PATTERN = /^[a-z0-9][a-z0-9-]{2,47}$/;
+
+export class CollaborationSession {
+  readonly provider: HocuspocusProvider;
+  readonly socket: HocuspocusProviderWebsocket;
+  private connected = false;
+  private synced = false;
+  private initialized = false;
+  private pending = 0;
+  private rejected = false;
+
+  constructor(
+    readonly model: EditorDocument,
+    room: string,
+    private readonly stateChanged: (state: ConnectionState, ready: boolean) => void,
+    private readonly peopleChanged: (people: Participant[]) => void,
+  ) {
+    this.socket = new HocuspocusProviderWebsocket({
+      url: import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`,
+      autoConnect: false,
+      minDelay: 200,
+      maxDelay: 2000,
+    });
+    this.provider = new HocuspocusProvider({
+      websocketProvider: this.socket,
+      name: room,
+      token: 'session-cookie',
+      document: model.doc,
+      onDisconnect: () => { this.connected = false; this.synced = false; this.report(); },
+      onClose: ({ event }) => {
+        if (event.reason === 'Session or workspace access ended.') { this.rejected = true; this.socket.disconnect(); }
+        this.connected = false; this.synced = false; this.report();
+      },
+      onStatus: ({ status }) => { this.connected = status === 'connected'; if (!this.connected) this.synced = false; this.report(); },
+      onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },
+      onUnsyncedChanges: ({ number }) => { this.pending = number; this.report(); },
+      onAuthenticationFailed: () => { this.rejected = true; this.report(); this.socket.disconnect(); },
+      onStateless: ({ payload }) => {
+        if (payload === 'presence:refresh') {
+          const awareness = this.provider.awareness;
+          const local = awareness?.getLocalState();
+          // Republish with a new awareness clock. A reconnecting client discarded
+          // old remote presence; an equal-clock replay cannot revive it.
+          if (awareness && local) awareness.setLocalState({ ...local });
+        }
+      },
+      onAwarenessChange: () => this.reportPeople(),
+      onAwarenessUpdate: () => this.reportPeople(),
+    });
+    this.provider.attach();
+    this.provider.setAwarenessField('name', `Developer ${model.doc.clientID.toString(36).slice(-4)}`);
+    model.doc.on('afterTransaction', this.reportPeople);
+    window.addEventListener('offline', this.goOffline);
+    window.addEventListener('online', this.goOnline);
+    if (navigator.onLine) void this.socket.connect();
+  }
+
+  private goOffline = (): void => { this.socket.disconnect(); this.connected = false; this.synced = false; this.report(); };
+  private goOnline = (): void => { if (!this.rejected) void this.socket.connect(); };
+
+  private report(): void {
+    const state = this.rejected ? 'rejected' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
+    this.stateChanged(state, this.initialized);
+    if (!this.connected) this.peopleChanged([]);
+    else if (this.synced) this.reportPeople();
+  }
+
+  publishSelection(selection: Selection): void {
+    const anchored = this.model.anchor(selection);
+    this.provider.setAwarenessField('selection', {
+      start: Y.relativePositionToJSON(anchored.start),
+      end: Y.relativePositionToJSON(anchored.end),
+      direction: anchored.direction,
+    });
+  }
+
+  private reportPeople = (): void => {
+    if (!this.connected || !this.provider?.awareness) return;
+    const people: Participant[] = [];
+    for (const [id, state] of this.provider.awareness.getStates()) {
+      if (id === this.model.doc.clientID) continue;
+      let selection: Selection | undefined;
+      try {
+        if (state.selection) selection = this.model.resolve({
+          start: Y.createRelativePositionFromJSON(state.selection.start),
+          end: Y.createRelativePositionFromJSON(state.selection.end),
+          direction: state.selection.direction,
+        });
+      } catch { /* Presence is untrusted advisory data, not document authority. */ }
+      people.push({ id, name: typeof state.name === 'string' ? state.name.slice(0, 40) : 'Developer', selection });
+    }
+    this.peopleChanged(people);
+  };
+
+  destroy(): void {
+    window.removeEventListener('offline', this.goOffline);
+    window.removeEventListener('online', this.goOnline);
+    this.model.doc.off('afterTransaction', this.reportPeople);
+    this.provider.destroy();
+    this.socket.destroy();
+  }
+}

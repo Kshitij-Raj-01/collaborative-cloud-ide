@@ -1,0 +1,171 @@
+import { test, expect, type Page, type Browser } from '@playwright/test';
+
+const editor = (page: Page) => page.getByRole('textbox', { name: 'Code editor' });
+const synced = (page: Page) => expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+const roomName = () => `test-${crypto.randomUUID().slice(0, 12)}`;
+
+async function pair(browser: Browser) {
+  const aContext = await browser.newContext();
+  const bContext = await browser.newContext();
+  const a = await aContext.newPage();
+  const b = await bContext.newPage();
+  const room = roomName();
+  await Promise.all([a.goto(`/?room=${room}`), b.goto(`/?room=${room}`)]);
+  await Promise.all([synced(a), synced(b)]);
+  return { a, b, aContext, bContext, room };
+}
+
+test('two independent browsers synchronize edits and undo only their own changes', async ({ browser }, testInfo) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('Hello World');
+    await expect(editor(b)).toHaveValue('Hello World');
+    await expect(b.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    await editor(a).press('Home');
+    // Select the same exact range on every OS before testing replacement/sync.
+    for (let offset = 0; offset < 'Hello '.length; offset++) await editor(a).press('ArrowRight');
+    await editor(a).press('Shift+End');
+    await expect.poll(() => editor(a).evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('World');
+    await editor(a).pressSequentially('Earth');
+    await expect(editor(b)).toHaveValue('Hello Earth');
+    await editor(b).press('Home');
+    await editor(b).pressSequentially('Team ');
+    await expect(editor(a)).toHaveValue('Team Hello Earth');
+    await a.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(editor(a)).toHaveValue('Team Hello World');
+    await expect(editor(b)).toHaveValue('Team Hello World');
+    await b.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(editor(a)).toHaveValue('Hello World');
+    await expect(a.getByRole('complementary', { name: 'Workspace explorer' })).toBeVisible();
+    await expect(a.getByLabel('Collaborators')).toContainText('2 in this session');
+    await a.screenshot({ path: testInfo.outputPath('shared-desktop.png'), fullPage: true });
+    await a.setViewportSize({ width: 390, height: 844 });
+    await a.screenshot({ path: testInfo.outputPath('shared-narrow.png'), fullPage: true });
+    expect(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('different rooms remain isolated and a refresh does not re-seed duplicate text', async ({ browser }) => {
+  const { a, b, aContext, bContext, room } = await pair(browser);
+  try {
+    await editor(a).fill('Shared room text');
+    await expect(editor(b)).toHaveValue('Shared room text');
+    await b.reload();
+    await synced(b);
+    await expect(editor(b)).toHaveValue('Shared room text');
+    await expect(b.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    await b.goto(`/?room=${room}-other`);
+    await synced(b);
+    await expect(editor(b)).toHaveValue('');
+    await expect(editor(a)).toHaveValue('Shared room text');
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('remote insertion preserves the local selection and updates participant location', async ({ browser }) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('Hello World');
+    await expect(editor(b)).toHaveValue('Hello World');
+    await editor(b).focus();
+    await editor(b).press('End');
+    await editor(b).press('Control+Shift+ArrowLeft');
+    await editor(a).press('Home');
+    await editor(a).pressSequentially('Team ');
+    await expect(editor(b)).toHaveValue('Team Hello World');
+    const selected = await editor(b).evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
+    expect(selected).toBe('World');
+    await expect(a.getByLabel('Collaborators')).toContainText('(5 selected)');
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('remote edits survive while another browser commits composition', async ({ browser }) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('Hello World');
+    await expect(editor(b)).toHaveValue('Hello World');
+    await editor(b).evaluate((el: HTMLTextAreaElement) => {
+      el.focus(); el.setSelectionRange(6, 11);
+      el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'Hello Earth');
+      el.setSelectionRange(11, 11);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', isComposing: true }));
+    });
+    await editor(a).press('Home');
+    await editor(a).pressSequentially('Team ');
+    await synced(a);
+    // Presence comes through the same collaboration transport; wait for B to
+    // report A's selection, proving B processed incoming messages while composing.
+    await expect(b.getByLabel('Collaborators')).toContainText('Col 6');
+    await expect(editor(b)).toHaveValue('Hello Earth');
+    await editor(b).evaluate((el: HTMLTextAreaElement) => {
+      el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'Earth' }));
+    });
+    await expect(editor(a)).toHaveValue('Team Hello Earth');
+    await expect(editor(b)).toHaveValue('Team Hello Earth');
+    await b.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(editor(a)).toHaveValue('Team Hello World');
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('offline edits converge after reconnect without discarding another browser edits', async ({ browser }) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('Hello World');
+    await expect(editor(b)).toHaveValue('Hello World');
+    await bContext.setOffline(true);
+    await expect(b.getByTestId('connection-status')).toContainText('Disconnected');
+    await editor(b).press('End');
+    await editor(b).pressSequentially('!');
+    await editor(a).press('Home');
+    await editor(a).pressSequentially('Team ');
+    await bContext.setOffline(false);
+    await synced(b);
+    await expect(editor(a)).toHaveValue('Team Hello World!');
+    await expect(editor(b)).toHaveValue('Team Hello World!');
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('unrelated origins are rejected before the WebSocket upgrade', async ({ request }) => {
+  const response = await request.get('http://127.0.0.1:1235', {
+    headers: {
+      Origin: 'https://unrelated.example',
+      Connection: 'Upgrade',
+      Upgrade: 'websocket',
+      'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      'Sec-WebSocket-Version': '13',
+    },
+  });
+  expect(response.status()).toBe(403);
+});
+
+
+test('overlapping offline replacements converge and departure removes presence', async ({ browser }) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('Hello World');
+    await expect(editor(b)).toHaveValue('Hello World');
+    await bContext.setOffline(true);
+    await expect(b.getByTestId('connection-status')).toContainText('Disconnected');
+    await editor(a).press('Home');
+    await editor(a).press('Control+a');
+    await editor(a).pressSequentially('Hello Work');
+    await editor(b).press('Home');
+    await editor(b).press('Control+a');
+    await editor(b).pressSequentially('World Hello');
+    await bContext.setOffline(false);
+    await synced(b);
+    await expect.poll(async () => (await editor(a).inputValue()) === (await editor(b).inputValue())).toBe(true);
+    await bContext.close();
+    await expect(a.getByLabel('Collaborators')).toContainText('1 in this session');
+  } finally { await aContext.close(); await bContext.close(); }
+});
+
+test('room controls open a shared empty document and invalid room IDs stay read-only', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create shared room' }).click();
+  await synced(page);
+  await expect(editor(page)).toHaveValue('');
+  await page.goto('/?room=INVALID!');
+  await expect(page.getByTestId('connection-status')).toHaveText('Invalid room');
+  await expect(editor(page)).toHaveAttribute('readonly', '');
+});

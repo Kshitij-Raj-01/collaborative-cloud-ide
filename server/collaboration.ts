@@ -1,0 +1,122 @@
+import { Server } from '@hocuspocus/server';
+import * as Y from 'yjs';
+import { WorkspaceStore, workspaceRequest } from './workspaces';
+import { documentName as nameForFile } from '../src/workspace/files';
+import { WorkspaceStorage } from './storage';
+import { join } from 'node:path';
+import { AccessError, IdentityStore } from './identity';
+import { identityRequest, type Revoke } from './identity-http';
+import { RunManager } from './runs';
+import { runRequest } from './run-http';
+
+// Accounts and membership are enforced on loopback HTTP and document sync.
+// Origin checks also prevent unrelated web pages from using local cookies.
+const port = Number(process.env.COLLABORATION_PORT ?? 1234);
+const webPort = Number(process.env.COLLABORATION_WEB_PORT ?? 5173);
+for (const value of [port, webPort]) {
+  if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new Error('Invalid local development port');
+}
+const origins = new Set([`http://127.0.0.1:${webPort}`, `http://localhost:${webPort}`]);
+const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces');
+const workspaces = new WorkspaceStore(storage);
+// Existing editor regression tests explicitly use isolated, non-default ports.
+const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
+if (legacyTests && port === 1234) throw new Error('Legacy test mode is forbidden on the normal development port.');
+const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
+const runs = new RunManager(storage.directory);
+type Context = { sessionHash?: string; userId?: string };
+const active = new Map<string, { room: string; context: Context; close: () => void }>();
+const revoke: Revoke = filter => {
+  runs.revoke(filter);
+  for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
+};
+let storageFailed = false;
+const server = new Server<Context>({
+  port,
+  address: '127.0.0.1',
+  quiet: true,
+  stopOnSignals: false, // Our handler must finish Docker cleanup before exiting.
+  debounce: 200,
+  maxDebounce: 1000,
+  websocketOptions: { maxPayload: 2 * 1024 * 1024 },
+  async onUpgrade({ request, socket }) {
+    if (!origins.has(request.headers.origin ?? '')) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      // Hocuspocus uses a null rejection to signal a handled upgrade response.
+      throw null;
+    }
+  },
+  async onConnect({ documentName, requestHeaders, instance }) {
+    if (storageFailed) throw new Error('Workspace storage unavailable. Keep local copies and restart the server.');
+    if (!origins.has(requestHeaders.get('origin') ?? '')) throw new Error('Local editor origin required');
+    if (instance.getConnectionsCount() >= 16) throw new Error('Local connection limit reached');
+
+  },
+  async onAuthenticate({ documentName, requestHeaders }) {
+    const room = documentName.split('~')[0];
+    const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
+    if (actor) identities!.require(room, actor.id);
+    workspaces.resolveDocument(documentName);
+    return actor ? { sessionHash: actor.sessionHash, userId: actor.id } : {};
+  },
+  async onRequest({ request, response, instance }) {
+    try {
+      if (await identityRequest(request, response, identities, origins, revoke)) throw null;
+      if (!(request.url ?? '').startsWith('/api/')) return;
+      if (storageFailed) {
+        response.writeHead(503).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
+        throw null;
+      }
+      if (await runRequest(request, response, workspaces, runs, identities)) throw null;
+      const actor = identities?.fromCookie(request.headers.cookie);
+      if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
+        instance.closeConnections(nameForFile(room, id));
+      }, actor ? { actor, identities: identities! } : undefined)) throw null;
+    } catch (error) {
+      if (error === null) throw null;
+      response.writeHead(error instanceof AccessError ? error.status : 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error instanceof AccessError ? error.message : 'Account service unavailable. Preserve open work and check the server.' }));
+      throw null;
+    }
+  },
+  async beforeHandleMessage({ documentName, context }) {
+    if (storageFailed) throw new Error('Workspace storage unavailable.');
+    if (identities) { const actor = identities.fromHash(context.sessionHash ?? ''); identities.require(documentName.split('~')[0], actor.id); }
+    workspaces.resolveDocument(documentName);
+  },
+  async connected({ connection, context, socketId, documentName }) {
+    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
+    // Ask each already connected peer to republish its own presence, instead of
+    // trusting stale equal-clock entries on the reconnecting client.
+    connection.document.broadcastStateless('presence:refresh');
+  },
+  async onDisconnect({ socketId, documentName }) { active.delete(`${socketId}:${documentName}`); },
+  async onLoadDocument({ documentName, document }) {
+    const state = workspaces.loadDocument(documentName);
+    if (state?.length) Y.applyUpdate(document, state);
+    // Empty shared documents start empty. Never seed a browser's local draft
+    // into a shared room, which would duplicate/merge unrelated initial text.
+  },
+  async onChange({ documentName, document, instance }) {
+    try {
+      workspaces.saveDocument(documentName, Y.encodeStateAsUpdate(document));
+    } catch (error) {
+      // Hocuspocus does not await onChange for a durable acknowledgement.
+      // Stop accepting work after a failed write instead of silently continuing.
+      storageFailed = true;
+      console.error('Workspace persistence failed. Preserve browser copies before restarting.', error);
+      instance.closeConnections();
+    }
+  },
+});
+
+await server.listen();
+const expiry = setInterval(() => {
+  if (!identities) return;
+  runs.checkAccess();
+  for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
+}, 5000);
+expiry.unref();
+console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
+  process.once(signal, () => { void runs.shutdown().then(() => server.destroy()).then(() => process.exit(0)); });
+}

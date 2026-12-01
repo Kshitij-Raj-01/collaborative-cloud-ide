@@ -7,7 +7,7 @@ const documents = [];
 
 async function walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || ['node_modules', 'work', 'runtime', 'data', 'volumes', 'workspace-data', 'dist', 'build', 'coverage'].includes(entry.name)) continue;
+    if (entry.name.startsWith('.') || ['node_modules', 'work', 'runtime', 'data', 'volumes', 'workspace-data', 'dist', 'build', 'coverage', 'test-results', 'playwright-report'].includes(entry.name)) continue;
     const path = resolve(dir, entry.name);
     if (entry.isDirectory()) await walk(path);
     else if (entry.name.endsWith('.md')) documents.push(path);

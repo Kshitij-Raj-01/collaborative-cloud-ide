@@ -1,14 +1,15 @@
 # Collaborative Cloud IDE
 
-A browser development environment for small teams to edit, run, and preview a project together. Built on an existing IDE foundation, with an original workspace and collaboration platform.
+A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** requirements and design baseline. No working IDE has been implemented yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export and a bounded Docker JavaScript/TypeScript file runner implemented. Production database, mutable runtime filesystems, terminals and previews remain future work.
 
 ## Confirmed direction
 
 - Owner: Kshitij Raj; solo developer.
 - Public GitHub repository: `Kshitij-Raj-01/collaborative-cloud-ide`.
-- Browser IDE foundation rather than recreating an editor engine.
+- Our own code editor using native browser APIs; no prebuilt editor engine.
+- Yjs for shared text and selective undo; initially a native textarea input/rendering surface.
 - Local Docker first. No cloud deployment or paid infrastructure currently required.
 - Submission date unknown; delivery uses milestones rather than a fixed deadline.
 - Working name only; branding can change without changing the repository.
@@ -23,21 +24,39 @@ A browser development environment for small teams to edit, run, and preview a pr
 6. [Security and trust boundaries](docs/05-security.md)
 7. [Delivery plan and acceptance tests](docs/06-delivery.md)
 8. [Git and contribution workflow](CONTRIBUTING.md)
-9. [IDE foundation decision](docs/adr/0001-ide-foundation.md)
+9. [Current custom-editor decision](docs/adr/0002-custom-editor-yjs.md)
+10. [Files, folders and tabs walkthrough](docs/10-workspace-files.md)
+11. [Collaborator cursor implementation and learning guide](docs/09-collaborator-cursors.md)
+12. [Superseded foundation decision](docs/adr/0001-ide-foundation.md)
+13. [Workspace sharing and local storage walkthrough](docs/11-sharing-and-storage.md)
+14. [Saved workspaces and naming walkthrough](docs/12-workspace-library.md)
+15. [Accounts, session security and workspace permissions](docs/13-accounts-and-access.md)
+16. [Invitation lifecycle, security and acceptance flow](docs/14-workspace-invitations.md)
+17. [Workspace ZIP export and code walkthrough](docs/15-workspace-export.md)
+18. [Docker file runner, filesystem checkpoints and code walkthrough](docs/16-docker-file-runner.md)
 
 ## Local checks
 
-Node.js 24 is the documentation-tooling baseline. No application dependencies are installed yet.
+Node.js 24 is required. Install pinned dependencies and open the local editor:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collaboration server together. Click Share this workspace to copy your current files, or Create shared room for an empty room. Open the room URL in another local browser session. Shared rooms persist under data/workspaces; see [sharing and storage](docs/11-sharing-and-storage.md), [collaboration setup](docs/08-local-collaboration.md) and [local-editor behavior](docs/07-local-editor.md).
 
 ```sh
 npm run check
 ```
 
-This verifies document links, requirement/backlog references, and checked-in planning data. It does not validate diagrams visually or establish runtime feasibility.
+This checks design documents, TypeScript and model tests. Run `npm run build` for production output and `npm run test:browser` for Chromium interaction tests (install its browser first with `npx playwright install chromium`).
+
+Create your first local account after starting the server; it becomes owner of pre-account saved rooms. Invite collaborators through Manage access → Invitations, or add registered emails under Members. Run npm run test:auth for the separate authentication/authorization browser suite. See the [upgrade and permissions guide](docs/13-accounts-and-access.md) and [invitation flow](docs/14-workspace-invitations.md).
 
 ## First implementation milestone
 
-Prove the IDE/collaboration integration with two independent browser sessions before building the project dashboard. See milestone M1 in the delivery plan. Theia + Open Collaboration Tools is a candidate, not a verified integration.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. No runtime is connected yet.
 
 ## Repository boundaries
 
@@ -45,4 +64,8 @@ Keep source, migrations, tests, and safe example configuration in Git. Keep real
 
 ## Attribution
 
-Existing IDE and collaboration packages retain their own licenses and notices. No license for our original code has been selected yet; a public repository alone does not grant an open-source license.
+Supporting libraries, including Yjs, retain their own licenses and notices. Our editor engine and shell are original code. No license for our original code has been selected yet; a public repository alone does not grant an open-source license.
+
+## Run code locally
+
+Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.

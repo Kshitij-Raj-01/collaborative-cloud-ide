@@ -1,0 +1,184 @@
+import { applyFileOperation, initialTree, type FileTree, type FileOperation } from '../src/workspace/files';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
+import { WorkspaceStorage, type WorkspaceRecord } from './storage';
+import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
+import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
+import type { Identity, IdentityStore } from './identity';
+import { workspaceZip, archiveFilename } from '../src/workspace/archive';
+import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
+
+export class WorkspaceStore {
+  readonly trees = new Map<string, FileTree>();
+  private readonly documents = new Map<string, Record<string, string>>();
+  private readonly metadata = new Map<string, WorkspaceMetadata>();
+  constructor(private readonly storage?: WorkspaceStorage) {
+    for (const room of storage?.rooms() ?? []) {
+      const record = storage!.read(room);
+      if (!record.tree || !Number.isInteger(record.tree.version) || !Array.isArray(record.tree.entries) || !record.documents || typeof record.documents !== 'object') throw new Error(`Invalid stored workspace: ${room}. Restore a backup before starting.`);
+      this.trees.set(room, record.tree);
+      this.documents.set(room, record.documents);
+      const metadata = record.metadata ?? { name: 'Untitled workspace', nameVersion: 0, updatedAt: new Date(0).toISOString() };
+      if (validateWorkspaceName(metadata.name) !== metadata.name || !Number.isSafeInteger(metadata.nameVersion) || metadata.nameVersion < 0 || !Number.isFinite(Date.parse(metadata.updatedAt))) throw new Error(`Invalid stored workspace details: ${room}.`);
+      this.metadata.set(room, metadata);
+    }
+  }
+  private commit(room: string, record: WorkspaceRecord) {
+    const metadata = { ...(record.metadata ?? this.metadata.get(room) ?? { name: 'Untitled workspace', nameVersion: 0 }), updatedAt: new Date().toISOString() };
+    this.storage?.write(room, { ...record, metadata });
+    this.trees.set(room, record.tree);
+    this.documents.set(room, record.documents);
+    this.metadata.set(room, metadata);
+  }
+  summary(room: string): WorkspaceSummary {
+    const metadata = this.metadata.get(room);
+    const tree = this.trees.get(room);
+    if (!metadata || !tree) throw new Error('Workspace not found.');
+    return { ...metadata, room, fileCount: tree.entries.filter(entry => entry.kind === 'file' && !entry.deleted).length };
+  }
+  list(): WorkspaceSummary[] {
+    return [...this.trees.keys()].map(room => this.summary(room)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.room.localeCompare(b.room));
+  }
+  rename(room: string, expectedVersion: number, value: unknown): WorkspaceSummary {
+    const current = this.summary(room);
+    const name = validateWorkspaceName(value);
+    if (current.nameVersion !== expectedVersion) throw new Error('Workspace changed. Cancel rename and try again with the refreshed details.');
+    this.commit(room, { tree: this.trees.get(room)!, documents: this.documents.get(room)!, metadata: { name, nameVersion: current.nameVersion + 1, updatedAt: current.updatedAt } });
+    return this.summary(room);
+  }
+  import(snapshot: unknown): string {
+    const { tree, contents } = validateSnapshot(snapshot);
+    if (this.trees.size >= 32) throw new Error('Local workspace limit reached (32).');
+    let room: string;
+    do { room = randomUUID(); } while (this.trees.has(room));
+    const documents: Record<string, string> = {};
+    for (const [id, text] of Object.entries(contents)) {
+      const doc = new Y.Doc();
+      doc.getText('code').insert(0, text);
+      documents[id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+      doc.destroy();
+    }
+    this.commit(room, { tree, documents });
+    return room;
+  }
+  loadDocument(name: string): Uint8Array | undefined {
+    const { room, fileId } = this.resolveDocument(name);
+    const state = this.documents.get(room)?.[fileId];
+    return state ? Buffer.from(state, 'base64') : undefined;
+  }
+  saveDocument(name: string, state: Uint8Array) {
+    const { room, fileId } = this.resolveDocument(name);
+    this.commit(room, { tree: this.get(room), documents: { ...this.documents.get(room), [fileId]: Buffer.from(state).toString('base64') } });
+  }
+  get(room: string): FileTree {
+    if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(room)) throw new Error('Invalid room name.');
+    let tree = this.trees.get(room);
+    if (!tree) {
+      if (this.trees.size >= 32) throw new Error('Local workspace limit reached (32).');
+      tree = initialTree();
+      this.commit(room, { tree, documents: {} });
+    }
+    return tree;
+  }
+  mutate(room: string, expectedVersion: number, operation: FileOperation): FileTree {
+    const tree = this.get(room);
+    if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
+    const next = applyFileOperation(tree, operation, randomUUID());
+    this.commit(room, { tree: next, documents: this.documents.get(room) ?? {} });
+    return next;
+  }
+  exportSnapshot(room: string): WorkspaceSnapshot {
+    // No get(): exporting an unknown room must not create it.
+    const tree = this.trees.get(room);
+    if (!tree) throw new Error('Workspace not found.');
+    const entries = tree.entries.filter(entry => !entry.deleted).map(entry => ({ ...entry }));
+    const contents: Record<string, string> = Object.create(null);
+    for (const entry of entries) if (entry.kind === 'file') {
+      const document = new Y.Doc();
+      try {
+        const state = this.documents.get(room)?.[entry.id];
+        if (state) Y.applyUpdate(document, Buffer.from(state, 'base64'));
+        contents[entry.id] = document.getText('code').toString();
+      } finally { document.destroy(); }
+    }
+    return { entries, contents };
+  }
+  resolveDocument(name: string): { room: string; fileId: string } {
+    const [room, fileId = 'main', extra] = name.split('~');
+    if ((fileId === 'main' && name.includes('~')) || extra !== undefined || (fileId !== 'main' && !/^[a-f0-9-]{36}$/.test(fileId))) throw new Error('Invalid document ID.');
+    const entry = this.get(room).entries.find(entry => entry.id === fileId && entry.kind === 'file' && !entry.deleted);
+    if (!entry) throw new Error('This file was deleted or does not exist.');
+    return { room, fileId };
+  }
+}
+
+export async function workspaceRequest(
+  request: IncomingMessage, response: ServerResponse, store: WorkspaceStore,
+  origins: Set<string>, deleted: (room: string, fileId: string) => void,
+  access?: { actor: Identity; identities: IdentityStore },
+): Promise<boolean> {
+  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  if (!path.startsWith('/api/')) return false;
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Vary', 'Origin');
+  const origin = request.headers.origin ?? '';
+  if (!origins.has(origin)) { response.writeHead(403).end(); return true; }
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (request.method === 'OPTIONS') { response.writeHead(204).end(); return true; }
+  response.setHeader('Content-Type', 'application/json');
+  const match = /^\/api\/workspaces\/([a-z0-9-]+)\/files$/.exec(path);
+  const naming = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/name$/.exec(path);
+  const exporting = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/export$/.exec(path);
+  const importing = path === '/api/workspaces';
+  if (!match && !importing && !naming && !exporting) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
+  try {
+    const room = match?.[1] ?? exporting?.[1];
+    if (room) access?.identities.require(room, access.actor.id);
+    if (naming) access?.identities.require(naming[1], access.actor.id, true);
+    if (exporting) {
+      if (request.method !== 'GET') { response.writeHead(405).end(); return true; }
+      const bytes = workspaceZip(store.exportSnapshot(room!));
+      response.setHeader('Content-Type', 'application/zip');
+      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(store.summary(room!).name)}"`);
+      response.setHeader('Content-Length', bytes.length);
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      response.end(Buffer.from(bytes)); return true;
+    }
+    if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list().filter(item => !access || access.identities.role(item.room, access.actor.id)).map(item => ({ ...item, ...(access ? { role: access.identities.role(item.room, access.actor.id) } : {}) })) })); return true; }
+    if (request.method === 'GET' && room) { const tree = store.get(room); response.end(JSON.stringify({ ...tree, workspace: store.summary(room) })); return true; }
+    if (request.method !== 'POST') { response.writeHead(405).end(); return true; }
+    if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('JSON required.');
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > (importing ? SHARE_MAX_BYTES : 4096)) throw new Error('Request too large.');
+      chunks.push(Buffer.from(chunk));
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (naming) {
+      if (!body || !Number.isSafeInteger(body.version) || body.version < 0) throw new Error('Invalid workspace name version.');
+      response.end(JSON.stringify(store.rename(naming[1], body.version, body.name)));
+      return true;
+    }
+    if (importing) {
+      const room = store.import(body);
+      access?.identities.own(room, access.actor);
+      response.writeHead(201).end(JSON.stringify({ room }));
+      return true;
+    }
+    const { version, operation } = body;
+    if (!Number.isInteger(version) || !operation || typeof operation !== 'object') throw new Error('Invalid file operation.');
+    const tree = store.mutate(room!, version, operation);
+    if (operation.type === 'delete') deleted(room!, operation.id);
+    response.end(JSON.stringify(tree));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid file operation.';
+    const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : message.startsWith('Workspace changed.') ? 409 : message === 'Workspace not found.' ? 404 : 400;
+    response.writeHead(status).end(JSON.stringify({ error: message }));
+  }
+  return true;
+}

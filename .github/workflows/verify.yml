@@ -1,4 +1,4 @@
-name: Verify project baseline
+name: Verify editor
 on: [push, pull_request]
 permissions:
   contents: read
@@ -10,4 +10,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
+      - run: npm ci
       - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:auth
+      - run: npm run runtime:setup
+      - run: npm run test:runtime
+      - run: npm run test:runtime:browser
