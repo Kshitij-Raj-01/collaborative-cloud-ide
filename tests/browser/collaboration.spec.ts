@@ -22,8 +22,10 @@ test('two independent browsers synchronize edits and undo only their own changes
     await expect(editor(b)).toHaveValue('Hello World');
     await expect(b.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
     await editor(a).press('Home');
-    await editor(a).press('Control+ArrowRight');
+    // Select the same exact range on every OS before testing replacement/sync.
+    for (let offset = 0; offset < 'Hello '.length; offset++) await editor(a).press('ArrowRight');
     await editor(a).press('Shift+End');
+    await expect.poll(() => editor(a).evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('World');
     await editor(a).pressSequentially('Earth');
     await expect(editor(b)).toHaveValue('Hello Earth');
     await editor(b).press('Home');

@@ -6,8 +6,10 @@ test('typing, selection replacement, undo and redo work through native input', a
   const editor = page.getByRole('textbox', { name: 'Code editor' });
   await editor.fill('Hello World');
   await editor.press('Home');
-  await editor.press('Control+ArrowRight');
+  // Word-navigation shortcuts stop at different whitespace boundaries on Linux/Windows.
+  for (let offset = 0; offset < 'Hello '.length; offset++) await editor.press('ArrowRight');
   await editor.press('Shift+End');
+  await expect.poll(() => editor.evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('World');
   await editor.pressSequentially('Earth');
   await expect(editor).toHaveValue('Hello Earth');
   await editor.press('Control+z');
