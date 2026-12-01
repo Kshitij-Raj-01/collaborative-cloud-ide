@@ -174,13 +174,13 @@
   {
     "id": "TOOLS-001",
     "milestone": "M4",
-    "title": "Verify supported Git workflows and source export",
-    "status": "in_progress",
+    "title": "Verify local Git status, comparisons, commits and source export",
+    "status": "done",
     "requirements": [
       "FR-11",
       "FR-13"
     ],
-    "evidence": "Local/current and member-authorized shared ZIP export implemented and tested; integrated Git workflows remain open. See docs/15-workspace-export.md."
+    "evidence": "Real private Git repositories, owner-only idempotent commits, member status/history/comparisons, restart-safe retries and preserved editor undo tested. ZIP export remains available. See docs/18-workspace-source-control.md; remotes/checkout/staging are deferred."
   },
   {
     "id": "RELEASE-001",

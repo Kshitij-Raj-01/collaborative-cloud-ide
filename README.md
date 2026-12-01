@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner and a protected static HTML/CSS preview implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview and local workspace Git status/comparison/commits implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -74,3 +74,7 @@ Start Docker Desktop and run npm run runtime:setup once. Open an owned shared wo
 ## Preview HTML locally
 
 Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links are supported; Refresh preview captures saved edits. Scripts and external resources are disabled. See the [preview guide](docs/17-static-workspace-preview.md). Run npm run test:preview for the isolated browser checks.
+
+## Workspace source control
+
+With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. History stays on this server. See the [source-control walkthrough](docs/18-workspace-source-control.md). Run npm run test:git for isolated browser verification.

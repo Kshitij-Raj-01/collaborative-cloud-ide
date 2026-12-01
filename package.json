@@ -22,6 +22,7 @@
     "runtime:setup": "node scripts/setup-runtime.mjs",
     "test:runtime": "vitest run tests/docker",
     "test:runtime:browser": "playwright test --config playwright.runtime.config.ts",
+    "test:git": "playwright test --config playwright.git.config.ts",
     "test:preview": "playwright test --config playwright.preview.config.ts"
   },
   "dependencies": {
