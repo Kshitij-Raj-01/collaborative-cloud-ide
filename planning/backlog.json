@@ -87,14 +87,18 @@
       "FR-09",
       "FR-12"
     ],
-    "evidence": "Stable logical file identities, local persisted Yjs state and metadata implemented. Production database and filesystem reconciliation remain open; see docs/11-sharing-and-storage.md."
+    "evidence": "Stable file IDs, local Yjs persistence and validated immutable runtime source materialization implemented. Mutable filesystem/external-change reconciliation and production database remain open; see docs/16-docker-file-runner.md."
   },
   {
     "id": "SHARE-COPY-001",
     "milestone": "M3",
     "title": "Copy a local workspace into a new shared room with local restart recovery",
     "status": "done",
-    "requirements": ["FR-04", "FR-05", "FR-09"],
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-09"
+    ],
     "evidence": "Validated whole-workspace import, atomic local snapshots, restart recovery and failed-share retention tests; see docs/11-sharing-and-storage.md."
   },
   {
@@ -102,18 +106,34 @@
     "milestone": "M3",
     "title": "List, name and reopen locally persisted shared workspaces",
     "status": "done",
-    "requirements": ["FR-02", "FR-09"],
+    "requirements": [
+      "FR-02",
+      "FR-09"
+    ],
     "evidence": "Local catalog, versioned names, legacy storage compatibility and restart recovery tested. Account-scoped project isolation remains under AUTH-001; see docs/12-workspace-library.md."
+  },
+  {
+    "id": "RUN-FILE-001",
+    "milestone": "M4",
+    "title": "Run a saved JS/TS source snapshot in a restricted Docker job with shared output",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Owner-only execution, member output, limits/stop, immutable source, idempotency and crash recovery tested with real Docker and browser flows; see docs/16-docker-file-runner.md."
   },
   {
     "id": "RUNTIME-001",
     "milestone": "M4",
     "title": "Implement persistent idempotent workspace lifecycle",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-03",
       "FR-09"
-    ]
+    ],
+    "evidence": "Idempotent bounded Docker file jobs, immutable source checkpoints, stop/limits, restart cleanup and access revocation implemented. Persistent development environments remain open; see docs/16-docker-file-runner.md."
   },
   {
     "id": "ACCESS-001",

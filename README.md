@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence and whole-workspace ZIP export implemented. Production database, server source filesystem and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export and a bounded Docker JavaScript/TypeScript file runner implemented. Production database, mutable runtime filesystems, terminals and previews remain future work.
 
 ## Confirmed direction
 
@@ -33,6 +33,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 15. [Accounts, session security and workspace permissions](docs/13-accounts-and-access.md)
 16. [Invitation lifecycle, security and acceptance flow](docs/14-workspace-invitations.md)
 17. [Workspace ZIP export and code walkthrough](docs/15-workspace-export.md)
+18. [Docker file runner, filesystem checkpoints and code walkthrough](docs/16-docker-file-runner.md)
 
 ## Local checks
 
@@ -64,3 +65,7 @@ Keep source, migrations, tests, and safe example configuration in Git. Keep real
 ## Attribution
 
 Supporting libraries, including Yjs, retain their own licenses and notices. Our editor engine and shell are original code. No license for our original code has been selected yet; a public repository alone does not grant an open-source license.
+
+## Run code locally
+
+Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.

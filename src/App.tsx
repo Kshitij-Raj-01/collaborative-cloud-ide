@@ -19,9 +19,9 @@ type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
-  workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean;
+  workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -339,9 +339,10 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
             <PresenceOverlay textarea={textarea} text={text} participants={participants} enabled={!!room && ready && !composingUI && connection !== 'disconnected' && connection !== 'rejected'} />
             </div>
           </div>}
+          {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
           {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
-          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Synced indicates network synchronization. No code execution yet.' : 'Create or join a local shared room to test collaboration. Code execution is not connected yet.'}</span></div>
+          <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>
       <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><span>Ln {line}, Col {column}</span>{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>{file ? languageFor(file.name) : 'No file'}</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>

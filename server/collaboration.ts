@@ -6,6 +6,8 @@ import { WorkspaceStorage } from './storage';
 import { join } from 'node:path';
 import { AccessError, IdentityStore } from './identity';
 import { identityRequest, type Revoke } from './identity-http';
+import { RunManager } from './runs';
+import { runRequest } from './run-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -21,9 +23,11 @@ const workspaces = new WorkspaceStore(storage);
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && port === 1234) throw new Error('Legacy test mode is forbidden on the normal development port.');
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
+const runs = new RunManager(storage.directory);
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
+  runs.revoke(filter);
   for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
 };
 let storageFailed = false;
@@ -31,6 +35,7 @@ const server = new Server<Context>({
   port,
   address: '127.0.0.1',
   quiet: true,
+  stopOnSignals: false, // Our handler must finish Docker cleanup before exiting.
   debounce: 200,
   maxDebounce: 1000,
   websocketOptions: { maxPayload: 2 * 1024 * 1024 },
@@ -62,6 +67,7 @@ const server = new Server<Context>({
         response.writeHead(503).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
         throw null;
       }
+      if (await runRequest(request, response, workspaces, runs, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
       if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
         instance.closeConnections(nameForFile(room, id));
@@ -106,10 +112,11 @@ const server = new Server<Context>({
 await server.listen();
 const expiry = setInterval(() => {
   if (!identities) return;
+  runs.checkAccess();
   for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
 }, 5000);
 expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => { void server.destroy().then(() => process.exit(0)); });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
+  process.once(signal, () => { void runs.shutdown().then(() => server.destroy()).then(() => process.exit(0)); });
 }

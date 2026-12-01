@@ -32,7 +32,7 @@ Implemented local account/session and membership enforcement, including HTTP and
 | Action | Owner | Collaborator |
 | --- | --- | --- |
 | Read/edit project | Yes | Yes |
-| Run commands | Yes | Target; verify isolated runtime and terminal authorization in M4 |
+| Run commands | First bounded Docker file runner available | Shared output only in first runner; terminal execution policy remains future work |
 | Open preview | Yes | Yes |
 | Start/stop environment | Yes | No initially |
 | Invite/remove members | Yes | No |

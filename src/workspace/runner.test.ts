@@ -1,0 +1,114 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { RunManager } from '../../server/runs';
+import { dockerCreateArgs, type RuntimeEngine, type ContainerState } from '../../server/docker';
+import { runActive, RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES } from './run';
+import { initialTree } from './files';
+
+class FakeDocker implements RuntimeEngine {
+  created: string[] = []; removed: string[] = []; hold = false; flood = false; chunks: Buffer[] = [Buffer.from('Hello Docker\n')];
+  private containers = new Map<string, ContainerState>(); private attached = new Map<string, () => void>();
+  async image() { return `sha256:${'a'.repeat(64)}`; }
+  async create(name: string, _image: string, directory: string, path: string) { expect(readFileSync(join(directory, path), 'utf8')).toContain('console'); this.created.push(name); this.containers.set(name, { running: false, exitCode: 0 }); }
+  async attach(name: string, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) {
+    this.containers.get(name)!.running = true;
+    const done = new Promise<void>(resolve => this.attached.set(name, resolve));
+    if (this.flood) output('stdout', Buffer.alloc(RUN_OUTPUT_BYTES + 100, 120)); else for (const chunk of this.chunks) output('stdout', chunk);
+    if (!this.hold && !this.flood) { this.containers.get(name)!.running = false; this.attached.get(name)!(); }
+    await done;
+  }
+  async inspect(name: string) { return this.containers.get(name) ?? null; }
+  async remove(name: string) { this.removed.push(name); this.containers.delete(name); this.attached.get(name)?.(); }
+}
+const paths: string[] = []; const managers: RunManager[] = [];
+afterEach(async () => { vi.restoreAllMocks(); vi.useRealTimers(); for (const manager of managers.splice(0)) await manager.shutdown(); for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true }); });
+const actor = { id: 'test-owner', email: 'test@example.test', sessionHash: 'fake-session', legacyOwner: false };
+const snapshot = () => ({ entries: initialTree().entries, contents: { main: 'console.log("Hello");' } });
+function setup(engine = new FakeDocker()) { const directory = mkdtempSync(join(tmpdir(), 'coderoom-run-')); paths.push(directory); const manager = new RunManager(directory, engine); managers.push(manager); return { manager, engine, directory }; }
+async function finished(manager: RunManager, room = 'test-room') { await vi.waitFor(() => expect(runActive(manager.status(room).run!.status)).toBe(false)); return manager.status(room).run!; }
+
+it('materializes immutable source, records output, persists results and reuses the same idempotency key', async () => {
+  const { manager, engine, directory } = setup(); const source = snapshot(); const requestId = randomUUID();
+  const run = manager.start('test-room', 'main', requestId, source, actor, () => {});
+  source.contents.main = 'later editor change';
+  expect(manager.start('test-room', 'main', requestId, source, actor, () => {}).id).toBe(run.id);
+  const result = await finished(manager); expect(result.status).toBe('succeeded'); expect(result.stdout).toBe('Hello Docker\n'); expect(result.exitCode).toBe(0);
+  expect(readFileSync(join(directory, '_runs', run.id, 'source/main.ts'), 'utf8')).toBe('console.log("Hello");');
+  expect(engine.created).toHaveLength(1); expect(engine.removed).toHaveLength(1);
+  const restarted = new RunManager(directory, engine); managers.push(restarted); expect(restarted.status('test-room').run?.stdout).toBe(result.stdout);
+  expect(JSON.stringify(result)).not.toContain(actor.sessionHash);
+});
+
+it('stops held execution on cancellation and session revocation without starting a duplicate', async () => {
+  const engine = new FakeDocker(); engine.hold = true; const { manager } = setup(engine);
+  const run = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  expect(() => manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {})).toThrow('already active');
+  await manager.cancel('test-room', run.id); expect((await finished(manager)).status).toBe('cancelled');
+  manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  manager.revoke({ sessionHash: actor.sessionHash }); expect((await finished(manager)).status).toBe('cancelled');
+});
+
+it('enforces wall time and output caps and preserves split UTF-8 output', async () => {
+  const engine = new FakeDocker(); engine.hold = true; const { manager } = setup(engine);
+  vi.useFakeTimers();
+  manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  await vi.advanceTimersByTimeAsync(RUN_TIMEOUT_MS + 1); vi.useRealTimers();
+  expect((await finished(manager)).status).toBe('timed_out');
+  engine.hold = false; engine.flood = true; manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  const limited = await finished(manager); expect(limited.status).toBe('output_limit'); expect(Buffer.byteLength(limited.stdout)).toBeLessThanOrEqual(RUN_OUTPUT_BYTES);
+  engine.flood = false; const bytes = Buffer.from('नमस्ते 🌍'); engine.chunks = [...bytes].map(byte => Buffer.from([byte]));
+  manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {}); expect((await finished(manager)).stdout).toBe('नमस्ते 🌍');
+});
+
+it('rejects unsupported/traversing sources and access failures before creating source directories', () => {
+  const { manager, directory } = setup(); const source = snapshot(); source.entries[0].name = '../escape.ts';
+  expect(() => manager.start('test-room', 'main', randomUUID(), source, actor, () => {})).toThrow();
+  source.entries[0].name = 'main.py'; expect(() => manager.start('test-room', 'main', randomUUID(), source, actor, () => {})).toThrow('JavaScript');
+  expect(() => manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => { throw new Error('Access denied'); })).toThrow('Access denied');
+  expect(readdirSync(join(directory, '_runs'))).toHaveLength(0);
+});
+
+it('uses a fixed restricted Docker policy and passes source paths as literal arguments', () => {
+  const args = dockerCreateArgs(`coderoom-run-${randomUUID()}`, `sha256:${'a'.repeat(64)}`, '/safe/source', 'hello; echo x.ts', 'instance');
+  expect(args).toContain('--read-only'); expect(args[args.indexOf('--network') + 1]).toBe('none'); expect(args[args.indexOf('--user') + 1]).toBe('1000:1000');
+  expect(args[args.indexOf('--memory') + 1]).toBe('128m'); expect(args[args.indexOf('--pids-limit') + 1]).toBe('64'); expect(args[args.indexOf('--mount') + 1]).toBe('type=bind,source=/safe/source,target=/workspace,readonly');
+  expect(args.slice(-3)).toEqual(['node', '--', '/workspace/hello; echo x.ts']);
+});
+
+it('caps concurrent jobs and never creates a container cancelled during preparation', async () => {
+  const engine = new FakeDocker(); let release!: (image: string) => void;
+  const waiting = new Promise<string>(resolve => { release = resolve; }); engine.image = () => waiting;
+  const { manager } = setup(engine);
+  const first = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  manager.start('other-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  expect(() => manager.start('third-room', 'main', randomUUID(), snapshot(), actor, () => {})).toThrow('Two runs');
+  await manager.cancel('test-room', first.id); release(`sha256:${'a'.repeat(64)}`);
+  expect((await finished(manager)).status).toBe('cancelled'); expect((await finished(manager, 'other-room')).status).toBe('succeeded'); expect(engine.created).toHaveLength(1);
+});
+
+it('clears completed snapshots only in the chosen room and refuses active history cleanup', async () => {
+  const engine = new FakeDocker(); engine.hold = true; const { manager, directory } = setup(engine);
+  const run = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  expect(() => manager.clear('test-room')).toThrow('Stop the run');
+  await manager.cancel('test-room', run.id); await finished(manager);
+  engine.hold = false; const other = manager.start('other-room', 'main', randomUUID(), snapshot(), actor, () => {}); await finished(manager, 'other-room');
+  manager.clear('test-room'); expect(manager.status('test-room').run).toBeNull(); expect(manager.status('other-room').run?.id).toBe(other.id);
+  expect(readdirSync(join(directory, '_runs'))).toEqual([other.id]);
+});
+
+it('still removes an active container when writing the stop record fails', async () => {
+  const logs = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const engine = new FakeDocker(); engine.hold = true; const { manager, directory } = setup(engine);
+  const run = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  mkdirSync(join(directory, '_runs', run.id, 'run.json.tmp'));
+  await manager.cancel('test-room', run.id); expect((await finished(manager)).status).toBe('cancelled'); expect(engine.removed).toContain(`coderoom-run-${run.id}`);
+  expect(manager.status('test-room').recoveryError).toContain('could not be saved'); logs.mockRestore();
+});

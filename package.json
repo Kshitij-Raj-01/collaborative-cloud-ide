@@ -18,7 +18,10 @@
     "test:auth": "playwright test --config playwright.auth.config.ts",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",
-    "dev:sync": "tsx watch server/collaboration.ts"
+    "dev:sync": "tsx watch server/collaboration.ts",
+    "runtime:setup": "node scripts/setup-runtime.mjs",
+    "test:runtime": "vitest run tests/docker",
+    "test:runtime:browser": "playwright test --config playwright.runtime.config.ts"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.9.0",

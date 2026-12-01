@@ -10,6 +10,7 @@ import { WorkspaceLibrary } from './WorkspaceLibrary';
 import type { WorkspaceSummary } from './catalog';
 import { apiBase, type Account } from '../account/client';
 import { AccessPanel } from '../account/AccessPanel';
+import { RunPanel } from './RunPanel';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -290,5 +291,6 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
       void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.'));
     } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
   }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  const runtime = (enabled: boolean) => account && room && !invalid ? <RunPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /> : null;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }
