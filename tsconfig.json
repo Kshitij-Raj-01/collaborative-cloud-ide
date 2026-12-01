@@ -26,6 +26,7 @@
     "playwright.config.ts",
     "playwright.auth.config.ts",
     "playwright.runtime.config.ts",
-    "server"
+    "server",
+    "playwright.preview.config.ts"
   ]
 }
