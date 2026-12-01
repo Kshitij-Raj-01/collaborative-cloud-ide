@@ -233,3 +233,15 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .run-details { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .run-error { padding: 0 12px 8px; margin: 0; }
 @media (prefers-color-scheme: light) { .run-output .run-stderr { color: #a82424; } }
+
+.source-control { width: min(900px, calc(100vw - 24px)); }
+.source-control h3 { font-size: 14px; margin-top: 20px; }
+.git-changes, .git-history { padding-left: 20px; font-size: 12px; }
+.git-changes li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.git-changes li>span { color: var(--muted); min-width: 60px; }
+.git-changes button { text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.git-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; font-size: 12px; }
+.git-comparison pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--border); background: var(--bg); }
+.git-history li { padding: 8px 0; overflow-wrap: anywhere; }
+.git-history time { display: block; color: var(--muted); margin-top: 4px; }
+@media (max-width: 600px) { .git-comparison { grid-template-columns: minmax(0, 1fr); } }

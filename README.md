@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export and a bounded Docker JavaScript/TypeScript file runner implemented. Production database, mutable runtime filesystems, terminals and previews remain future work.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner and local workspace Git status/comparison/commits implemented. Production database, mutable runtime filesystems, terminals and previews remain future work.
 
 ## Confirmed direction
 
@@ -56,7 +56,7 @@ Create your first local account after starting the server; it becomes owner of p
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. No runtime is connected yet.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. A bounded Docker file runner is connected; persistent development environments remain open.
 
 ## Repository boundaries
 
@@ -69,3 +69,7 @@ Supporting libraries, including Yjs, retain their own licenses and notices. Our 
 ## Run code locally
 
 Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
+
+## Workspace source control
+
+With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. History stays on this server. See the [source-control walkthrough](docs/18-workspace-source-control.md). Run npm run test:git for isolated browser verification.

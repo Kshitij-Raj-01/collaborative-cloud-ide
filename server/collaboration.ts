@@ -8,6 +8,8 @@ import { AccessError, IdentityStore } from './identity';
 import { identityRequest, type Revoke } from './identity-http';
 import { RunManager } from './runs';
 import { runRequest } from './run-http';
+import { WorkspaceGit } from './git';
+import { gitRequest } from './git-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -24,6 +26,7 @@ const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && port === 1234) throw new Error('Legacy test mode is forbidden on the normal development port.');
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
 const runs = new RunManager(storage.directory);
+const workspaceGit = new WorkspaceGit(storage.directory);
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
@@ -68,6 +71,7 @@ const server = new Server<Context>({
         throw null;
       }
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
+      if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
       if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
         instance.closeConnections(nameForFile(room, id));
@@ -118,5 +122,5 @@ const expiry = setInterval(() => {
 expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { void runs.shutdown().then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { void Promise.all([runs.shutdown(), workspaceGit.shutdown()]).then(() => server.destroy()).then(() => process.exit(0)); });
 }

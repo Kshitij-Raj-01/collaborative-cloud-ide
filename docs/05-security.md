@@ -34,6 +34,8 @@ Implemented local account/session and membership enforcement, including HTTP and
 | Read/edit project | Yes | Yes |
 | Run commands | First bounded Docker file runner available | Shared output only in first runner; terminal execution policy remains future work |
 | Open preview | Yes | Yes |
+| Inspect source changes and Git history | Yes | Yes |
+| Commit saved source to local Git history | Yes | No |
 | Start/stop environment | Yes | No initially |
 | Invite/remove members | Yes | No |
 | Read management audit | Yes | No |

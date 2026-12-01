@@ -11,6 +11,7 @@ import type { WorkspaceSummary } from './catalog';
 import { apiBase, type Account } from '../account/client';
 import { AccessPanel } from '../account/AccessPanel';
 import { RunPanel } from './RunPanel';
+import { SourceControl } from './SourceControl';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -284,7 +285,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
-  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <AccessPanel room={room} />}<button className="text-button" onClick={() => {
+  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} /></>}<button className="text-button" onClick={() => {
     try {
       if (!room) save();
       else localStorage.setItem(`coderoom.signout.${account.id}.${room}`, JSON.stringify({ tree: treeRef.current, buffers: Object.fromEntries([...buffers.current].map(([id, item]) => [id, { text: item.model.value, recoveryText: item.recoveryText }])) }));
