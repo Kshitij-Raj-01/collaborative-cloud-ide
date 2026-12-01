@@ -76,6 +76,8 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   const [connectionError, setConnectionError] = useState('');
   const [pending, setPending] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const exportBusy = useRef(false);
   const navigationAllowed = useRef(false);
   const [treeReady, setTreeReady] = useState(!room);
   const [workspaceName, setWorkspaceName] = useState('Untitled workspace');
@@ -179,6 +181,36 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     }
   };
 
+  const exportWorkspace = async (): Promise<string> => {
+    if (exportBusy.current) throw new Error('A workspace export is already in progress.');
+    exportBusy.current = true; setExporting(true); setError('');
+    try {
+      let blob: Blob; let filename: string;
+      if (room) {
+        const response = await fetch(`${apiBase}/api/workspaces/${room}/export`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (!response.ok) {
+          const result = await response.json(); throw new Error(result.error ?? 'Workspace export failed.');
+        }
+        if (!response.headers.get('content-type')?.startsWith('application/zip')) throw new Error('The export server is outdated. Restart npm run dev.');
+        blob = await response.blob();
+        filename = /^attachment; filename="([a-z0-9-]+\.zip)"$/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'coderoom-workspace.zip';
+      } else {
+        // Capture the source at click time before loading the ZIP module.
+        const entries = treeRef.current.entries.filter(entry => !entry.deleted).map(entry => ({ ...entry }));
+        const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
+        const { workspaceZip, archiveFilename } = await import('./archive');
+        const bytes = workspaceZip({ entries, contents });
+        blob = new Blob([new Uint8Array(bytes).buffer], { type: 'application/zip' }); filename = archiveFilename('local-workspace');
+      }
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return room ? 'Downloaded the server-saved workspace. Download individual files separately to keep any offline or recovered buffers.' : 'Downloaded the current local workspace.' + ([...buffers.current.values()].some(item => item.recoveryText) ? ' Download recovered input buffers separately.' : '');
+    } catch (reason) {
+      const failure = reason instanceof TypeError ? new Error('Could not reach the export service. Your files are unchanged; check the server and retry.') : reason instanceof Error ? reason : new Error('Workspace export failed.');
+      setError(failure.message); throw failure;
+    } finally { exportBusy.current = false; setExporting(false); }
+  };
+
   const share = async (empty = false) => {
     if (room || sharing) return;
     setSharing(true); setError('');
@@ -258,5 +290,5 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
       void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.'));
     } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
   }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} accountControls={accountControls} onSave={save} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

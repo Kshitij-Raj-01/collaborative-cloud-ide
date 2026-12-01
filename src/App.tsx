@@ -19,9 +19,9 @@ type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
-  workspaceName: string; library: ReactNode; accountControls: ReactNode;
+  workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -259,6 +259,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </form>
           <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
+        <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
         {library}
         {accountControls}
       </section>

@@ -42,7 +42,7 @@ a { color: inherit; }
 .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: #e4b669; }
 .editor-actions { display: flex; align-items: center; gap: 4px; }
 .icon-button { display: inline-flex; justify-content: center; align-items: center; background: transparent; border: 0; border-radius: 5px; width: 30px; height: 30px; color: #b0bfd0; flex-shrink: 0; }
-.icon-button:hover:not(:disabled), .text-button:hover { background: #293441; color: var(--text); }
+.icon-button:hover:not(:disabled), .text-button:hover { background: var(--raised); color: var(--text); }
 .action-divider { height: 17px; width: 1px; background: var(--border); margin: 0 10px; }
 .text-button { border: 0; background: transparent; padding: 7px 9px; color: #a7b4c3; font-size: 12px; display: inline-flex; align-items: center; gap: 7px; border-radius: 5px; }
 .save-button { display: flex; align-items: center; gap: 7px; background: #c1dcff; color: #122b46; border: 0; border-radius: 5px; padding: 7px 12px; font-size: 12px; font-weight: 500; margin-left: 8px; }

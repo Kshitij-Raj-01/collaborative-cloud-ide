@@ -6,6 +6,8 @@ import { WorkspaceStorage, type WorkspaceRecord } from './storage';
 import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
 import type { Identity, IdentityStore } from './identity';
+import { workspaceZip, archiveFilename } from '../src/workspace/archive';
+import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 
 export class WorkspaceStore {
   readonly trees = new Map<string, FileTree>();
@@ -86,6 +88,22 @@ export class WorkspaceStore {
     this.commit(room, { tree: next, documents: this.documents.get(room) ?? {} });
     return next;
   }
+  exportSnapshot(room: string): WorkspaceSnapshot {
+    // No get(): exporting an unknown room must not create it.
+    const tree = this.trees.get(room);
+    if (!tree) throw new Error('Workspace not found.');
+    const entries = tree.entries.filter(entry => !entry.deleted).map(entry => ({ ...entry }));
+    const contents: Record<string, string> = Object.create(null);
+    for (const entry of entries) if (entry.kind === 'file') {
+      const document = new Y.Doc();
+      try {
+        const state = this.documents.get(room)?.[entry.id];
+        if (state) Y.applyUpdate(document, Buffer.from(state, 'base64'));
+        contents[entry.id] = document.getText('code').toString();
+      } finally { document.destroy(); }
+    }
+    return { entries, contents };
+  }
   resolveDocument(name: string): { room: string; fileId: string } {
     const [room, fileId = 'main', extra] = name.split('~');
     if ((fileId === 'main' && name.includes('~')) || extra !== undefined || (fileId !== 'main' && !/^[a-f0-9-]{36}$/.test(fileId))) throw new Error('Invalid document ID.');
@@ -113,12 +131,22 @@ export async function workspaceRequest(
   response.setHeader('Content-Type', 'application/json');
   const match = /^\/api\/workspaces\/([a-z0-9-]+)\/files$/.exec(path);
   const naming = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/name$/.exec(path);
+  const exporting = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/export$/.exec(path);
   const importing = path === '/api/workspaces';
-  if (!match && !importing && !naming) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
+  if (!match && !importing && !naming && !exporting) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
   try {
-    const room = match?.[1];
+    const room = match?.[1] ?? exporting?.[1];
     if (room) access?.identities.require(room, access.actor.id);
     if (naming) access?.identities.require(naming[1], access.actor.id, true);
+    if (exporting) {
+      if (request.method !== 'GET') { response.writeHead(405).end(); return true; }
+      const bytes = workspaceZip(store.exportSnapshot(room!));
+      response.setHeader('Content-Type', 'application/zip');
+      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(store.summary(room!).name)}"`);
+      response.setHeader('Content-Length', bytes.length);
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      response.end(Buffer.from(bytes)); return true;
+    }
     if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list().filter(item => !access || access.identities.role(item.room, access.actor.id)).map(item => ({ ...item, ...(access ? { role: access.identities.role(item.room, access.actor.id) } : {}) })) })); return true; }
     if (request.method === 'GET' && room) { const tree = store.get(room); response.end(JSON.stringify({ ...tree, workspace: store.summary(room) })); return true; }
     if (request.method !== 'POST') { response.writeHead(405).end(); return true; }

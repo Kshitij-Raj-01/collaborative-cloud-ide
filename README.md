@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access and local persistence implemented. Production database, server source filesystem and execution are not connected yet.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence and whole-workspace ZIP export implemented. Production database, server source filesystem and execution are not connected yet.
 
 ## Confirmed direction
 
@@ -32,6 +32,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 14. [Saved workspaces and naming walkthrough](docs/12-workspace-library.md)
 15. [Accounts, session security and workspace permissions](docs/13-accounts-and-access.md)
 16. [Invitation lifecycle, security and acceptance flow](docs/14-workspace-invitations.md)
+17. [Workspace ZIP export and code walkthrough](docs/15-workspace-export.md)
 
 ## Local checks
 

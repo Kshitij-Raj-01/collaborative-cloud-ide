@@ -128,14 +128,25 @@
     ]
   },
   {
+    "id": "EXPORT-001",
+    "milestone": "M4",
+    "title": "Export the complete local or authorized shared workspace as source ZIP",
+    "status": "done",
+    "requirements": [
+      "FR-13"
+    ],
+    "evidence": "Bounded, path-validated ZIP exports preserve folders, unsaved local buffers and server-saved shared files. Authorization, deleted-file exclusion and download recovery tested; see docs/15-workspace-export.md."
+  },
+  {
     "id": "TOOLS-001",
     "milestone": "M4",
     "title": "Verify supported Git workflows and source export",
-    "status": "todo",
+    "status": "in_progress",
     "requirements": [
       "FR-11",
       "FR-13"
-    ]
+    ],
+    "evidence": "Local/current and member-authorized shared ZIP export implemented and tested; integrated Git workflows remain open. See docs/15-workspace-export.md."
   },
   {
     "id": "RELEASE-001",
