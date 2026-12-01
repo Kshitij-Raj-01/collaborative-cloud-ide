@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export and a bounded Docker JavaScript/TypeScript file runner implemented. Production database, mutable runtime filesystems, terminals and previews remain future work.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner and a protected static HTML/CSS preview implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -34,6 +34,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 16. [Invitation lifecycle, security and acceptance flow](docs/14-workspace-invitations.md)
 17. [Workspace ZIP export and code walkthrough](docs/15-workspace-export.md)
 18. [Docker file runner, filesystem checkpoints and code walkthrough](docs/16-docker-file-runner.md)
+19. [Static HTML/CSS preview and browser isolation walkthrough](docs/17-static-workspace-preview.md)
 
 ## Local checks
 
@@ -56,7 +57,7 @@ Create your first local account after starting the server; it becomes owner of p
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. No runtime is connected yet.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. The Docker file runner and static HTML/CSS preview are available; persistent development servers remain open.
 
 ## Repository boundaries
 
@@ -69,3 +70,7 @@ Supporting libraries, including Yjs, retain their own licenses and notices. Our 
 ## Run code locally
 
 Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
+
+## Preview HTML locally
+
+Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links are supported; Refresh preview captures saved edits. Scripts and external resources are disabled. See the [preview guide](docs/17-static-workspace-preview.md). Run npm run test:preview for the isolated browser checks.

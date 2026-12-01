@@ -233,3 +233,11 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .run-details { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .run-error { padding: 0 12px 8px; margin: 0; }
 @media (prefers-color-scheme: light) { .run-output .run-stderr { color: #a82424; } }
+
+.preview-frame { display: block; width: 100%; height: min(320px, 40dvh); min-height: 150px; border: 1px solid var(--border); background: white; color-scheme: light; }
+.preview-panel { min-width: 0; }
+
+/* Preserve an editable surface when runtime panels exceed the viewport. */
+.main-panel { overflow-y: auto; }
+.editing-surface { min-height: 180px; flex-shrink: 0; }
+.editor-bottom, .message-strip { flex-shrink: 0; }
