@@ -107,6 +107,43 @@ export class EditorDocument {
     if (separate) this.breakHistory();
   }
 
+  // Ranges refer to the same current snapshot. Apply from right to left so
+  // earlier offsets remain valid, preserving CRDT identities between matches.
+  replaceMany(changes: Replacement[], before: Selection, after: Selection): number {
+    const current = this.value;
+    const encoder = new TextEncoder();
+    const insertions = new Map<string, { text: string; bytes: number }>();
+    let previousEnd = 0;
+    let bytes = encoder.encode(current).length;
+    const edits: Replacement[] = [];
+    for (const change of changes) {
+      if (!Number.isInteger(change.start) || !Number.isInteger(change.end) || change.start < previousEnd || change.end < change.start || change.end > current.length || splitsPair(current, change.start) || splitsPair(current, change.end)) throw new RangeError('Invalid or overlapping replacement ranges');
+      previousEnd = change.end;
+      let inserted = insertions.get(change.text);
+      if (!inserted) { const text = normalizeText(change.text); inserted = { text, bytes: encoder.encode(text).length }; insertions.set(change.text, inserted); }
+      const removed = current.slice(change.start, change.end);
+      bytes += inserted.bytes - encoder.encode(removed).length;
+      if (removed !== inserted.text) edits.push({ ...change, text: inserted.text });
+    }
+    // Check before constructing or mutating a potentially huge result.
+    if (bytes > MAX_BYTES) throw new Error('This editor currently supports text files up to 100 KiB. Your previous text is unchanged.');
+    if (!edits.length) return 0;
+    this.breakHistory();
+    this.pending = { before: this.anchor(before), after: this.anchor(before) };
+    try {
+      this.doc.transact(() => {
+        for (let i = edits.length - 1; i >= 0; i--) {
+          const change = edits[i];
+          this.text.delete(change.start, change.end - change.start);
+          this.text.insert(change.start, change.text);
+        }
+        this.pending!.after = this.anchor(after);
+      }, this.origin);
+    } finally { this.pending = undefined; }
+    this.breakHistory();
+    return edits.length;
+  }
+
   applyInput(value: string, before: Selection, after: Selection, separate = false): void {
     const next = normalizeText(value);
     if (next !== this.value) this.replace(findReplacement(this.value, next), before, after, separate);

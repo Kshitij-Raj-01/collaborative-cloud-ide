@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { CompositionDraft } from './composition';
 import { EditorDocument, MAX_BYTES, findReplacement, normalizeText } from './document';
-import { indent, matches, newline } from './commands';
+import { indent, matches, newline, literalReplacements } from './commands';
 
 const caret = (at: number) => ({ start: at, end: at });
 
@@ -158,4 +158,48 @@ describe('relative selections and composition with remote edits', () => {
     expect(model.canUndo).toBe(false);
     model.destroy();
   });
+});
+
+
+describe('literal replacement batches', () => {
+  it('replaces disjoint ranges in one undo step separate from typing', () => {
+    const model = new EditorDocument('foo gap foo');
+    model.replaceMany(literalReplacements(model.value, 'foo', 'bar'), caret(2), caret(0));
+    expect(model.value).toBe('bar gap bar'); model.replace({ start: 11, end: 11, text: '!' }, caret(11), caret(12));
+    model.undo(); expect(model.value).toBe('bar gap bar'); expect(model.undo()).toEqual(caret(2)); expect(model.value).toBe('foo gap foo'); expect(model.canUndo).toBe(false);
+    expect(model.redo()).toEqual(caret(0)); expect(model.value).toBe('bar gap bar'); model.destroy();
+  });
+  it('treats regex/replacement tokens literally, supports Unicode and empty deletion', () => {
+    const model = new EditorDocument('a.b 😀 a.b A.B');
+    model.replaceMany(literalReplacements(model.value, 'a.b', '$&🌍'), caret(0), caret(0)); expect(model.value).toBe('$&🌍 😀 $&🌍 A.B'); model.undo();
+    model.replaceMany(literalReplacements(model.value, '😀', ''), caret(0), caret(0)); expect(model.value).toBe('a.b  a.b A.B'); model.undo();
+    expect(literalReplacements('aaaa', 'aa', '')).toHaveLength(2); expect(literalReplacements('abc', '', 'x')).toEqual([]); model.destroy();
+  });
+  it('validates all ranges and the final UTF-8 size before changing any text or history', () => {
+    const model = new EditorDocument('a😀a');
+    for (const changes of [[{ start: 0, end: 1, text: 'valid' }, { start: 2, end: 3, text: 'splits emoji' }], [{ start: 0, end: 3, text: 'x' }, { start: 1, end: 4, text: 'y' }], [{ start: 0.5, end: 1, text: 'x' }], [{ start: 0, end: 99, text: 'x' }]]) {
+      expect(() => model.replaceMany(changes, caret(0), caret(0))).toThrow(); expect(model.value).toBe('a😀a'); expect(model.canUndo).toBe(false);
+    }
+    expect(() => model.replaceMany(literalReplacements(model.value, 'a', 'é'.repeat(MAX_BYTES)), caret(0), caret(0))).toThrow('100 KiB'); expect(model.value).toBe('a😀a'); expect(model.canUndo).toBe(false); model.destroy();
+  });
+  it('does not create history for no-op batches and normalizes inserted line endings', () => {
+    const model = new EditorDocument('x x'); expect(model.replaceMany(literalReplacements(model.value, 'x', 'x'), caret(0), caret(0))).toBe(0); expect(model.canUndo).toBe(false);
+    model.replaceMany(literalReplacements(model.value, 'x', 'a\r\nb'), caret(0), caret(0)); expect(model.value).toBe('a\nb a\nb'); model.destroy();
+  });
+  it('preserves concurrent text inserted between matches and selective undo on both clients', () => {
+    const a = new EditorDocument('foo gap foo'); const docB = new Y.Doc(); Y.applyUpdate(docB, Y.encodeStateAsUpdate(a.doc)); const b = new EditorDocument('', docB);
+    a.replaceMany(literalReplacements(a.value, 'foo', 'bar'), caret(0), caret(0)); b.replace({ start: 4, end: 4, text: 'REMOTE ' }, caret(4), caret(11), true);
+    const sync = () => { Y.applyUpdate(a.doc, Y.encodeStateAsUpdate(b.doc), 'remote'); Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc), 'remote'); };
+    sync(); expect(a.value).toBe('bar REMOTE gap bar'); expect(b.value).toBe(a.value);
+    a.undo(); sync(); expect(a.value).toBe('foo REMOTE gap foo'); expect(b.value).toBe(a.value);
+    b.undo(); sync(); expect(a.value).toBe('foo gap foo'); expect(b.value).toBe(a.value); a.destroy(); b.destroy();
+  });
+});
+
+
+it('batch undo retains a remote insertion at a replaced boundary without promising semantic placement', () => {
+  const a = new EditorDocument('foo gap foo'); const docB = new Y.Doc(); Y.applyUpdate(docB, Y.encodeStateAsUpdate(a.doc)); const b = new EditorDocument('', docB);
+  const sync = () => { Y.applyUpdate(a.doc, Y.encodeStateAsUpdate(b.doc), 'remote'); Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc), 'remote'); };
+  a.replaceMany(literalReplacements(a.value, 'foo', 'bar'), caret(0), caret(0)); sync(); b.replace({ start: 0, end: 0, text: 'REMOTE' }, caret(0), caret(6), true); sync(); a.undo(); sync();
+  expect(a.value).toBe(b.value); expect(a.value.split('REMOTE')).toHaveLength(2); expect(a.value.replace('REMOTE', '')).toBe('foo gap foo'); a.destroy(); b.destroy();
 });

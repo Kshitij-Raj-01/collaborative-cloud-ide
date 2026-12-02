@@ -9,7 +9,7 @@ import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } fro
 import { documentName, languageFor, type Entry } from './workspace/files';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
-import { indent, matches, newline } from './editor/commands';
+import { indent, matches, newline, literalReplacements } from './editor/commands';
 
 function selectionOf(input: HTMLTextAreaElement): Selection {
   return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
@@ -40,6 +40,9 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [help, setHelp] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replacement, setReplacement] = useState('');
+  const [replaceNotice, setReplaceNotice] = useState('');
   const [composingUI, setComposingUI] = useState(false);
   const [, setHistoryRevision] = useState(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -195,7 +198,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   };
 
   const navigateSearch = (backward = false) => {
-    if (!hits.length) return;
+    if (!hits.length || composing.current) return;
     const current = textarea.current?.selectionStart ?? 0;
     const position = backward
       ? (hits.filter(hit => hit < current).at(-1) ?? hits.at(-1)!)
@@ -207,6 +210,25 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     if (numbers.current) numbers.current.scrollTop = input.scrollTop;
     model.breakHistory();
     setSelection(selectionOf(input));
+  };
+
+  const replaceMatches = (all: boolean) => {
+    if (composing.current || !ready || initial.invalid || !file || connection === 'rejected') return;
+    const input = textarea.current!;
+    const before = selectionOf(input);
+    // Recompute on click: a collaborator may have edited since the last render.
+    const changes = literalReplacements(model.value, query, replacement);
+    const selected = changes.find(change => change.start === before.start && change.end === before.end);
+    const target = selected ?? changes.find(change => change.start >= before.end) ?? changes[0];
+    if (!target) return;
+    const after = all ? { start: 0, end: 0 } : { start: target.start + replacement.length, end: target.start + replacement.length };
+    try {
+      const count = model.replaceMany(all ? changes : [target], before, after);
+      restoreSelection(after);
+      setError('');
+      setReplaceNotice(count ? `Replaced ${count} ${count === 1 ? 'match' : 'matches'}.` : 'No changes needed.');
+      input.focus();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
   const download = () => {
@@ -281,7 +303,10 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>
           <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>{path || 'No open file'}</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
 
-          {searchOpen && <div className="find-bar" role="search" aria-label="Find in file"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>}
+          {searchOpen && <section className="find-panel" role="search" aria-label="Find in file">
+            <div className="find-bar"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => { setQuery(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length || composingUI} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length || composingUI} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="text-button" aria-expanded={replaceOpen} onClick={() => setReplaceOpen(value => !value)}>{replaceOpen ? 'Hide replace' : 'Show replace'}</button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>
+            {replaceOpen && <div className="find-bar replace-bar"><input aria-label="Replacement text" placeholder="Replace with (empty deletes)…" value={replacement} onChange={event => { setReplacement(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); replaceMatches(false); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(false)}>Replace next</button><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(true)}>Replace all</button><span className="match-count" role="status">{replaceNotice || 'Case-sensitive · current file'}</span></div>}
+          </section>}
 
           {!file && <div className="empty-editor"><FileCode2 size={32} /><h2>No file open</h2><p>Open a file from the explorer or create a new one.</p><button className="text-button" onClick={() => setSidebar(true)}>Open explorer</button></div>}
           {file && <div className="editing-surface">
@@ -326,6 +351,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
                 if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+                if (modifier && event.key.toLowerCase() === 'h') { event.preventDefault(); setReplaceOpen(true); openSearch(); return; }
                 if (modifier && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
                 if (event.key === 'Escape') { escapeTab.current = true; model.breakHistory(); return; }
                 if (event.key === 'Tab') {
@@ -341,7 +367,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>

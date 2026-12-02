@@ -19,6 +19,18 @@
     "evidence": "Initial editor shipped with model/browser tests; see docs/07-local-editor.md. Real OS IME and additional desktop-browser checks remain before M1 closure."
   },
   {
+    "id": "REPLACE-001",
+    "milestone": "M1",
+    "title": "Add literal current-file Find and Replace with atomic batches and selective undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Literal next/all, empty deletion, atomic range/UTF-8 validation, one-step batch undo, concurrent text preservation, boundary semantics and composition guards tested; see docs/22-find-and-replace.md."
+  },
+  {
     "id": "COLLAB-001",
     "milestone": "M2",
     "title": "Bind custom editor to Yjs transport, relative selections and independent undo",

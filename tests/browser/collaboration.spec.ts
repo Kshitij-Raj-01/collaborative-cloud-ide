@@ -169,3 +169,14 @@ test('room controls open a shared empty document and invalid room IDs stay read-
   await expect(page.getByTestId('connection-status')).toHaveText('Invalid room');
   await expect(editor(page)).toHaveAttribute('readonly', '');
 });
+
+
+test('replace all syncs one local undo action and preserves the other collaborator edits', async ({ browser }) => {
+  const { a, b, aContext, bContext } = await pair(browser);
+  try {
+    await editor(a).fill('foo gap foo'); await expect(editor(b)).toHaveValue('foo gap foo'); await editor(a).press('Control+h'); await a.getByRole('textbox', { name: 'Search text' }).fill('foo'); await a.getByRole('textbox', { name: 'Replacement text' }).fill('bar'); await a.getByRole('button', { name: 'Replace all', exact: true }).click(); await expect(editor(b)).toHaveValue('bar gap bar');
+    // Insert into the untouched gap. Boundary inserts can move relative to restored text on CRDT undo.
+    await editor(b).press('Home'); for (let i = 0; i < 4; i++) await editor(b).press('ArrowRight'); await editor(b).pressSequentially('Team '); await expect(editor(a)).toHaveValue('bar Team gap bar'); await a.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor(a)).toHaveValue('foo Team gap foo'); await expect(editor(b)).toHaveValue('foo Team gap foo');
+    await b.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor(a)).toHaveValue('foo gap foo'); await a.getByRole('button', { name: 'Redo', exact: true }).click(); await expect(editor(b)).toHaveValue('bar gap bar');
+  } finally { await aContext.close(); await bContext.close(); }
+});
