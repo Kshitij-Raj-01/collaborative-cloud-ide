@@ -41,6 +41,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 23. [Shared command history and explicit recall](docs/21-command-history.md)
 24. [Literal Find and Replace, batch operations and selective undo](docs/22-find-and-replace.md)
 25. [Quick Open, file matching and keyboard navigation](docs/23-quick-open.md)
+26. [Go to Line, column validation and caret scrolling](docs/24-go-to-line.md)
 
 ## Local checks
 
@@ -100,3 +101,7 @@ Use Ctrl+F and Show replace, or Ctrl+H, to replace literal text in the current f
 ## Go to a file
 
 Press Ctrl+P (Command+P on macOS) or choose Quick open file in the toolbar. Search by file name or full path, then use arrows and Enter or click a result. Closed files reopen with their cached text and undo. See the [Quick Open walkthrough](docs/23-quick-open.md).
+
+## Go to a line
+
+Press Ctrl+G (Command+G on macOS), or click the status bar's Ln / Col position. Enter line or line:column, such as 12:5. The editor validates against current text and scrolls to the caret without editing source or creating undo entries. See the [Go to Line walkthrough](docs/24-go-to-line.md).

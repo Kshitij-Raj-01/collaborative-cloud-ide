@@ -285,3 +285,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .quick-open-results button>span { min-width: 0; overflow-wrap: anywhere; }
 .quick-open-results svg { flex-shrink: 0; }
 .quick-open-path { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+.status-location { font: inherit; color: inherit; padding: 0; }
+.status-location:hover { text-decoration: underline; }
+.go-to-line { width: min(460px, calc(100vw - 32px)); }

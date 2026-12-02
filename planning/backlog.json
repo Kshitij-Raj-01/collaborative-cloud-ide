@@ -44,6 +44,18 @@
     "evidence": "Deterministic metadata matching, stable-ID opening, unsaved closed-buffer/undo preservation, keyboard/focus, IME guards, live rename/delete, access revocation and responsive layouts tested; see docs/23-quick-open.md."
   },
   {
+    "id": "GO-TO-LINE-001",
+    "milestone": "M1",
+    "title": "Navigate to validated line and column positions without changing source or undo content",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Current-text validation, UTF-16 boundaries, column clamping, measured scrolling/gutter sync, keyboard/focus, composition guards, collaborator presence and logout closure tested; see docs/24-go-to-line.md."
+  },
+  {
     "id": "COLLAB-001",
     "milestone": "M2",
     "title": "Bind custom editor to Yjs transport, relative selections and independent undo",

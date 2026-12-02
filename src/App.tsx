@@ -7,6 +7,8 @@ import { CompositionDraft } from './editor/composition';
 import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Participant } from './collaboration/session';
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
+import { GoToLine } from './editor/GoToLine';
+import { revealCaret } from './editor/reveal-caret';
 import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
@@ -369,11 +371,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>
-      <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><span>Ln {line}, Col {column}</span>{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>{file ? languageFor(file.name) : 'No file'}</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>
+      <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><GoToLine enabled={!!file && ready && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} line={line} column={column} getText={() => model.value} onGo={position => {
+        if (composing.current || !textarea.current) return;
+        model.breakHistory(); textarea.current.focus(); restoreSelection({ start: position.offset, end: position.offset }); revealCaret(textarea.current, position.offset);
+        if (numbers.current) numbers.current.scrollTop = textarea.current.scrollTop;
+      }} />{selection.end > selection.start && <span>({selection.end - selection.start} selected)</span>}<span className="status-secondary">Spaces: 2</span><span className="status-secondary">UTF-8 · LF</span><span>{file ? languageFor(file.name) : 'No file'}</span><span className="status-secondary">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} / {MAX_BYTES / 1024} KiB</span></div></footer>
     </div>
   );
 }

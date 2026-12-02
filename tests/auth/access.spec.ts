@@ -102,10 +102,14 @@ test('logout revokes the same session in an already connected tab', async ({ bro
     await account(context); const room = await makeRoom(context);
     const page = await context.newPage(); await page.goto(`/?room=${room}`);
     await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button', { name: 'Go to line', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Go to line' })).toBeVisible();
     const response = await context.request.post(`${api}/api/auth/logout`, { headers, data: {} });
     expect(response.status()).toBe(200);
     await expect(page.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
     expect((await context.request.get(`${api}/api/workspaces`, { headers })).status()).toBe(401);
+    await expect(page.getByRole('dialog', { name: 'Go to line' })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go to line', exact: true })).toBeDisabled();
   } finally { await context.close(); }
 });
 
