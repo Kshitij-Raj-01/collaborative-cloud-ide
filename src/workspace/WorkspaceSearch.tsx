@@ -1,0 +1,36 @@
+import { useEffect, useRef, useState } from 'react';
+import type { SearchMatch, SearchResults } from './search';
+export function WorkspaceSearch({ enabled, shared, search, onOpen }: { enabled: boolean; shared: boolean; search: (query: string, signal: AbortSignal) => Promise<SearchResults>; onOpen: (match: SearchMatch) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null); const input = useRef<HTMLInputElement>(null); const composing = useRef(false); const controller = useRef<AbortController | null>(null); const sequence = useRef(0);
+  const [query, setQuery] = useState(''); const [results, setResults] = useState<SearchResults | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const reset = () => { ++sequence.current; controller.current?.abort(); setResults(null); setBusy(false); setError(''); };
+  const show = () => { if (!enabled) return; reset(); setQuery(''); dialog.current?.showModal(); input.current?.focus(); };
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'f' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
+      const active = document.querySelector('dialog[open]'); if (active && active !== dialog.current) return;
+      event.preventDefault(); if (dialog.current?.open) input.current?.focus(); else show();
+    };
+    window.addEventListener('keydown', shortcut); return () => window.removeEventListener('keydown', shortcut);
+  }, [enabled]);
+  useEffect(() => { if (!enabled) { dialog.current?.close(); reset(); } }, [enabled]);
+  useEffect(() => () => { ++sequence.current; controller.current?.abort(); }, []);
+  return <><button className="text-button" disabled={!enabled} title="Search workspace (Ctrl+Shift+F)" onClick={show}>Search workspace</button>
+    <dialog ref={dialog} className="workspace-library workspace-search" aria-label="Search workspace" onClose={() => { reset(); composing.current = false; }} onCancel={event => { if (composing.current) event.preventDefault(); }}>
+      <div className="library-heading"><h2>Search workspace</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close workspace search</button></div>
+      <p className="library-description">Literal, case-sensitive text. {shared ? 'Searches server-saved files; pending/offline edits are excluded.' : 'Searches current local buffers, including closed files.'} Open a result to select its match.</p>
+      <form className="file-form" onSubmit={async event => {
+        event.preventDefault(); if (!enabled || composing.current || !query || busy) return;
+        controller.current?.abort(); const request = new AbortController(); controller.current = request; const stamp = ++sequence.current; setBusy(true); setResults(null); setError('');
+        try { const result = await search(query, AbortSignal.any([request.signal, AbortSignal.timeout(10000)])); if (stamp === sequence.current && !request.signal.aborted) setResults(result); }
+        catch (reason) { if (stamp === sequence.current && !request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Workspace search failed.'); }
+        finally { if (stamp === sequence.current) setBusy(false); }
+      }}>
+        <label>Search text<input ref={input} aria-label="Search workspace text" value={query} maxLength={256} onChange={event => { reset(); setQuery(event.target.value); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || composing.current || event.keyCode === 229)) event.preventDefault(); }} /></label>
+        <button className="save-button" type="submit" disabled={!enabled || busy || !query}>{busy ? 'Searching…' : 'Search'}</button>
+      </form>
+      {error && <p className="file-error" role="alert">{error}</p>}
+      {results && <><p role="status">{results.matches.length}{results.truncated ? '+' : ''} {results.matches.length === 1 ? 'match' : 'matches'} in {results.fileCount} {results.fileCount === 1 ? 'file' : 'files'}.{results.truncated ? ' Narrow your search to see more.' : ''}</p><ul className="workspace-search-results">{results.matches.map(match => <li key={`${match.fileId}:${match.start}`}><button className="text-button" aria-label={`Open match ${match.path}:${match.line}:${match.column}`} onClick={() => { dialog.current?.close(); onOpen(match); }}><strong>{match.path}:{match.line}:{match.column}</strong><code>{match.preview}</code></button></li>)}</ul></>}
+    </dialog>
+  </>;
+}

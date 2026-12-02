@@ -13,6 +13,7 @@ import { AccessPanel } from '../account/AccessPanel';
 import { RunPanel } from './RunPanel';
 import { SourceControl } from './SourceControl';
 import { RuntimeControl } from './RuntimeControl';
+import { searchWorkspace, type SearchReveal } from './search';
 import { PreviewPanel } from './PreviewPanel';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
@@ -70,6 +71,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   const buffers = useRef(new Map<string, FileBuffer>());
   const recoveryDownloads = useRef(new Map<string, string>());
   const savedVersion = useRef(tree.version);
+  const [searchReveal, setSearchReveal] = useState<SearchReveal | null>(null);
   const [active, setActive] = useState<string | null>('main');
   const [tabs, setTabs] = useState<string[]>(['main']);
   const [folder, setFolder] = useState<string | null>(null);
@@ -145,6 +147,15 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   }, []);
 
   const open = (id: string) => { setTabs(current => current.includes(id) ? current : [...current, id]); setActive(id); };
+  const search = async (query: string, signal: AbortSignal) => {
+    if (room) {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/search`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }), signal, cache: 'no-store' });
+      const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Workspace search failed.'); return result;
+    }
+    const entries = treeRef.current.entries.filter(entry => !entry.deleted).map(entry => ({ ...entry }));
+    const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
+    return searchWorkspace({ entries, contents }, query);
+  };
   const close = (id: string) => {
     const remaining = tabs.filter(tab => tab !== id);
     setTabs(remaining);
@@ -295,5 +306,5 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
   }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
   const runtime = (enabled: boolean) => account && room && !invalid ? <><RunPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /><PreviewPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /></> : null;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} search={search} searchReveal={searchReveal} onSearchOpen={match => { if (treeRef.current.entries.some(entry => entry.id === match.fileId && entry.kind === 'file' && !entry.deleted)) { setSearchReveal({ requestId: crypto.randomUUID(), match }); open(match.fileId); } else setError('The file list changed. Search again after the explorer updates.'); }} onSearchRevealHandled={id => setSearchReveal(current => current?.requestId === id ? null : current)} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

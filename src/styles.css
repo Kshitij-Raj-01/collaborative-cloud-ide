@@ -289,3 +289,8 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .status-location { font: inherit; color: inherit; padding: 0; }
 .status-location:hover { text-decoration: underline; }
 .go-to-line { width: min(460px, calc(100vw - 32px)); }
+
+.workspace-search-results { list-style: none; padding: 0; max-height: 42dvh; overflow-y: auto; }
+.workspace-search-results li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.workspace-search-results button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.workspace-search-results code { display: block; white-space: pre-wrap; margin-top: 6px; color: var(--muted); font-size: 12px; }

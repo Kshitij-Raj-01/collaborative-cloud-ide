@@ -56,6 +56,19 @@
     "evidence": "Current-text validation, UTF-16 boundaries, column clamping, measured scrolling/gutter sync, keyboard/focus, composition guards, collaborator presence and logout closure tested; see docs/24-go-to-line.md."
   },
   {
+    "id": "WORKSPACE-SEARCH-001",
+    "milestone": "M3",
+    "title": "Search literal text across local/shared files and reveal only verified match positions",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-10",
+      "FR-15"
+    ],
+    "evidence": "Bounded snapshots/results, local closed-buffer search, authorized saved-source search, exact-range fingerprints, stale/late-response guards, text rendering and revocation tested; see docs/25-workspace-search.md."
+  },
+  {
     "id": "COLLAB-001",
     "milestone": "M2",
     "title": "Bind custom editor to Yjs transport, relative selections and independent undo",
