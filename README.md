@@ -40,6 +40,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 22. [Workspace commands, shared output and process cleanup](docs/20-workspace-commands.md)
 23. [Shared command history and explicit recall](docs/21-command-history.md)
 24. [Literal Find and Replace, batch operations and selective undo](docs/22-find-and-replace.md)
+25. [Quick Open, file matching and keyboard navigation](docs/23-quick-open.md)
 
 ## Local checks
 
@@ -95,3 +96,7 @@ Open Runtime, start the environment and enter a command such as node main.ts. Me
 ## Find and replace
 
 Use Ctrl+F and Show replace, or Ctrl+H, to replace literal text in the current file. Replace all is one undo step; empty replacement deletes matches. See the [Find and Replace walkthrough](docs/22-find-and-replace.md) for batch validation, collaborative undo and limits.
+
+## Go to a file
+
+Press Ctrl+P (Command+P on macOS) or choose Quick open file in the toolbar. Search by file name or full path, then use arrows and Enter or click a result. Closed files reopen with their cached text and undo. See the [Quick Open walkthrough](docs/23-quick-open.md).
