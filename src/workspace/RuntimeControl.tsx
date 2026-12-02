@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from 'react';
+import { apiBase } from '../account/client';
+import { environmentActive, type EnvironmentView } from './environment';
+
+type State = { environment: EnvironmentView | null; owner: boolean; recovering: boolean; recoveryError: string };
+type Operation = { action: 'start' | 'stop'; requestId: string; generation?: string };
+function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
+  const [state, setState] = useState<State | null>(null); const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState('');
+  const [busy, setBusy] = useState(false); const [pending, setPending] = useState<Operation | null>(null);
+  const controller = useRef<AbortController | null>(null); const mutating = useRef(false); const generation = useRef(0);
+  const endpoint = `${apiBase}/api/workspaces/${room}/environment`;
+  useEffect(() => {
+    const lifetime = new AbortController(); controller.current = lifetime; let reading = false;
+    const refresh = async () => {
+      if (reading || mutating.current) return; reading = true; const stamp = ++generation.current;
+      try {
+        const response = await fetch(endpoint, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(3000)]) });
+        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read runtime state.');
+        if (!lifetime.signal.aborted && stamp === generation.current) {
+          setState(result); setConnectionError('');
+          setPending(current => current && ((current.action === 'start' && result.environment?.status === 'ready') || (current.action === 'stop' && ['stopped', 'failed'].includes(result.environment?.status))) ? null : current);
+        }
+      } catch (reason) { if (!lifetime.signal.aborted && stamp === generation.current) { setState(null); setConnectionError(reason instanceof Error ? reason.message : 'Runtime connection failed.'); } }
+      finally { reading = false; }
+    };
+    void refresh(); const timer = setInterval(() => void refresh(), 750);
+    return () => { lifetime.abort(); clearInterval(timer); };
+  }, [endpoint]);
+  const submit = async (operation: Operation) => {
+    if (mutating.current) return; mutating.current = true; ++generation.current; setBusy(true); setPending(operation); setError('');
+    try {
+      const response = await fetch(`${endpoint}/${operation.action}`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: operation.requestId, ...(operation.generation ? { generation: operation.generation } : {}) }), signal: AbortSignal.any([controller.current!.signal, AbortSignal.timeout(15000)]) });
+      const result = await response.json(); if (!response.ok) { if (response.status < 500) setPending(null); throw new Error(result.error ?? 'Runtime request failed.'); }
+      if (!controller.current?.signal.aborted) { setState(current => current ? { ...current, environment: result.environment } : current); setPending(null); }
+    } catch (reason) { if (!controller.current?.signal.aborted) setError(reason instanceof Error ? reason.message : 'The runtime result is uncertain. Retry uses the same request.'); }
+    finally { mutating.current = false; setBusy(false); }
+  };
+  const environment = state?.environment; const active = environment && environmentActive(environment.status);
+  return <>
+    <p className="library-description">Start a health-checked Node 24 environment from saved shared files. Stop and start again to load later edits. Pending or offline edits are not included.</p>
+    <p role="status" data-testid="environment-status">{state?.recovering ? 'recovering' : environment?.status ?? (state ? 'stopped' : 'connecting')}</p>
+    {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
+    {state?.owner ? <div className="runtime-controls">
+      <button className="save-button" disabled={!enabled || !!active || busy || !!pending || state.recovering || !!state.recoveryError} onClick={() => void submit({ action: 'start', requestId: crypto.randomUUID() })}>Start environment</button>
+      <button className="text-button" disabled={!active || busy || state.recovering} onClick={() => void submit({ action: 'stop', requestId: crypto.randomUUID(), generation: environment!.generation })}>Stop environment</button>
+      {pending && !busy && <button className="text-button" onClick={() => void submit(pending)}>Retry runtime request</button>}
+    </div> : state && <p>Only the owner can start or stop the environment.</p>}
+    {environment && <dl className="runtime-details"><dt>Saved files</dt><dd>{environment.fileCount}</dd><dt>Source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
+    {environment?.error && <p role="status">{environment.error}</p>}
+    <p className="library-description">No network, read-only source, 128 MiB RAM, one CPU. Sessions stop after 15 minutes or when the starting session ends. Run file uses separate short-lived jobs. Terminal and app-server access are not connected yet.</p>
+  </>;
+}
+export function RuntimeControl({ room, enabled }: { room: string; enabled: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null); const [open, setOpen] = useState(false);
+  return <><button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>Runtime</button>
+    <dialog ref={dialog} className="workspace-library" aria-label="Workspace runtime" onClose={() => setOpen(false)}>
+      <div className="library-heading"><h2>Workspace runtime</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close runtime</button></div>
+      {open && <RuntimeView room={room} enabled={enabled} />}
+    </dialog>
+  </>;
+}

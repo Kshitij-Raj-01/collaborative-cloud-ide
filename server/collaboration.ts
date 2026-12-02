@@ -11,6 +11,8 @@ import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
 import { previewRequest } from './preview-http';
+import { EnvironmentManager } from './environments';
+import { environmentRequest } from './environment-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -28,10 +30,12 @@ if (legacyTests && port === 1234) throw new Error('Legacy test mode is forbidden
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
 const runs = new RunManager(storage.directory);
 const workspaceGit = new WorkspaceGit(storage.directory);
+const environments = new EnvironmentManager(storage.directory);
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
   runs.revoke(filter);
+  environments.revoke(filter);
   for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
 };
 let storageFailed = false;
@@ -72,6 +76,7 @@ const server = new Server<Context>({
         throw null;
       }
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
+      if (await environmentRequest(request, response, workspaces, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
@@ -124,5 +129,5 @@ const expiry = setInterval(() => {
 expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { void Promise.all([runs.shutdown(), workspaceGit.shutdown()]).then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { void Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()]).then(() => server.destroy()).then(() => process.exit(0)); });
 }

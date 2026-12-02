@@ -36,7 +36,7 @@ Implemented local account/session and membership enforcement, including HTTP and
 | Open preview | Yes | Yes |
 | Inspect source changes and Git history | Yes | Yes |
 | Commit saved source to local Git history | Yes | No |
-| Start/stop environment | Yes | No initially |
+| Start/stop environment | Yes, bounded Node lifecycle | No |
 | Invite/remove members | Yes | No |
 | Read management audit | Yes | No |
 
@@ -47,3 +47,5 @@ Use random hashed invitation tokens, single-use access exchanges, expiring sessi
 ## Release gate
 
 Before any exposure beyond local development: verify TLS, host/origin routing, user registration policy, workspace isolation, quota enforcement, revocation and backup/recovery. These gates are requirements for expanding scope, not a requirement to pause ordinary local development.
+
+The [Node environment lifecycle](19-workspace-runtime-lifecycle.md) adds session-bound 15-minute leases, generation-specific stops and ownership-checked crash cleanup. It uses read-only source and no network; terminal/app access remains closed.

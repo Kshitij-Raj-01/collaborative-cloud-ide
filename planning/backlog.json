@@ -125,6 +125,18 @@
     "evidence": "Owner-only execution, member output, limits/stop, immutable source, idempotency and crash recovery tested with real Docker and browser flows; see docs/16-docker-file-runner.md."
   },
   {
+    "id": "ENV-LIFECYCLE-001",
+    "milestone": "M4",
+    "title": "Start and stop bounded Node environments with health, generation-safe retries and retained source",
+    "status": "done",
+    "requirements": [
+      "FR-03",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Owner/member lifecycle, fixed Docker policy, startup/stop/lease/session handling, immutable source retention, failed-write cleanup and crash recovery tested; see docs/19-workspace-runtime-lifecycle.md. Terminal/app serving is not connected."
+  },
+  {
     "id": "RUNTIME-001",
     "milestone": "M4",
     "title": "Implement persistent idempotent workspace lifecycle",
@@ -133,7 +145,7 @@
       "FR-03",
       "FR-09"
     ],
-    "evidence": "Idempotent bounded Docker file jobs, immutable source checkpoints, stop/limits, restart cleanup and access revocation implemented. Persistent development environments remain open; see docs/16-docker-file-runner.md."
+    "evidence": "Bounded Node environment lifecycle and retained source/metadata now implemented alongside file jobs. Interactive terminal/app processes, mutable filesystem integration and installed-dependency persistence remain open; see docs/19-workspace-runtime-lifecycle.md."
   },
   {
     "id": "PREVIEW-STATIC-001",
