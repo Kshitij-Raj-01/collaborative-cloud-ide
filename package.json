@@ -8,7 +8,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "concurrently --kill-others -n web,sync \"npm:dev:web\" \"npm:dev:sync\"",
+    "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
@@ -24,7 +24,8 @@
     "test:runtime:browser": "playwright test --config playwright.runtime.config.ts",
     "test:git": "playwright test --config playwright.git.config.ts",
     "test:preview": "playwright test --config playwright.preview.config.ts",
-    "test:environment": "playwright test --config playwright.environment.config.ts"
+    "test:environment": "playwright test --config playwright.environment.config.ts",
+    "test:commands": "playwright test --config playwright.commands.config.ts"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.9.0",

@@ -1,3 +1,4 @@
+import { proxyEnvironmentArgs } from './container-policy';
 import { execFile } from 'node:child_process';
 import { DockerEngine } from './docker';
 
@@ -16,7 +17,7 @@ function command(args: string[]): Promise<string> {
   }));
 }
 export function environmentCreateArgs(name: string, image: string, source: string, instance: string) {
-  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${source},target=/workspace,readonly`, '--workdir', '/workspace', '--log-driver', 'local', '--log-opt', 'max-size=1m', '--log-opt', 'max-file=1', '--log-opt', 'compress=false', '--health-cmd', 'node -e "process.exit(0)"', '--health-interval', '2s', '--health-timeout', '2s', '--health-retries', '2', '--health-start-period', '1s', image, 'node', '-e', 'setInterval(() => {}, 1000)'];
+  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${source},target=/workspace,readonly`, '--workdir', '/workspace', '--log-driver', 'local', '--log-opt', 'max-size=1m', '--log-opt', 'max-file=1', '--log-opt', 'compress=false', '--health-cmd', 'node -e "process.exit(0)"', '--health-interval', '2s', '--health-timeout', '2s', '--health-retries', '2', '--health-start-period', '1s', image, 'node', '-e', 'setInterval(() => {}, 1000)'];
 }
 export class EnvironmentDocker implements EnvironmentEngine {
   private readonly docker = new DockerEngine();

@@ -258,3 +258,12 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .runtime-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: 12px; }
 .runtime-details dt { color: var(--muted); }
 .runtime-details dd { margin: 0; overflow-wrap: anywhere; }
+
+.workspace-commands { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 8px; }
+.workspace-commands h3 { font-size: 14px; }
+.workspace-commands textarea { display: block; width: 100%; box-sizing: border-box; padding: 9px; margin-top: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; resize: vertical; font: 12px/1.5 ui-monospace, monospace; }
+.command-output { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
+.command-output .run-details code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.runtime-metadata { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.runtime-metadata summary { cursor: pointer; font-size: 12px; color: var(--muted); }

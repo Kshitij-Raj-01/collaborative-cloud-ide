@@ -60,7 +60,7 @@ The server now broadcasts a fixed presence:refresh stateless message on a succes
 
 ## Test isolation
 
-Playwright now starts fresh services at http://127.0.0.1:5174/ and ws://127.0.0.1:1235. It never reuses an operator's running development rooms on 5173/1234. The Vite test process explicitly bypasses the per-checkout dev lock while retaining its own strict port binding. If those test ports are occupied, the suite fails rather than attaching to an unknown service.
+Playwright now starts fresh services at http://127.0.0.1:5174/ and ws://127.0.0.1:43135. It never reuses an operator's running development rooms on 5173/1234. The Vite test process explicitly bypasses the per-checkout dev lock while retaining its own strict port binding. If those test ports are occupied, the suite fails rather than attaching to an unknown service.
 
 Configuration variables are development ports only:
 

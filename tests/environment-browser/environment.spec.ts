@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-const api = 'http://127.0.0.1:1244'; const headers = { Origin: 'http://127.0.0.1:5184' };
+const api = 'http://127.0.0.1:43144'; const headers = { Origin: 'http://127.0.0.1:5184' };
 async function register(context: BrowserContext) { const email = `environment-${crypto.randomUUID()}@example.test`, password = `Test-only-${crypto.randomUUID()}`; const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email, password } }); expect(response.status()).toBe(200); return { ...(await response.json()).user, password }; }
 async function workspace(context: BrowserContext, empty = false) { const response = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: empty ? [] : [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }], contents: empty ? {} : { main: 'console.log("first");' } } }); expect(response.status()).toBe(201); return (await response.json()).room as string; }
 async function read(context: BrowserContext, room: string) { return (await (await context.request.get(`${api}/api/workspaces/${room}/environment`, { headers })).json()).environment; }

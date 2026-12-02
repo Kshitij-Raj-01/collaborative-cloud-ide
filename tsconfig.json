@@ -29,6 +29,7 @@
     "server",
     "playwright.git.config.ts",
     "playwright.preview.config.ts",
-    "playwright.environment.config.ts"
+    "playwright.environment.config.ts",
+    "playwright.commands.config.ts"
   ]
 }

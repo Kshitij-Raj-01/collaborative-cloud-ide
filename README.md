@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -37,6 +37,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 19. [Static HTML/CSS preview and browser isolation walkthrough](docs/17-static-workspace-preview.md)
 20. [Local workspace Git workflow](docs/18-workspace-source-control.md)
 21. [Workspace runtime lifecycle and recovery](docs/19-workspace-runtime-lifecycle.md)
+22. [Workspace commands, shared output and process cleanup](docs/20-workspace-commands.md)
 
 ## Local checks
 
@@ -83,4 +84,8 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Start a workspace environment
 
-With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node environment; members see status. Source snapshots survive stop/start. This is the lifecycle foundation; terminal/app-server access remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md).
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node environment; members see status. Source snapshots survive stop/start. Non-interactive commands run in this environment; interactive terminal/app-server access remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md).
+
+## Run workspace commands
+
+Open Runtime, start the environment and enter a command such as node main.ts. Members share output; owners execute/cancel. The source snapshot is read-only, /tmp lasts until environment stop, and cancel/time/output limits stop that generation. See the [command walkthrough](docs/20-workspace-commands.md). npm run dev prints the selected backend port and handles OS-reserved default ports without changing Windows network settings.

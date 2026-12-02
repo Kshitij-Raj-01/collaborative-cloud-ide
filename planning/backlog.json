@@ -137,6 +137,18 @@
     "evidence": "Owner/member lifecycle, fixed Docker policy, startup/stop/lease/session handling, immutable source retention, failed-write cleanup and crash recovery tested; see docs/19-workspace-runtime-lifecycle.md. Terminal/app serving is not connected."
   },
   {
+    "id": "COMMAND-001",
+    "milestone": "M4",
+    "title": "Run bounded owner commands inside the ready workspace with shared output and verified cleanup",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Local Engine IPC, verified exec exits, durable retries, bounded foreground/output, whole-generation cancellation, retained session guards and killed-controller recovery tested; see docs/20-workspace-commands.md. PTY/stdin and mutable source remain open."
+  },
+  {
     "id": "RUNTIME-001",
     "milestone": "M4",
     "title": "Implement persistent idempotent workspace lifecycle",
@@ -145,7 +157,7 @@
       "FR-03",
       "FR-09"
     ],
-    "evidence": "Bounded Node environment lifecycle and retained source/metadata now implemented alongside file jobs. Interactive terminal/app processes, mutable filesystem integration and installed-dependency persistence remain open; see docs/19-workspace-runtime-lifecycle.md."
+    "evidence": "Workspace lifecycle and bounded owner shell commands with shared output implemented. Interactive PTY/stdin, writable source reconciliation, dependency persistence and app serving remain open; see docs/19-workspace-runtime-lifecycle.md and docs/20-workspace-commands.md."
   },
   {
     "id": "PREVIEW-STATIC-001",

@@ -126,7 +126,7 @@ test('offline edits converge after reconnect without discarding another browser 
 });
 
 test('unrelated origins are rejected before the WebSocket upgrade', async ({ request }) => {
-  const response = await request.get('http://127.0.0.1:1235', {
+  const response = await request.get('http://127.0.0.1:43135', {
     headers: {
       Origin: 'https://unrelated.example',
       Connection: 'Upgrade',

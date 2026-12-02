@@ -74,7 +74,7 @@ This feature teaches browser origins, sandbox permissions, CSP, inert parsing, U
 
 ## Verification
 
-`npm run check` covers type checking and preview payload selection/bounds/deletion/path failures. `npm run test:preview` starts fresh authenticated servers on ports 5180/1240 and tests:
+`npm run check` covers type checking and preview payload selection/bounds/deletion/path failures. `npm run test:preview` starts fresh authenticated servers on ports 5180/43140 and tests:
 
 - Local relative CSS and static HTML rendering; desktop/mobile layout.
 - Scripts, embedded documents, event handlers, forms, navigation and style-element escape attempts; denied parent access and no external network dispatch.

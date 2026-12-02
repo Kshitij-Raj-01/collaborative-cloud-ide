@@ -6,10 +6,11 @@ import { workspaceSources, type SourceEntry } from '../src/workspace/source';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 import { ENVIRONMENT_LEASE_MS, environmentActive, type EnvironmentView } from '../src/workspace/environment';
 import { AccessError, type Identity } from './identity';
+import type { CommandTarget } from './command-docker';
 
 type Operation = { id: string; action: 'start' | 'stop'; generation: string; actorId: string; at: string };
 type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[] };
-type Job = { record: Record; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean };
+type Job = { record: Record; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const roomPattern = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const timestamp = () => new Date().toISOString();
@@ -61,6 +62,23 @@ export class EnvironmentManager {
     return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error };
   }
   status(room: string) { const job = this.jobs.get(room); return { environment: job ? this.view(job) : null, recovering: this.recovering, recoveryError: this.recoveryError }; }
+  whenRecovered() { return this.recovery; }
+  execution(room: string, generation: string): CommandTarget {
+    const job = this.jobs.get(room);
+    if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Runtime is unavailable.', 503);
+    if (!job || job.record.generation !== generation || job.record.status !== 'ready') throw new AccessError('Start the current environment and wait for ready before running commands.', 409);
+    return { name: name(job), instance: this.instance, generation, sourceHash: job.record.sourceHash };
+  }
+  bindCommandSession(room: string, generation: string, actor: Identity, authorize: () => void) {
+    authorize(); this.execution(room, generation); const job = this.jobs.get(room)!;
+    job.commandSessions ??= new Map();
+    if (!job.commandSessions.has(actor.sessionHash) && job.commandSessions.size >= 16) throw new AccessError('Environment command-session limit reached. Restart the environment.', 429);
+    job.commandSessions.set(actor.sessionHash, { userId: actor.id, authorize });
+  }
+  generationStopped(room: string, generation: string) {
+    const job = this.jobs.get(room);
+    return !!job && (job.record.generation !== generation || (!job.record.cleanupPending && !environmentActive(job.record.status)));
+  }
   private remember(job: Job, id: string, action: 'start' | 'stop', actorId: string) {
     job.record.operations.push({ id, action, generation: job.record.generation, actorId, at: timestamp() }); job.record.operations = job.record.operations.slice(-64);
   }
@@ -169,6 +187,7 @@ export class EnvironmentManager {
     for (const job of this.jobs.values()) if (job.record.status === 'ready' && !job.task) {
       try {
         job.authorize?.();
+        for (const session of job.commandSessions?.values() ?? []) session.authorize();
         if (Date.now() >= Date.parse(job.record.expiresAt)) { this.requestStop(job, 'The 15-minute environment session ended. Start again when needed.'); continue; }
         const state = await this.engine.inspect(name(job), this.instance);
         if (job.record.status === 'ready' && (!state?.running || state.health !== 'healthy')) this.requestStop(job, 'Environment health was lost. Start it again after checking Docker.', true);
@@ -177,7 +196,10 @@ export class EnvironmentManager {
   }
   revoke(filter: { sessionHash?: string; userId?: string; room?: string }) {
     if (this.recovering) return;
-    for (const job of this.jobs.values()) if ((!filter.room || filter.room === job.record.room) && (!filter.userId || filter.userId === job.record.requestedBy) && (!filter.sessionHash || filter.sessionHash === job.sessionHash)) this.requestStop(job, 'The starting session or workspace access ended.');
+    for (const job of this.jobs.values()) {
+      const sessions = [{ userId: job.record.requestedBy, sessionHash: job.sessionHash }, ...[...(job.commandSessions ?? [])].map(([sessionHash, session]) => ({ userId: session.userId, sessionHash }))];
+      if ((!filter.room || filter.room === job.record.room) && sessions.some(session => (!filter.userId || filter.userId === session.userId) && (!filter.sessionHash || filter.sessionHash === session.sessionHash))) this.requestStop(job, 'A starting or command session ended.');
+    }
   }
   async shutdown() {
     this.closing = true; clearInterval(this.timer); await this.recovery; if (this.polling) await this.polling;
