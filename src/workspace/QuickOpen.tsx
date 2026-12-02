@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileCode2 } from 'lucide-react';
 import type { Entry } from './files';
+import { useCommandRequest } from '../editor/use-command-request';
 import { quickOpenFiles } from './quick-open';
 
-export function QuickOpen({ entries, enabled, onOpen }: { entries: Entry[]; enabled: boolean; onOpen: (id: string) => void }) {
+export function QuickOpen({ entries, enabled, onOpen, request }: { entries: Entry[]; enabled: boolean; request?: string; onOpen: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false); const listId = useId();
   const [query, setQuery] = useState(''); const [visible, setVisible] = useState(false); const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -14,9 +15,10 @@ export function QuickOpen({ entries, enabled, onOpen }: { entries: Entry[]; enab
     if (!enabled) return;
     setQuery(''); setSelectedId(null); setVisible(true); dialog.current?.showModal(); input.current?.focus();
   };
+  useCommandRequest(request, enabled, show);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'p' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
       // Leave other dialogs in control of their own focus and keyboard flow.
       const activeDialog = document.querySelector('dialog[open]');
       if (activeDialog && activeDialog !== dialog.current) return;

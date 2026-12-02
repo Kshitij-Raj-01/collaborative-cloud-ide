@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCommandRequest } from './use-command-request';
 import { linePosition, type TextPosition } from './navigation';
 
-export function GoToLine({ enabled, line, column, getText, onGo }: { enabled: boolean; line: number; column: number; getText: () => string; onGo: (position: TextPosition) => void }) {
+export function GoToLine({ enabled, line, column, getText, onGo, request }: { enabled: boolean; request?: string; line: number; column: number; getText: () => string; onGo: (position: TextPosition) => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const input = useRef<HTMLInputElement>(null); const composing = useRef(false);
   const [visible, setVisible] = useState(false);
   const [value, setValue] = useState(''); const [error, setError] = useState('');
@@ -9,6 +10,7 @@ export function GoToLine({ enabled, line, column, getText, onGo }: { enabled: bo
     if (!enabled) return;
     setValue(String(line)); setError(''); setVisible(true); dialog.current?.showModal();
   };
+  useCommandRequest(request, enabled, show);
   useLayoutEffect(() => { if (visible) { input.current?.focus(); input.current?.select(); } }, [visible]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {

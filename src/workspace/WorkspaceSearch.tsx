@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { useCommandRequest } from '../editor/use-command-request';
 import type { SearchMatch, SearchResults } from './search';
-export function WorkspaceSearch({ enabled, shared, search, onOpen }: { enabled: boolean; shared: boolean; search: (query: string, signal: AbortSignal) => Promise<SearchResults>; onOpen: (match: SearchMatch) => void }) {
+export function WorkspaceSearch({ enabled, shared, search, onOpen, request }: { enabled: boolean; request?: string; shared: boolean; search: (query: string, signal: AbortSignal) => Promise<SearchResults>; onOpen: (match: SearchMatch) => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const input = useRef<HTMLInputElement>(null); const composing = useRef(false); const controller = useRef<AbortController | null>(null); const sequence = useRef(0);
   const [query, setQuery] = useState(''); const [results, setResults] = useState<SearchResults | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const reset = () => { ++sequence.current; controller.current?.abort(); setResults(null); setBusy(false); setError(''); };
   const show = () => { if (!enabled) return; reset(); setQuery(''); dialog.current?.showModal(); input.current?.focus(); };
+  useCommandRequest(request, enabled, show);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'f' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
