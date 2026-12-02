@@ -69,6 +69,19 @@
     "evidence": "Bounded snapshots/results, local closed-buffer search, authorized saved-source search, exact-range fingerprints, stale/late-response guards, text rendering and revocation tested; see docs/25-workspace-search.md."
   },
   {
+    "id": "SYNTAX-001",
+    "milestone": "M1",
+    "title": "Render bounded lexical syntax colors for JS/TS/JSON over native input",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Lossless bounded scanner, native selection/IME/forced-color fallbacks, font/scroll alignment, source-safe rendering, filename-mode changes and remote edits/undo tested; see docs/26-syntax-highlighting.md. Grammar-complete parsing remains deferred."
+  },
+  {
     "id": "COLLAB-001",
     "milestone": "M2",
     "title": "Bind custom editor to Yjs transport, relative selections and independent undo",
