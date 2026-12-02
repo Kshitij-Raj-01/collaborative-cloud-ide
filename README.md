@@ -44,6 +44,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 26. [Go to Line, column validation and caret scrolling](docs/24-go-to-line.md)
 27. [Workspace text search and verified result navigation](docs/25-workspace-search.md)
 28. [Syntax highlighting, lexical scanning and native input layers](docs/26-syntax-highlighting.md)
+29. [Line comments, selection mapping and collaborative undo](docs/27-line-comments.md)
 
 ## Local checks
 
@@ -115,3 +116,7 @@ Choose Search workspace or press Ctrl+Shift+F. Local search includes unsaved buf
 ## Syntax colors
 
 JavaScript, TypeScript and JSON files now have lexical syntax colors. Native text handles selection, clipboard, IME and undo; unsupported files and forced-color mode use plain native text. See the [syntax-highlighting walkthrough](docs/26-syntax-highlighting.md) for tokenization, rendering bounds and grammar limits.
+
+## Toggle line comments
+
+Use Ctrl+/ (Command+/ on macOS), or the toolbar comment button, to toggle the current/selected lines. Script files use // and Python uses #; JSON and unsupported formats remain unchanged. The batch is one undo step and preserves indentation. See the [line-comment walkthrough](docs/27-line-comments.md).

@@ -7,6 +7,7 @@ import { CompositionDraft } from './editor/composition';
 import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Participant } from './collaboration/session';
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
+import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
 import { SyntaxLayer } from './editor/SyntaxLayer';
 import { syntaxLanguage } from './editor/syntax';
 import { GoToLine } from './editor/GoToLine';
@@ -61,6 +62,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const beforeInput = useRef<Selection>({ start: 0, end: 0 });
   const separateInput = useRef(false);
   const escapeTab = useRef(false);
+  const commentPrefix = file ? lineCommentPrefix(file.name) : null;
+  const canComment = !!commentPrefix && !!file && ready && !initial.invalid && !sharing && !composingUI && connection !== 'rejected';
   const colorLanguage = file ? syntaxLanguage(file.name) : null;
   const colored = !!colorLanguage && !composingUI;
   const dirty = text !== savedText;
@@ -224,6 +227,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     } catch (reason) { setError(String(reason)); }
   };
 
+  const toggleComment = () => {
+    if (!canComment || !commentPrefix || composing.current || !textarea.current) return;
+    const before = selectionOf(textarea.current);
+    try {
+      const command = toggleLineComments(model.value, before, commentPrefix);
+      model.replaceMany(command.changes, before, command.selection);
+      restoreSelection(command.selection); textarea.current.focus(); setError('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+  };
+
   const navigateSearch = (backward = false) => {
     if (!hits.length || composing.current) return;
     const current = textarea.current?.selectionStart ?? 0;
@@ -326,7 +339,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         <main className="main-panel">
           <div className="editor-topline">
             <div className="tab-group"><button className="icon-button explorer-toggle" aria-label={sidebar ? 'Hide explorer' : 'Show explorer'} onClick={() => setSidebar(value => !value)}>{sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}</button>{tabs}</div>
-            <div className="editor-actions"><QuickOpen entries={entries} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} onOpen={onOpenFile} /><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI || initial.invalid || !file}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI || !ready || initial.invalid}><Save size={14} />Save draft</button></div>
+            <div className="editor-actions"><QuickOpen entries={entries} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} onOpen={onOpenFile} /><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><button className="icon-button comment-action" aria-label="Toggle line comment" title={commentPrefix ? 'Toggle line comment (Ctrl+/)' : 'Line comments are unavailable for this file type'} disabled={!canComment} onMouseDown={event => event.preventDefault()} onClick={toggleComment}><span aria-hidden="true">{commentPrefix ?? '//'}</span></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI || initial.invalid || !file}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI || !ready || initial.invalid}><Save size={14} />Save draft</button></div>
           </div>
           <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>{path || 'No open file'}</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
 
@@ -377,6 +390,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 const modifier = event.ctrlKey || event.metaKey;
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
+                if (modifier && !event.altKey && event.key === '/') { event.preventDefault(); toggleComment(); return; }
                 if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
                 if (modifier && event.key.toLowerCase() === 'h') { event.preventDefault(); setReplaceOpen(true); openSearch(); return; }
                 if (modifier && !event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
@@ -395,7 +409,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>

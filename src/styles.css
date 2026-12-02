@@ -318,3 +318,5 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
   .syntax-layer { display: none; }
   .code-input.syntax-input { color: CanvasText; caret-color: CanvasText; }
 }
+
+.comment-action span { font: 600 13px/17px ui-monospace, monospace; min-width: 17px; }
