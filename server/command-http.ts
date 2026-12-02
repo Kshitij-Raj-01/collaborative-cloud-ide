@@ -4,12 +4,13 @@ import type { CommandManager } from './commands';
 
 export async function commandRequest(request: IncomingMessage, response: ServerResponse, commands: CommandManager, identities: IdentityStore | undefined): Promise<boolean> {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/commands(?:\/(cancel|clear))?$/.exec(path);
+  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/commands(?:\/(cancel|clear|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/.exec(path);
   if (!match) return false;
   if (!identities) throw new AccessError('Sign in to use workspace commands.');
   const actor = identities.fromCookie(request.headers.cookie); const room = match[1]; identities.require(room, actor.id, request.method !== 'GET');
   if (request.method === 'GET' && !match[2]) { response.end(JSON.stringify({ ...commands.status(room), owner: identities.role(room, actor.id) === 'owner' })); return true; }
-  if (request.method !== 'POST') throw new AccessError('Unsupported command request.', 405);
+  if (request.method === 'GET' && match[2] && !['cancel', 'clear'].includes(match[2])) { response.end(JSON.stringify({ command: commands.result(room, match[2]) })); return true; }
+  if (request.method !== 'POST' || (match[2] && !['cancel', 'clear'].includes(match[2]))) throw new AccessError('Unsupported command request.', 405);
   if (!request.headers['content-type']?.startsWith('application/json')) throw new AccessError('JSON required.', 400);
   const chunks: Buffer[] = []; let size = 0;
   for await (const chunk of request) { size += chunk.length; if (size > 4096) throw new AccessError('Command request too large.', 413); chunks.push(Buffer.from(chunk)); }

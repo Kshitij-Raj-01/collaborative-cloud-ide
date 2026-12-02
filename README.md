@@ -38,6 +38,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 20. [Local workspace Git workflow](docs/18-workspace-source-control.md)
 21. [Workspace runtime lifecycle and recovery](docs/19-workspace-runtime-lifecycle.md)
 22. [Workspace commands, shared output and process cleanup](docs/20-workspace-commands.md)
+23. [Shared command history and explicit recall](docs/21-command-history.md)
 
 ## Local checks
 
@@ -88,4 +89,4 @@ With Docker Desktop running and npm run runtime:setup completed, open Runtime in
 
 ## Run workspace commands
 
-Open Runtime, start the environment and enter a command such as node main.ts. Members share output; owners execute/cancel. The source snapshot is read-only, /tmp lasts until environment stop, and cancel/time/output limits stop that generation. See the [command walkthrough](docs/20-workspace-commands.md). npm run dev prints the selected backend port and handles OS-reserved default ports without changing Windows network settings.
+Open Runtime, start the environment and enter a command such as node main.ts. Members share output and can review retained command history; owners execute/cancel or copy earlier commands back into the input. Copying never executes a command. The source snapshot is read-only, /tmp lasts until environment stop, and cancel/time/output limits stop that generation. See the [command walkthrough](docs/20-workspace-commands.md) and [history guide](docs/21-command-history.md). npm run dev prints the selected backend port and handles OS-reserved default ports without changing Windows network settings.

@@ -149,6 +149,18 @@
     "evidence": "Local Engine IPC, verified exec exits, durable retries, bounded foreground/output, whole-generation cancellation, retained session guards and killed-controller recovery tested; see docs/20-workspace-commands.md. PTY/stdin and mutable source remain open."
   },
   {
+    "id": "COMMAND-HISTORY-001",
+    "milestone": "M4",
+    "title": "Review shared command history and recall commands without implicit execution",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Room-scoped summaries, on-demand original output, explicit owner recall, reload/restart persistence, access revocation, live cancellation and stale-response clearing tested; see docs/21-command-history.md."
+  },
+  {
     "id": "RUNTIME-001",
     "milestone": "M4",
     "title": "Implement persistent idempotent workspace lifecycle",

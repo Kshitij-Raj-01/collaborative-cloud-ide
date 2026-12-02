@@ -124,7 +124,7 @@ Each command is stored outside source mounts under data/workspaces/_commands/COM
 | sequence | Private per-room ordering independent of clock ties |
 | stopId, cleanupPending | Private stop request and unconfirmed-termination marker |
 
-Session hashes/callbacks remain in memory. The last command is shown per room; the service retains up to 64 records. **Clear command history** removes only that room's completed, confirmed records and ends their retry window. The app confirms this consequence, refuses active/unconfirmed cleanup, verifies file paths/symlink policy and leaves shared files, environment and session guards intact.
+Session hashes/callbacks remain in memory. The latest command stays live; a history selector opens earlier original results and lets the owner copy command text back into the input without executing it. See [shared command history](21-command-history.md). The service retains up to 64 records. **Clear command history** removes only that room's completed, confirmed records and ends their retry window. The app confirms this consequence, refuses active/unconfirmed cleanup, verifies file paths/symlink policy and leaves shared files, environment and session guards intact.
 
 | Method | Route | Access/result |
 | --- | --- | --- |

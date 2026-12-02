@@ -84,3 +84,26 @@ it('rejects invalid, oversized and unauthorized commands without allocating an e
   expect(() => commands.start('test-room', generation, 'x'.repeat(2049), randomUUID(), actor, () => {})).toThrow('2048'); expect(() => commands.start('test-room', generation, 'bad\0value', randomUUID(), actor, () => {})).toThrow('2048');
   expect(() => commands.start('test-room', generation, 'node', randomUUID(), actor, () => { throw new Error('Denied'); })).toThrow('Denied'); expect(engine.count).toBe(0);
 });
+
+it('lists room-scoped summaries in execution order with full results only on demand', async () => {
+  const { commands, engine, generation } = await setup();
+  const clock = vi.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-12-02T12:00:00.000Z');
+  const first = commands.start('test-room', generation, 'first', randomUUID(), actor, () => {}); await finished(commands);
+  engine.chunks = [{ stream: 'stderr', data: Buffer.from('second output') }]; engine.code = 2;
+  const second = commands.start('test-room', generation, 'second', randomUUID(), actor, () => {}); await finished(commands); clock.mockRestore();
+  const state = commands.status('test-room'); expect(state.history.map(item => item.id)).toEqual([second.id, first.id]);
+  expect(state.history[0].exitCode).toBe(2); expect(state.history[0]).not.toHaveProperty('stderr'); expect(state.history[0]).not.toHaveProperty('requestId'); expect(state.history[0]).not.toHaveProperty('requestedBy'); expect(state.history[0]).not.toHaveProperty('exec');
+  expect(commands.result('test-room', first.id).stdout).toBe('hello'); expect(commands.result('test-room', second.id).stderr).toBe('second output');
+  expect(commands.status('other-room').history).toEqual([]); expect(() => commands.result('other-room', first.id)).toThrow('not found'); expect(() => commands.result('test-room', randomUUID())).toThrow('not found');
+  expect(engine.count).toBe(2); commands.clear('test-room'); expect(commands.status('test-room').history).toEqual([]); expect(() => commands.result('test-room', first.id)).toThrow('not found');
+});
+it('restores all retained command results in order without executing history after restart', async () => {
+  const { commands, environments, engine, directory, generation } = await setup();
+  const first = commands.start('test-room', generation, 'first', randomUUID(), actor, () => {}); await finished(commands);
+  engine.chunks = [{ stream: 'stdout', data: Buffer.from('newer') }]; const second = commands.start('test-room', generation, 'second', randomUUID(), actor, () => {}); await finished(commands); await commands.shutdown();
+  const restored = new CommandManager(directory, environments, engine);
+  try {
+    await vi.waitFor(() => expect(restored.status('test-room').recovering).toBe(false));
+    expect(restored.status('test-room').history.map(item => item.id)).toEqual([second.id, first.id]); expect(restored.result('test-room', first.id).stdout).toBe('hello'); expect(engine.count).toBe(2);
+  } finally { await restored.shutdown(); }
+});

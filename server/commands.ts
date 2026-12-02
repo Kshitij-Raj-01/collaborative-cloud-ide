@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { CommandDocker, type CommandEngine, type DockerExec } from './command-docker';
 import { EnvironmentManager } from './environments';
 import { AccessError, type Identity } from './identity';
-import { COMMAND_TIMEOUT_MS, COMMAND_OUTPUT_BYTES, commandActive, type CommandStatus, type CommandView } from '../src/workspace/command';
+import { COMMAND_TIMEOUT_MS, COMMAND_OUTPUT_BYTES, commandActive, type CommandStatus, type CommandView, type CommandSummary } from '../src/workspace/command';
 
 type Record = CommandView & { requestId: string; requestedBy: string; sequence: number; stopId: string; cleanupPending: boolean; exec?: DockerExec };
 type Job = { record: Record; actor?: Identity; authorize?: () => void; task?: Promise<void>; reason?: CommandStatus; stopTask?: Promise<void> };
@@ -36,7 +36,20 @@ export class CommandManager {
   private persist(job: Job) { const path = this.path(job.record.id); writeFileSync(`${path}.tmp`, JSON.stringify(job.record), { encoding: 'utf8', flush: true, mode: 0o600 }); renameSync(`${path}.tmp`, path); }
   private saveSafely(job: Job) { try { this.persist(job); } catch (error) { console.error('Command status persistence failed', error); this.recoveryError = 'Command status could not be saved. Check disk storage and restart the server.'; } }
   private view(job: Job): CommandView { const { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error } = job.record; return { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error }; }
-  status(room: string) { const latest = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => b.record.sequence - a.record.sequence)[0]; return { command: latest ? this.view(latest) : null, recovering: this.recovering, recoveryError: this.recoveryError }; }
+  status(room: string) {
+    const ordered = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => b.record.sequence - a.record.sequence);
+    const history: CommandSummary[] = ordered.map(job => {
+      const { stdout: _stdout, stderr: _stderr, error: _error, ...summary } = this.view(job);
+      return summary;
+    });
+    return { command: ordered[0] ? this.view(ordered[0]) : null, history, recovering: this.recovering, recoveryError: this.recoveryError };
+  }
+  result(room: string, id: string): CommandView {
+    const job = this.jobs.get(id);
+    // A known command ID must never reveal another room's output.
+    if (!job || job.record.room !== room) throw new AccessError('Command not found.', 404);
+    return this.view(job);
+  }
   start(room: string, generation: unknown, text: unknown, requestId: unknown, actor: Identity, authorize: () => void) {
     authorize();
     if (typeof generation !== 'string' || !uuid.test(generation) || typeof requestId !== 'string' || !uuid.test(requestId) || typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 2048) throw new AccessError('Provide a command up to 2048 UTF-8 bytes and valid generation/request IDs.', 400);

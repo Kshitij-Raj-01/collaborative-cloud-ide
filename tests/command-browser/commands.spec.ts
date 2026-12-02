@@ -54,3 +54,43 @@ test('uncertain retries execute once, output is text, and logout kills completed
     expect((await second.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await expect(firstView.getByTestId('environment-status')).toHaveText('stopped', { timeout: 20000 }); expect((await second.request.get(`${route}/commands`, { headers })).status()).toBe(401);
   } finally { if (room) await cleanup(owner, room); await owner.close(); await second.close(); await member.close(); }
 });
+
+
+test('history survives reload, is shared with members, and recalls a command without executing it', async ({ browser }, testInfo) => {
+  const owner = await browser.newContext(); const member = await browser.newContext(); const outsider = await browser.newContext(); let room = '';
+  try {
+    await register(owner); const person = await register(member); await register(outsider); room = await workspace(owner); const route = `${api}/api/workspaces/${room}`;
+    expect((await owner.request.post(`${route}/members`, { headers, data: { email: person.email } })).status()).toBe(200);
+    const page = await owner.newPage(); let dialog = await open(page, room); await ready(page);
+    const firstText = 'echo run >> /tmp/history-count; printf first-output';
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill(firstText); await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0'); const first = await read(owner, room);
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill('printf second-output; exit 7'); await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect(dialog.getByTestId('command-status')).toHaveText('failed · Exit 7'); const second = await read(owner, room);
+    await page.reload(); await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server'); await page.getByRole('button', { name: 'Runtime', exact: true }).click(); dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await expect(dialog.getByLabel('Command history', { exact: true }).locator('option')).toHaveCount(3); await dialog.getByLabel('Command history', { exact: true }).selectOption(first.id);
+    await expect(dialog.getByTestId('command-review-status')).toHaveText('Earlier command · succeeded · Exit 0'); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveText('first-output'); await expect(dialog.getByTestId('command-status')).toHaveText('failed · Exit 7');
+    await dialog.getByRole('button', { name: 'Copy command to input', exact: true }).click(); await expect(dialog.getByRole('textbox', { name: 'Workspace command' })).toHaveValue(firstText); expect((await read(owner, room)).id).toBe(second.id);
+    const other = await member.newPage(); const memberView = await open(other, room); await memberView.getByLabel('Command history', { exact: true }).selectOption(first.id); await expect(memberView.getByLabel('Command standard output', { exact: true })).toHaveText('first-output'); await expect(memberView.getByRole('button', { name: 'Copy command to input', exact: true })).toHaveCount(0);
+    const alienRoom = await workspace(owner); expect((await owner.request.get(`${api}/api/workspaces/${alienRoom}/commands/${first.id}`, { headers })).status()).toBe(404); expect((await outsider.request.get(`${route}/commands/${first.id}`, { headers })).status()).toBe(404); expect((await owner.request.get(`${route}/commands/${first.id}`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
+    await dialog.getByLabel('Command standard output', { exact: true }).scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('command-history-desktop.png'), fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await dialog.getByLabel('Command history', { exact: true }).scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('command-history-mobile.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect.poll(async () => (await read(owner, room)).id).not.toBe(second.id); await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0'); await expect(dialog.getByLabel('Command history', { exact: true })).toHaveValue('');
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill('wc -l < /tmp/history-count'); await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveText('2'); await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0');
+    expect((await owner.request.post(`${route}/members/remove`, { headers, data: { userId: person.id } })).status()).toBe(200); await expect(memberView.getByLabel('Command history', { exact: true })).toHaveCount(0); await expect(memberView.getByLabel('Command standard output', { exact: true })).toHaveCount(0); expect((await member.request.get(`${route}/commands/${first.id}`, { headers })).status()).toBe(404);
+  } finally { if (room) await cleanup(owner, room); await owner.close(); await member.close(); await outsider.close(); }
+});
+
+test('review cannot redirect cancellation and late history responses cannot restore cleared output', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = ''; let release: (() => void) | undefined;
+  try {
+    await register(owner); room = await workspace(owner); const page = await owner.newPage(); const dialog = await open(page, room); await ready(page); const route = `${api}/api/workspaces/${room}/commands`;
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill('printf old-output'); await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0'); const first = await read(owner, room);
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill('printf live-output; sleep 30'); await dialog.getByRole('button', { name: 'Run command', exact: true }).click(); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveText('live-output'); await dialog.getByLabel('Command history', { exact: true }).selectOption(first.id); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveText('old-output');
+    await dialog.getByRole('button', { name: 'Stop command & environment', exact: true }).click(); await expect(dialog.getByTestId('command-status')).toHaveText('cancelled', { timeout: 20000 }); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped'); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveText('old-output');
+    await dialog.getByLabel('Command history', { exact: true }).selectOption('');
+    const gate = new Promise<void>(resolve => { release = resolve; }); let intercepted = false;
+    await page.route(`**/commands/${first.id}`, async request => { const response = await request.fetch(); intercepted = true; await gate; await request.fulfill({ response }).catch(() => {}); });
+    await dialog.getByLabel('Command history', { exact: true }).selectOption(first.id); await expect.poll(() => intercepted).toBe(true); await expect(dialog.getByTestId('command-review-status')).toHaveText('Loading earlier command...');
+    page.once('dialog', modal => void modal.accept()); await dialog.getByRole('button', { name: 'Clear command history', exact: true }).click(); await expect(dialog.getByTestId('command-status')).toHaveText('No command yet'); release?.();
+    await expect(dialog.getByLabel('Command history', { exact: true })).toHaveCount(0); await expect(dialog.getByLabel('Command standard output', { exact: true })).toHaveCount(0); expect((await owner.request.get(`${route}/${first.id}`, { headers })).status()).toBe(404);
+    expect((await owner.request.post(`${route}/${first.id}`, { headers, data: {} })).status()).toBe(405);
+  } finally { release?.(); if (room) await cleanup(owner, room); await owner.close(); }
+});
