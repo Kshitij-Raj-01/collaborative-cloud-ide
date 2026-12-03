@@ -8,6 +8,7 @@ import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Particip
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
+import { duplicateLines } from './editor/duplicate-lines';
 import { CommandPalette } from './editor/CommandPalette';
 import type { EditorAction } from './editor/palette';
 import { SyntaxLayer } from './editor/SyntaxLayer';
@@ -243,6 +244,20 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
+  const duplicate = (direction: 'above' | 'below') => {
+    const input = textarea.current;
+    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return;
+    const before = selectionOf(input);
+    try {
+      const command = duplicateLines(model.value, before, direction);
+      model.replace(command.change, before, command.selection, true);
+      restoreSelection(command.selection); input.focus();
+      revealCaret(input, command.selection.direction === 'backward' ? command.selection.start : command.selection.end);
+      if (numbers.current) numbers.current.scrollTop = input.scrollTop;
+      setError('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+  };
+
   const navigateSearch = (backward = false) => {
     if (!hits.length || composing.current) return;
     const current = textarea.current?.selectionStart ?? 0;
@@ -309,6 +324,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     { id: 'edit.undo', label: 'Undo', keywords: 'reverse local edits history', shortcut: 'Ctrl+Z', enabled: editReady && model.canUndo, disabledReason: !editReady ? 'Open a ready file' : 'Nothing to undo', run: () => history('undo') },
     { id: 'edit.redo', label: 'Redo', keywords: 'restore undone edits history', shortcut: 'Ctrl+Shift+Z', enabled: editReady && model.canRedo, disabledReason: !editReady ? 'Open a ready file' : 'Nothing to redo', run: () => history('redo') },
     { id: 'edit.comment', label: 'Toggle line comment', keywords: 'comment uncomment selected lines', shortcut: 'Ctrl+/', enabled: canComment, disabledReason: !file ? 'Open a file' : !commentPrefix ? 'This file type has no line-comment command' : 'Wait for the editor', run: toggleComment },
+    { id: 'edit.duplicateAbove', label: 'Duplicate lines above', keywords: 'copy current selected line block up', shortcut: 'Alt+Shift+↑', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('above') },
+    { id: 'edit.duplicateBelow', label: 'Duplicate lines below', keywords: 'copy current selected line block down', shortcut: 'Alt+Shift+↓', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('below') },
     { id: 'view.shortcuts', label: 'Show keyboard shortcuts', keywords: 'help keys controls', enabled: paletteEnabled, run: () => setHelp(true) },
   ];
 
@@ -410,6 +427,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
                 const modifier = event.ctrlKey || event.metaKey;
+                if (!modifier && event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); duplicate(event.key === 'ArrowUp' ? 'above' : 'below'); return; }
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
                 if (modifier && !event.altKey && event.key === '/') { event.preventDefault(); toggleComment(); return; }
@@ -431,7 +449,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ Shift P</kbd> Commands</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ Shift P</kbd> Commands</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Alt Shift ↑ / ↓</kbd> Duplicate lines</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>
