@@ -179,6 +179,18 @@
     "evidence": "Metadata-only moves, atomic validation/versioning, preserved Yjs bytes and buffers, shared folder paths/undo, mobile forms and member/revocation checks tested; see docs/29-workspace-moves.md."
   },
   {
+    "id": "IMPORT-ZIP-001",
+    "milestone": "M3",
+    "title": "Import bounded text project ZIPs into a new local folder without discarding existing work",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-09",
+      "FR-13"
+    ],
+    "evidence": "Stored/Deflate/streaming ZIP validation, forged-output bounds, atomic planning, preserved existing undo, saved/exported paths, shared editing and mobile focus/cancelled-read behavior tested; see docs/30-workspace-import.md."
+  },
+  {
     "id": "FILES-001",
     "milestone": "M3",
     "title": "Add stable file identities, shared-state persistence and explicit external-change conflicts",

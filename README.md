@@ -47,6 +47,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 29. [Line comments, selection mapping and collaborative undo](docs/27-line-comments.md)
 30. [Command palette, action registry and guarded execution](docs/28-command-palette.md)
 31. [File/folder moves, stable identity and metadata concurrency](docs/29-workspace-moves.md)
+32. [ZIP project import, bounded decoding and atomic state changes](docs/30-workspace-import.md)
 
 ## Local checks
 
@@ -130,3 +131,7 @@ Press Ctrl+Shift+P (Command+Shift+P on macOS), or choose Commands, to search edi
 ## Move files and folders
 
 Use Move to folder on an explorer row, choose a destination and confirm Move. Files and nonempty folders keep their IDs, open buffers and text undo. Collisions and folder cycles are rejected. See the [workspace-moves walkthrough](docs/29-workspace-moves.md).
+
+## Import an existing project
+
+In a local workspace, choose Import ZIP in the explorer, select a text-source ZIP, review the paths and choose a new folder name. Import preserves your current files; Save draft keeps the result after refresh, and Share this workspace makes its shared copy. See the [import guide](docs/30-workspace-import.md) for formats and size limits.
