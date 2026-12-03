@@ -82,6 +82,19 @@
     "evidence": "Lossless bounded scanner, native selection/IME/forced-color fallbacks, font/scroll alignment, source-safe rendering, filename-mode changes and remote edits/undo tested; see docs/26-syntax-highlighting.md. Grammar-complete parsing remains deferred."
   },
   {
+    "id": "PYTHON-SYNTAX-001",
+    "milestone": "M1",
+    "title": "Render bounded Python lexical colors over native input without changing collaboration or undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Lossless bounded Python tokens, strings/prefixes/comments/numbers, Unicode/adversarial input, native scroll alignment, safe DOM rendering, composition/forced-color fallbacks, shared rename and independent undo tested; see docs/33-python-syntax.md."
+  },
+  {
     "id": "LINE-COMMENTS-001",
     "milestone": "M1",
     "title": "Toggle script/Python line comments with mapped selections and one selective undo item",
