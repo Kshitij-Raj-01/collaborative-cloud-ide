@@ -289,6 +289,18 @@
     "evidence": "Fixed runtime/image selection, literal argv, immutable Python snapshots, imports, Unicode/live output, isolation, timeout/output/cancel limits, missing-image behavior, shared permissions and Python crash recovery tested; see docs/32-python-file-runner.md."
   },
   {
+    "id": "RUN-CLEANUP-001",
+    "milestone": "M4",
+    "title": "Share in-flight per-job container removal across cancellation, completion and recovery",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "CI exposed overlapping Docker removal after cancellation completed attach. A held-removal regression verifies one shared cleanup and successful subsequent execution; runtime browser and Docker regressions verified. See docs/16-docker-file-runner.md."
+  },
+  {
     "id": "ENV-LIFECYCLE-001",
     "milestone": "M4",
     "title": "Start and stop bounded Node environments with health, generation-safe retries and retained source",
