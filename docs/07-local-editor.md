@@ -16,7 +16,7 @@ Open http://127.0.0.1:5173/. Vite binds to loopback only. No Docker, database, a
 ## Implemented behavior
 
 - Original React/TypeScript shell and native textarea editing; no prebuilt editor engine.
-- Line numbers, selection/line/column status, two-space indentation/outdent, matching indentation on Enter and literal search with next/previous selection.
+- Line numbers, selection/line/column status, two-space indentation/outdent, matching indentation on Enter and literal search with next/previous selection. Indentation now uses [prefix-only collaborative batches](34-collaborative-indentation.md) and is also available through Commands.
 - Y.Text document adapter with range edits, Unicode-safe replacement boundaries and a 100 KiB UTF-8 text limit.
 - Per-instance transaction origin and selective Y.UndoManager history; typing capture, command boundaries, undo/redo selection restoration and interception of supported native history events.
 - Composition buffering: intermediate input remains native; commit is one model operation. Subsequent duplicate final input is a no-op.

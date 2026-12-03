@@ -51,6 +51,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 33. [Duplicate lines, selection mapping and collaborative undo](docs/31-duplicate-lines.md)
 34. [Python file execution and fixed multi-language runtime profiles](docs/32-python-file-runner.md)
 35. [Python syntax colors, lexical rules and native-input rendering](docs/33-python-syntax.md)
+36. [Collaboration-safe indentation, minimal batches and offline undo](docs/34-collaborative-indentation.md)
 
 ## Local checks
 
@@ -67,7 +68,7 @@ Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collabora
 npm run check
 ```
 
-This checks design documents, TypeScript and model tests. Run `npm run build` for production output and `npm run test:browser` for Chromium interaction tests (install its browser first with `npx playwright install chromium`).
+This checks design documents, TypeScript and model tests. Run `npm run build` for production output and `npm run test:browser` for Chromium interaction tests (install its browser first with `npx playwright install chromium`). The browser runner uses two sequential shards with fresh services/data and separate artifact directories, keeping each run within the prototype workspace cap. Filters are forwarded to both shards; an explicit --shard is passed through as one invocation.
 
 Create your first local account after starting the server; it becomes owner of pre-account saved rooms. Invite collaborators through Manage access → Invitations, or add registered emails under Members. Run npm run test:auth for the separate authentication/authorization browser suite. See the [upgrade and permissions guide](docs/13-accounts-and-access.md) and [invitation flow](docs/14-workspace-invitations.md).
 
@@ -150,3 +151,7 @@ Run npm run runtime:setup to prepare the Python image, open a .py file in an own
 ## Python syntax colors
 
 Open a .py file to color Python keywords, strings, comments and numbers. Native editing, composition, selection and shared undo keep their existing behavior. See the [Python syntax walkthrough](docs/33-python-syntax.md) for the lexer, bounds and grammar limits.
+
+## Indent and outdent
+
+Use Tab/Shift+Tab in the editor or choose Indent/Outdent in Commands, including on mobile. Selected lines change only their whitespace prefixes, preserving peer edits to the body and one-step undo. See the [indentation walkthrough](docs/34-collaborative-indentation.md) for caret/boundary rules and offline merge tests.

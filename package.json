@@ -14,7 +14,7 @@
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run src/editor src/workspace",
-    "test:browser": "playwright test",
+    "test:browser": "node scripts/test-browser.mjs",
     "test:auth": "playwright test --config playwright.auth.config.ts",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",

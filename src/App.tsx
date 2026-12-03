@@ -226,12 +226,22 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     separateInput.current = false;
   };
 
-  const applyCommand = (command: ReturnType<typeof indent>) => {
+  const applyCommand = (command: ReturnType<typeof indent> | ReturnType<typeof newline>) => {
+    const input = textarea.current;
+    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return;
     try {
-      model.replace(command.change, selectionOf(textarea.current!), command.selection, true);
-      restoreSelection(command.selection);
+      if ('changes' in command) model.replaceMany(command.changes, selectionOf(input), command.selection);
+      else model.replace(command.change, selectionOf(input), command.selection, true);
+      restoreSelection(command.selection); input.focus();
       setError('');
     } catch (reason) { setError(String(reason)); }
+  };
+
+  const indentSelection = (outdent = false) => {
+    const input = textarea.current;
+    if (!input || composing.current) return;
+    try { applyCommand(indent(model.value, selectionOf(input), outdent)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
   const toggleComment = () => {
@@ -326,6 +336,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     { id: 'edit.comment', label: 'Toggle line comment', keywords: 'comment uncomment selected lines', shortcut: 'Ctrl+/', enabled: canComment, disabledReason: !file ? 'Open a file' : !commentPrefix ? 'This file type has no line-comment command' : 'Wait for the editor', run: toggleComment },
     { id: 'edit.duplicateAbove', label: 'Duplicate lines above', keywords: 'copy current selected line block up', shortcut: 'Alt+Shift+↑', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('above') },
     { id: 'edit.duplicateBelow', label: 'Duplicate lines below', keywords: 'copy current selected line block down', shortcut: 'Alt+Shift+↓', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('below') },
+    { id: 'edit.indent', label: 'Indent', keywords: 'tab spaces selected lines indentation', shortcut: 'Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection() },
+    { id: 'edit.outdent', label: 'Outdent', keywords: 'shift tab decrease indentation selected lines', shortcut: 'Shift+Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection(true) },
     { id: 'view.shortcuts', label: 'Show keyboard shortcuts', keywords: 'help keys controls', enabled: paletteEnabled, run: () => setHelp(true) },
   ];
 
@@ -437,7 +449,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 if (event.key === 'Escape') { escapeTab.current = true; model.breakHistory(); return; }
                 if (event.key === 'Tab') {
                   if (escapeTab.current) { escapeTab.current = false; return; }
-                  event.preventDefault(); applyCommand(indent(model.value, selectionOf(event.currentTarget), event.shiftKey)); return;
+                  event.preventDefault(); indentSelection(event.shiftKey); return;
                 }
                 escapeTab.current = false;
                 if (event.key === 'Enter' && !modifier && !event.altKey) { event.preventDefault(); applyCommand(newline(model.value, selectionOf(event.currentTarget))); return; }

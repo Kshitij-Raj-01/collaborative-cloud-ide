@@ -19,6 +19,19 @@
     "evidence": "Initial editor shipped with model/browser tests; see docs/07-local-editor.md. Real OS IME and additional desktop-browser checks remain before M1 closure."
   },
   {
+    "id": "INDENT-COLLAB-001",
+    "milestone": "M1",
+    "title": "Use prefix-only indentation batches with mapped selection and offline-safe collaborative undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Prefix-only ranges, mapped/backward/caret selections, atomic growth checks, no-op history, anchored body identity, offline indent/outdent merges, keyboard/palette/mobile actions and isolated full-suite browser shards verified; see docs/34-collaborative-indentation.md."
+  },
+  {
     "id": "REPLACE-001",
     "milestone": "M1",
     "title": "Add literal current-file Find and Replace with atomic batches and selective undo",
