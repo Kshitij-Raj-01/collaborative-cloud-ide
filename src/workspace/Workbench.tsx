@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileCode2, FolderOpen, Plus, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
+import { FileCode2, FolderOpen, Plus, FolderPlus, FolderInput, Pencil, Trash2, X } from 'lucide-react';
 import { EditorView } from '../App';
 import { EditorDocument, MAX_BYTES } from '../editor/document';
 import { ROOM_PATTERN } from '../collaboration/session';
-import { applyFileOperation, initialTree, entryPath, validateName, type Entry, type FileTree, type FileOperation } from './files';
+import { applyFileOperation, initialTree, entryPath, moveDestinations, validateName, type Entry, type FileTree, type FileOperation } from './files';
 import type { FileBuffer } from './buffer';
 import { validateSnapshot } from './snapshot';
 import { WorkspaceLibrary } from './WorkspaceLibrary';
@@ -76,8 +76,9 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   const [tabs, setTabs] = useState<string[]>(['main']);
   const [folder, setFolder] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(new Set<string>());
-  const [form, setForm] = useState<{ kind: 'file' | 'folder' | 'rename' | 'delete'; target?: string } | null>(null);
+  const [form, setForm] = useState<{ kind: 'file' | 'folder' | 'rename' | 'delete' | 'move'; target?: string } | null>(null);
   const [name, setName] = useState('');
+  const [moveParent, setMoveParent] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const [pending, setPending] = useState(false);
@@ -177,6 +178,11 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
       if (added?.kind === 'file') open(added.id);
       if (added?.kind === 'folder') { setFolder(added.id); setExpanded(current => new Set([...current, added.id])); }
       if (operation.type === 'create' && operation.parentId) setExpanded(current => new Set([...current, operation.parentId!]));
+      if (operation.type === 'move') setExpanded(current => {
+        const expanded = new Set(current); const visited = new Set<string>(); let parent = operation.parentId;
+        while (parent && !visited.has(parent)) { expanded.add(parent); visited.add(parent); parent = next.entries.find(entry => entry.id === parent)?.parentId ?? null; }
+        return expanded;
+      });
       if (operation.type === 'delete' && operation.id === folder) setFolder(null);
       setForm(null); setName('');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'File operation failed.'); }
@@ -267,6 +273,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
         else { setFolder(entry.id); setExpanded(current => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next; }); }
       }}>{entry.kind === 'file' ? <FileCode2 size={15} /> : <FolderOpen size={15} />}<span>{entry.name}</span></button>
       <button className="icon-button tree-action" aria-label={`Rename ${entry.name}`} disabled={pending || !treeReady} onClick={() => { setForm({ kind: 'rename', target: entry.id }); setName(entry.name); }}><Pencil size={12} /></button>
+      <button className="icon-button tree-action" aria-label={`Move ${entryPath(live, entry.id)}`} title="Move to folder" disabled={pending || !treeReady} onClick={() => { setForm({ kind: 'move', target: entry.id }); setMoveParent(entry.parentId); setError(''); }}><FolderInput size={12} /></button>
       <button className="icon-button tree-action" aria-label={`Delete ${entry.name}`} disabled={pending || !treeReady} onClick={() => setForm({ kind: 'delete', target: entry.id })}><Trash2 size={12} /></button>
     </div>
     {entry.kind === 'folder' && expanded.has(entry.id) && renderEntries(entry.id, depth + 1)}
@@ -275,15 +282,16 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   const recovered = [...buffers.current].filter(([id, item]) => id !== '__empty__' && (tree.entries.some(entry => entry.id === id && entry.deleted) || item.recoveryText));
   const explorer = <>
     <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
-    {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : 'File details'} onSubmit={event => {
+    {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : form.kind === 'move' ? 'Move entry' : 'File details'} onSubmit={event => {
       event.preventDefault();
-      void mutate(form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });
+      void mutate(form.kind === 'move' ? { type: 'move', id: form.target!, parentId: moveParent } : form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });
     }}>
-      <label>{form.kind === 'delete' ? `Delete ${live.find(entry => entry.id === form.target)?.name ?? 'entry'}? Open buffers remain downloadable.` : form.kind === 'rename' ? 'Rename entry' : `New ${form.kind}`}
-        {form.kind !== 'delete' && <input autoFocus aria-label="Entry name" value={name} maxLength={100} onChange={event => setName(event.target.value)} required />}
+      <label>{form.kind === 'move' ? `Move ${entryPath(live, form.target!)}` : form.kind === 'delete' ? `Delete ${live.find(entry => entry.id === form.target)?.name ?? 'entry'}? Open buffers remain downloadable.` : form.kind === 'rename' ? 'Rename entry' : `New ${form.kind}`}
+        {form.kind !== 'delete' && form.kind !== 'move' && <input autoFocus aria-label="Entry name" value={name} maxLength={100} onChange={event => setName(event.target.value)} required />}
       </label>
+      {form.kind === 'move' && <label>Destination folder<select autoFocus aria-label="Destination folder" value={moveParent ?? ''} onChange={event => setMoveParent(event.target.value || null)}><option value="">Workspace root</option>{moveDestinations(live, form.target!).map(entry => <option key={entry.id} value={entry.id}>{entryPath(live, entry.id)}</option>)}</select></label>}
       {(form.kind === 'file' || form.kind === 'folder') && <label>Parent folder<select aria-label="Parent folder" value={folder ?? ''} onChange={event => setFolder(event.target.value || null)}><option value="">Workspace root</option>{live.filter(entry => entry.kind === 'folder').map(entry => <option key={entry.id} value={entry.id}>{entryPath(live, entry.id)}</option>)}</select></label>}
-      <div><button className="save-button" disabled={pending} type="submit">{pending ? 'Working...' : form.kind === 'delete' ? 'Confirm delete' : form.kind === 'rename' ? 'Rename' : 'Create'}</button><button className="text-button" type="button" onClick={() => setForm(null)}>Cancel</button></div>
+      <div><button className="save-button" disabled={pending || (form.kind === 'move' && (!live.some(entry => entry.id === form.target) || live.find(entry => entry.id === form.target)?.parentId === moveParent))} type="submit">{pending ? 'Working...' : form.kind === 'delete' ? 'Confirm delete' : form.kind === 'rename' ? 'Rename' : form.kind === 'move' ? 'Move' : 'Create'}</button><button className="text-button" type="button" onClick={() => setForm(null)}>Cancel</button></div>
     </form>}
     {(error || connectionError) && <p role="alert" className="file-error">{error || connectionError}</p>}
     <div className="file-tree">{renderEntries(null)}{!live.length && <p>No files yet. Create a file to begin.</p>}</div>

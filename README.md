@@ -46,6 +46,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 28. [Syntax highlighting, lexical scanning and native input layers](docs/26-syntax-highlighting.md)
 29. [Line comments, selection mapping and collaborative undo](docs/27-line-comments.md)
 30. [Command palette, action registry and guarded execution](docs/28-command-palette.md)
+31. [File/folder moves, stable identity and metadata concurrency](docs/29-workspace-moves.md)
 
 ## Local checks
 
@@ -125,3 +126,7 @@ Use Ctrl+/ (Command+/ on macOS), or the toolbar comment button, to toggle the cu
 ## Command palette
 
 Press Ctrl+Shift+P (Command+Shift+P on macOS), or choose Commands, to search editor actions. Arrow keys skip unavailable commands; Enter runs the selected action through its existing handler. Ctrl+P still opens files. See the [command-palette walkthrough](docs/28-command-palette.md).
+
+## Move files and folders
+
+Use Move to folder on an explorer row, choose a destination and confirm Move. Files and nonempty folders keep their IDs, open buffers and text undo. Collisions and folder cycles are rejected. See the [workspace-moves walkthrough](docs/29-workspace-moves.md).

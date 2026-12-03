@@ -325,3 +325,6 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .palette-results button:disabled { cursor: not-allowed; opacity: .65; }
 .palette-results kbd { flex-shrink: 0; margin: 0; color: var(--muted); }
 @media (max-width: 600px) { .palette-results button { flex-wrap: wrap; } }
+
+.file-form label { overflow-wrap: anywhere; }
+.file-form select { min-width: 0; max-width: 100%; }
