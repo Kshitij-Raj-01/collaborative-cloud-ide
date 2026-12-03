@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
-import { runActive, runnableFile, type RunView } from './run';
+import { runActive, runnableFile, fileRuntime, type RunView } from './run';
 
 type State = { run: RunView | null; owner: boolean; recovering: boolean; recoveryError: string };
 export function RunPanel({ room, fileId, path, enabled }: { room: string; fileId: string | null; path: string; enabled: boolean }) {
@@ -50,22 +50,22 @@ export function RunPanel({ room, fileId, path, enabled }: { room: string; fileId
   const runnable = !!fileId && runnableFile(path);
   return <section className="run-panel" aria-label="Code execution">
     <div className="run-toolbar"><strong>RUN</strong>
-      <button className="save-button" disabled={!state.owner || !runnable || !enabled || active || busy || blocked || state.recovering || !!state.recoveryError} title={runnable ? 'Run a saved workspace snapshot in Docker' : 'Select a JavaScript or TypeScript file'} onClick={() => void submit()}>Run file</button>
+      <button className="save-button" disabled={!state.owner || !runnable || !enabled || active || busy || blocked || state.recovering || !!state.recoveryError} title={runnable ? `Run a saved workspace snapshot with ${fileRuntime(path)!.label}` : 'Select a JavaScript, TypeScript or Python file'} onClick={() => void submit()}>Run file</button>
       {state.owner && active && <button className="text-button" disabled={busy} onClick={() => void submit(true)}>Stop run</button>}
       <span role="status" data-testid="run-status">{state.run?.status.replaceAll('_', ' ') ?? (state.recovering ? 'Recovering' : 'Ready')}</span>
       {state.run?.exitCode !== null && state.run?.exitCode !== undefined && <span>Exit {state.run.exitCode}</span>}
       <button className="text-button run-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Hide output' : 'Show output'}</button>
     </div>
-    <p className="run-note">{state.owner ? 'Saved shared snapshot · Node.js · 5 seconds · no network · read-only source' : 'Workspace output is shared. Only the owner can start or stop a run.'}</p>
+    <p className="run-note">{state.owner ? `Selected runtime: ${fileRuntime(path)?.label ?? 'choose a runnable file'} · saved shared snapshot · 5 seconds · no network · read-only source` : 'Workspace output is shared. Only the owner can start or stop a run.'}</p>
     {(error || state.recoveryError) && <p role="alert" className="file-error run-error">{error || state.recoveryError}</p>}
     {open && <div className="run-output" aria-label="Run output">
-      {state.run ? <><div className="run-details">{state.run.path} · Snapshot {state.run.snapshotHash.slice(0, 12)}</div>
+      {state.run ? <><div className="run-details">{state.run.path} · {fileRuntime(state.run.path)?.label} · Snapshot {state.run.snapshotHash.slice(0, 12)}</div>
         {state.run.stdout && <pre aria-label="Standard output">{state.run.stdout}</pre>}
         {state.run.stderr && <pre className="run-stderr" aria-label="Standard error">{state.run.stderr}</pre>}
         {state.run.error && <p role="alert" className="file-error">{state.run.error}</p>}
         {!state.run.stdout && !state.run.stderr && !state.run.error && <p>{active ? 'Waiting for output...' : 'No output.'}</p>}
         {state.owner && !active && <button className="text-button" disabled={busy} onClick={() => void clear()}>Clear run history</button>}
-      </> : <p>Select a JavaScript or TypeScript file and run it. Files use Node's built-in type stripping; TSX and installed npm packages are not available.</p>}
+      </> : <p>Select a JavaScript, TypeScript or Python file and run it. Python includes its standard library and local source imports. TypeScript uses Node's built-in type stripping. Third-party packages, TSX and interactive input are unavailable.</p>}
     </div>}
   </section>;
 }

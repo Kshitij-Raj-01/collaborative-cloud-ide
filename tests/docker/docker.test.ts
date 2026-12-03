@@ -48,10 +48,10 @@ it('confirms actual Docker resource/mount restrictions and supports stop, nonzer
   expect(await new DockerEngine().inspect(`coderoom-run-${closing.id}`, manager.instance)).toBeNull();
 }, 60000);
 
-it('cleans the owned container and marks its job interrupted after an abrupt server-process crash', async () => {
+it.each(['node', 'python'])('cleans the owned %s container and marks its job interrupted after an abrupt server-process crash', async language => {
   const { path } = setup(); let child: ChildProcess | undefined;
   try {
-    let output = ''; child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/recovery-child.ts', path], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = ''; child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/recovery-child.ts', path, language], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout?.on('data', data => { output += data; }); let error = ''; child.stderr?.on('data', data => { error += data; });
     await vi.waitFor(() => { if (child?.exitCode !== null) throw new Error(error); expect(output).toContain('"id"'); }, { timeout: 10000 });
     const id = JSON.parse(output.trim().split('\n')[0]).id;
@@ -63,3 +63,31 @@ it('cleans the owned container and marks its job interrupted after an abrupt ser
     expect(await engine.inspect(`coderoom-run-${id}`, recovered.instance)).toBeNull();
   } finally { if (child && child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited; } }
 }, 30000);
+
+it('executes nested Python imports with Unicode output while blocking writes, network and host environment forwarding', async () => {
+  vi.stubEnv('CODEROOM_PYTHON_TEST_SECRET', 'host-only-test-value'); const { manager, path } = setup();
+  const entries = [
+    { id: 'folder', parentId: null, name: 'src', kind: 'folder' as const, deleted: false },
+    { id: 'main', parentId: 'folder', name: 'main script.py', kind: 'file' as const, deleted: false },
+    { id: 'helper', parentId: 'folder', name: 'helper.py', kind: 'file' as const, deleted: false },
+  ];
+  const text = `import os, sys, socket\nfrom helper import value\nprint(value, 'uid', os.getuid())\nprint('secret', os.environ.get('CODEROOM_PYTHON_TEST_SECRET', 'absent'))\nprint('नमस्ते 🌍')\nprint('stderr works', file=sys.stderr)\ntry:\n    open('/workspace/forbidden.txt', 'w').write('no')\nexcept OSError:\n    print('write blocked')\ntry:\n    socket.create_connection(('1.1.1.1', 53), timeout=0.2)\nexcept OSError:\n    print('network blocked')\nprint('bytecode disabled', sys.dont_write_bytecode)\n`;
+  const run = manager.start('docker-room', 'main', randomUUID(), { entries, contents: { main: text, helper: 'value = 42\n' } }, actor, () => {});
+  const result = await done(manager); expect(result.status).toBe('succeeded'); expect(result.exitCode).toBe(0); expect(result.error).toBe('');
+  for (const fragment of ['42 uid 1000', 'secret absent', 'नमस्ते 🌍', 'write blocked', 'network blocked', 'bytecode disabled True']) expect(result.stdout).toContain(fragment);
+  expect(result.stderr).toContain('stderr works'); expect(existsSync(join(path, '_runs', run.id, 'source/forbidden.txt'))).toBe(false);
+  expect(await new DockerEngine().inspect(`coderoom-run-${run.id}`, manager.instance)).toBeNull();
+}, 30000);
+
+it('bounds Python output and wall time and cancels the owned container after live unbuffered output', async () => {
+  const { manager } = setup();
+  const startPython = (text: string) => manager.start('docker-room', 'main', randomUUID(), { entries: [{ ...initialTree().entries[0], name: 'main.py' }], contents: { main: text } }, actor, () => {});
+  startPython('import sys\nprint("expected failure", file=sys.stderr)\nsys.exit(7)');
+  const failed = await done(manager); expect(failed.status).toBe('failed'); expect(failed.exitCode).toBe(7); expect(failed.stderr).toContain('expected failure');
+  startPython('while True:\n    pass'); expect((await done(manager)).status).toBe('timed_out');
+  startPython('while True:\n    print("x" * 4096)'); const limited = await done(manager); expect(limited.status).toBe('output_limit'); expect(Buffer.byteLength(limited.stdout) + Buffer.byteLength(limited.stderr)).toBeLessThanOrEqual(65536);
+  const active = startPython('import time\nprint("Active Python")\ntime.sleep(60)');
+  await vi.waitFor(() => expect(manager.status('docker-room').run?.stdout).toContain('Active Python'), { timeout: 10000 });
+  await manager.cancel('docker-room', active.id); expect((await done(manager)).status).toBe('cancelled');
+  expect(await new DockerEngine().inspect(`coderoom-run-${active.id}`, manager.instance)).toBeNull();
+}, 60000);
