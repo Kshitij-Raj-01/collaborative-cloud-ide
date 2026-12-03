@@ -86,7 +86,7 @@ This teaches Git's blob/tree/commit model, content-addressed storage, atomic ref
 
 ## Verification and remaining scope
 
-Run `npm run check`, `npm run build` and `npm run test:git`. The Git browser suite starts fresh authenticated servers on ports 5182/43142 and does not reuse the normal development server.
+Run `npm run check`, `npm run build` and `npm run test:git`. The Git browser suite starts fresh authenticated servers on ports 5182/23142 and does not reuse the normal development server.
 
 Model tests cover real object bytes, commit parents, restart-safe retries, deleted/renamed paths, attributes as data, literal filenames, concurrency rejection, lost authorization, unchanged commits, graceful shutdown and comparison bounds. Browser tests cover owner commits, member read-only capability, denied reads/writes, comparisons, preserved editor undo, uncertain-response retry without duplication, reload, Escape/focus-compatible dialogs, mobile/desktop layout, membership removal, logout and connection failure. CI runs the same suite.
 

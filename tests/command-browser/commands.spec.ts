@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-const api = 'http://127.0.0.1:43146'; const headers = { Origin: 'http://127.0.0.1:5186' };
+const api = 'http://127.0.0.1:23146'; const headers = { Origin: 'http://127.0.0.1:5186' };
 async function register(context: BrowserContext) { const email = `commands-${crypto.randomUUID()}@example.test`, password = `Test-only-${crypto.randomUUID()}`; const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email, password } }); expect(response.status()).toBe(200); return { ...(await response.json()).user, password }; }
 async function workspace(context: BrowserContext) { const response = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', name: 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: 'console.log("shared source");' } } }); expect(response.status()).toBe(201); return (await response.json()).room as string; }
 async function open(page: Page, room: string) { await page.goto(`/?room=${room}`); await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server'); await page.getByRole('button', { name: 'Runtime', exact: true }).click(); return page.getByRole('dialog', { name: 'Workspace runtime' }); }

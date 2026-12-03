@@ -73,6 +73,6 @@ test('library errors can be retried and the API does not disclose workspaces to 
   await page.unroute('**/api/workspaces');
   await dialog.getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  const denied = await request.get('http://127.0.0.1:43135/api/workspaces', { headers: { Origin: 'https://unrelated.example' } });
+  const denied = await request.get('http://127.0.0.1:23135/api/workspaces', { headers: { Origin: 'https://unrelated.example' } });
   expect(denied.status()).toBe(403);
 });

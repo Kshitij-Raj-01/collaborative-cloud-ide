@@ -126,7 +126,7 @@ test('duplicate names and nonempty folder deletion show actionable errors', asyn
 });
 
 test('file API rejects stale versions and disallowed origins', async ({ request }) => {
-  const url = `http://127.0.0.1:43135/api/workspaces/api-${crypto.randomUUID().slice(0, 12)}/files`;
+  const url = `http://127.0.0.1:23135/api/workspaces/api-${crypto.randomUUID().slice(0, 12)}/files`;
   const headers = { Origin: 'http://127.0.0.1:5174' };
   expect((await request.get(url, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
   const first = await (await request.get(url, { headers })).json();

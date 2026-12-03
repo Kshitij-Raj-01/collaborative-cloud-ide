@@ -120,6 +120,6 @@ The key learning is separation between desired action, persisted operation ident
 
 - `npm run check`: model/type/document checks. Environment cases cover frozen source, repeats, stale stops, cancellation, capacity, partial failures, cleanup failure, lease/session revocation, failed status writes, failed idempotency writes and shutdown retention.
 - `npm run test:runtime`: existing three real file-job tests plus two real environment tests. They inspect health/resources/mounts, verify non-root read-only source and no host-only environment variable, reject wrong ownership, preserve/reload files across stop/start, drain shutdown and recover a killed child controller.
-- `npm run test:environment`: fresh servers on 5184/43144 verify owner/member UI, denied access, empty workspaces, retries, source refresh, stop/start, logout cleanup observed by a second owner session, member removal, connection recovery and desktop/mobile layout.
+- `npm run test:environment`: fresh servers on 5184/23144 verify owner/member UI, denied access, empty workspaces, retries, source refresh, stop/start, logout cleanup observed by a second owner session, member removal, connection recovery and desktop/mobile layout.
 
 CI runs these alongside the existing editor, account, Git and static-preview suites. Terminal/PTY access, command supervision inside this environment, app-serving previews, writable filesystem reconciliation and persistent installed dependencies remain future work. RUNTIME-001 remains open for the complete interactive development environment.
