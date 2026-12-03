@@ -20,7 +20,7 @@ import { sourceDigest, type SearchMatch, type SearchResults, type SearchReveal }
 import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
-import { indent, matches, newline, literalReplacements } from './editor/commands';
+import { indent, literalMatches, newline, literalReplacements, type FindOptions } from './editor/commands';
 
 function selectionOf(input: HTMLTextAreaElement): Selection {
   return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
@@ -55,6 +55,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [searchOpen, setSearchOpen] = useState(false);
   const [findFocusRequest, setFindFocusRequest] = useState(0);
   const [query, setQuery] = useState('');
+  const [findOptions, setFindOptions] = useState<FindOptions>({ caseSensitive: true, wholeWord: false });
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [replaceNotice, setReplaceNotice] = useState('');
@@ -72,8 +73,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const colorLanguage = file ? syntaxLanguage(file.name) : null;
   const colored = !!colorLanguage && !composingUI;
   const dirty = text !== savedText;
-  const hits = matches(text, query);
-  const activeHit = hits.indexOf(selection.start);
+  const hits = literalMatches(text, query, findOptions);
+  const activeHit = hits.findIndex(hit => hit.start === selection.start && hit.end === selection.end);
   const line = text.slice(0, selection.start).split('\n').length;
   const column = selection.start - (text.slice(0, selection.start).lastIndexOf('\n') + 1) + 1;
   const lineCount = text.split('\n').length;
@@ -272,12 +273,12 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     if (!hits.length || composing.current) return;
     const current = textarea.current?.selectionStart ?? 0;
     const position = backward
-      ? (hits.filter(hit => hit < current).at(-1) ?? hits.at(-1)!)
-      : (hits.find(hit => hit > current || (hit === current && activeHit === -1)) ?? hits[0]);
+      ? (hits.filter(hit => hit.start < current).at(-1) ?? hits.at(-1)!)
+      : (hits.find(hit => hit.start > current || (hit.start === current && activeHit === -1)) ?? hits[0]);
     const input = textarea.current!;
     input.focus();
-    input.setSelectionRange(position, position + query.length);
-    input.scrollTop = Math.max(0, (text.slice(0, position).split('\n').length - 5) * 24);
+    input.setSelectionRange(position.start, position.end);
+    input.scrollTop = Math.max(0, (text.slice(0, position.start).split('\n').length - 5) * 24);
     if (numbers.current) numbers.current.scrollTop = input.scrollTop;
     model.breakHistory();
     setSelection(selectionOf(input));
@@ -288,7 +289,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     const input = textarea.current!;
     const before = selectionOf(input);
     // Recompute on click: a collaborator may have edited since the last render.
-    const changes = literalReplacements(model.value, query, replacement);
+    const changes = literalReplacements(model.value, query, replacement, findOptions);
     const selected = changes.find(change => change.start === before.start && change.end === before.end);
     const target = selected ?? changes.find(change => change.start >= before.end) ?? changes[0];
     if (!target) return;
@@ -395,8 +396,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>{path || 'No open file'}</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
 
           {searchOpen && <section className="find-panel" role="search" aria-label="Find in file">
-            <div className="find-bar"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => { setQuery(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length || composingUI} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length || composingUI} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="text-button" aria-expanded={replaceOpen} onClick={() => setReplaceOpen(value => !value)}>{replaceOpen ? 'Hide replace' : 'Show replace'}</button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>
-            {replaceOpen && <div className="find-bar replace-bar"><input aria-label="Replacement text" placeholder="Replace with (empty deletes)…" value={replacement} onChange={event => { setReplacement(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); replaceMatches(false); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(false)}>Replace next</button><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(true)}>Replace all</button><span className="match-count" role="status">{replaceNotice || 'Case-sensitive · current file'}</span></div>}
+            <div className="find-bar"><Search size={16} /><input ref={findInput} aria-label="Search text" placeholder="Find in this file…" value={query} onChange={event => { setQuery(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); navigateSearch(event.shiftKey); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><button className="text-button find-option" aria-label="Case sensitive" aria-pressed={findOptions.caseSensitive} title="Match exact letter case" disabled={composingUI} onClick={() => { setFindOptions(current => ({ ...current, caseSensitive: !current.caseSensitive })); setReplaceNotice(''); }}>Aa</button><button className="text-button find-option" aria-label="Whole word" aria-pressed={findOptions.wholeWord} title="Match only outside identifier characters" disabled={composingUI} onClick={() => { setFindOptions(current => ({ ...current, wholeWord: !current.wholeWord })); setReplaceNotice(''); }}>Whole word</button><span className="match-count" aria-live="polite">{query ? `${activeHit >= 0 ? activeHit + 1 : 0} of ${hits.length}` : 'Literal search'}</span><button className="icon-button" aria-label="Previous match" disabled={!hits.length || composingUI} onClick={() => navigateSearch(true)}><ArrowUp size={16} /></button><button className="icon-button" aria-label="Next match" disabled={!hits.length || composingUI} onClick={() => navigateSearch()}><ArrowDown size={16} /></button><button className="text-button" aria-expanded={replaceOpen} onClick={() => setReplaceOpen(value => !value)}>{replaceOpen ? 'Hide replace' : 'Show replace'}</button><button className="icon-button" aria-label="Close search" onClick={() => { setSearchOpen(false); textarea.current?.focus(); }}><X size={16} /></button></div>
+            {replaceOpen && <div className="find-bar replace-bar"><input aria-label="Replacement text" placeholder="Replace with (empty deletes)…" value={replacement} onChange={event => { setReplacement(event.target.value); setReplaceNotice(''); }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); replaceMatches(false); } if (event.key === 'Escape') { setSearchOpen(false); textarea.current?.focus(); } }} /><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(false)}>Replace next</button><button className="text-button" disabled={!hits.length || composingUI || !ready || initial.invalid || !file || connection === 'rejected'} onClick={() => replaceMatches(true)}>Replace all</button><span className="match-count" role="status">{replaceNotice || `${findOptions.caseSensitive ? 'Case-sensitive' : 'Ignore case'}${findOptions.wholeWord ? ' · whole word' : ''} · current file`}</span></div>}
           </section>}
 
           {!file && <div className="empty-editor"><FileCode2 size={32} /><h2>No file open</h2><p>Open a file from the explorer or create a new one.</p><button className="text-button" onClick={() => setSidebar(true)}>Open explorer</button></div>}

@@ -52,6 +52,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 34. [Python file execution and fixed multi-language runtime profiles](docs/32-python-file-runner.md)
 35. [Python syntax colors, lexical rules and native-input rendering](docs/33-python-syntax.md)
 36. [Collaboration-safe indentation, minimal batches and offline undo](docs/34-collaborative-indentation.md)
+37. [Find matching options, Unicode boundaries and replacement parity](docs/35-find-match-options.md)
 
 ## Local checks
 
@@ -155,3 +156,7 @@ Open a .py file to color Python keywords, strings, comments and numbers. Native 
 ## Indent and outdent
 
 Use Tab/Shift+Tab in the editor or choose Indent/Outdent in Commands, including on mobile. Selected lines change only their whitespace prefixes, preserving peer edits to the body and one-step undo. See the [indentation walkthrough](docs/34-collaborative-indentation.md) for caret/boundary rules and offline merge tests.
+
+## Find matching options
+
+In Find/Replace, toggle Aa for case sensitivity and Whole word for identifier-boundary matches. Navigation and replacement use the same options; Replace all stays one undo step. See the [matching-options walkthrough](docs/35-find-match-options.md) for Unicode rules and code details.
