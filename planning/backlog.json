@@ -421,6 +421,18 @@
     "evidence": "Real private Git repositories, owner-only idempotent commits, member status/history/comparisons, restart-safe retries and preserved editor undo tested. ZIP export remains available. See docs/18-workspace-source-control.md; remotes/checkout/staging are deferred."
   },
   {
+    "id": "RUN-STDIN-001",
+    "milestone": "M4",
+    "title": "Supply bounded finite standard input for file execution",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Owner-only normalized 2-KiB UTF-8 input, immutable idempotent capture, private persistence and Docker EOF. Model, Docker and browser coverage; see docs/37-run-standard-input.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

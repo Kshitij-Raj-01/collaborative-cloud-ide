@@ -117,3 +117,48 @@ test('Python prints before completion and logout cancels its owned process', asy
     expect((await owner.request.get(`${base}/run`, { headers })).status()).toBe(401);
   } finally { await owner.close(); await member.close(); }
 });
+
+test('owner supplies bounded input, uncertain retries keep the payload, and members cannot read raw input', async ({ browser }, testInfo) => {
+  const owner = await browser.newContext(); const member = await browser.newContext();
+  try {
+    await register(owner); const person = await register(member);
+    const source = 'import sys\nprint(input() + "|" + input())\nprint(repr(sys.stdin.read()))';
+    const id = await room(owner, source, 'main.py'); const route = `${api}/api/workspaces/${id}`;
+    await owner.request.post(`${route}/members`, { headers, data: { email: person.email } });
+    const page = await owner.newPage(); await page.goto(`/?room=${id}`);
+    const input = page.getByRole('textbox', { name: 'Standard input', exact: true });
+    await input.fill('é'.repeat(1025)); await page.getByRole('button', { name: 'Run file', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('2048 UTF-8 bytes'); await expect(input).toBeEnabled();
+    await input.fill('héllo\nworld');
+    const payloads: unknown[] = []; let lose = true;
+    await page.route(`${route}/run`, async intercepted => {
+      if (intercepted.request().method() !== 'POST') { await intercepted.continue(); return; }
+      payloads.push(intercepted.request().postDataJSON());
+      const response = await intercepted.fetch();
+      if (lose) { lose = false; await intercepted.abort('failed'); } else await intercepted.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Run file', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry run', exact: true })).toBeVisible(); await expect(input).toBeDisabled();
+    await expect(page.getByTestId('run-status')).toHaveText('succeeded', { timeout: 15000 });
+    await page.getByRole('button', { name: 'Retry run', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Run file', exact: true })).toBeEnabled();
+    expect(payloads).toHaveLength(2); expect(payloads[1]).toEqual(payloads[0]);
+    await expect(page.getByLabel('Standard output', { exact: true })).toHaveText("héllo|world\n''\n");
+    await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue(source);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await input.scrollIntoViewIfNeeded(); await expect(input).toBeInViewport();
+    await page.getByRole('button', { name: 'Clear run history', exact: true }).scrollIntoViewIfNeeded();
+    await expect(page.getByLabel('Standard output', { exact: true })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('standard-input-mobile.png'), fullPage: true });
+    const peer = await member.newPage(); await peer.goto(`/?room=${id}`);
+    await expect(peer.getByTestId('run-status')).toHaveText('succeeded');
+    await expect(peer.getByRole('textbox', { name: 'Standard input', exact: true })).toHaveCount(0);
+    const result = await member.request.get(`${route}/run`, { headers }); expect((await result.json()).run).not.toHaveProperty('stdin');
+    expect((await member.request.post(`${route}/run`, { headers, data: { fileId: 'main', requestId: crypto.randomUUID(), stdin: 'attack' } })).status()).toBe(404);
+    for (const stdin of [null, 12, 'é'.repeat(1025)]) expect((await owner.request.post(`${route}/run`, { headers, data: { fileId: 'main', requestId: crypto.randomUUID(), stdin } })).status()).toBe(400);
+    expect((await owner.request.post(`${route}/run`, { headers, data: { fileId: 'main', requestId: crypto.randomUUID(), stdin: 'x'.repeat(17000) } })).status()).toBe(413);
+    // JSON escapes can require six wire bytes for one accepted input byte.
+    const escaped = await owner.request.post(`${route}/run`, { headers, data: { fileId: 'main', requestId: crypto.randomUUID(), stdin: '\0'.repeat(2048) } }); expect(escaped.status()).toBe(202);
+  } finally { await owner.close(); await member.close(); }
+});

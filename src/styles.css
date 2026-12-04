@@ -336,3 +336,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .project-import-dialog p { line-height: 1.5; }
 .project-import-dialog .file-form>p { display: block; }
 .project-import-paths { max-height: 160px; overflow: auto; padding-left: 24px; overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 13px; }
+
+.run-input { display: grid; gap: 6px; padding: 8px 12px; font-size: 12px; }
+.run-input textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px; font: inherit; }
+.run-input span { overflow-wrap: anywhere; opacity: .8; }

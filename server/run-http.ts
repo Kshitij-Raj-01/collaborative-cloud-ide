@@ -16,13 +16,13 @@ export async function runRequest(request: IncomingMessage, response: ServerRespo
   if (request.method !== 'POST') throw new AccessError('Unsupported run request.', 405);
   if (!request.headers['content-type']?.startsWith('application/json')) throw new AccessError('JSON required.', 400);
   const chunks: Buffer[] = []; let size = 0;
-  for await (const chunk of request) { size += chunk.length; if (size > 4096) throw new AccessError('Run request too large.', 413); chunks.push(Buffer.from(chunk)); }
+  for await (const chunk of request) { size += chunk.length; if (size > 16384) throw new AccessError('Run request too large.', 413); chunks.push(Buffer.from(chunk)); }
   let body;
   try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AccessError('Invalid JSON.', 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccessError('Invalid run request.', 400);
   if (match[2] === 'clear') { runs.clear(room); response.end(JSON.stringify({ run: null })); return true; }
   if (match[2] === 'stop') { response.end(JSON.stringify({ run: await runs.cancel(room, body.runId) })); return true; }
   const authorize = () => { const current = identities.fromHash(actor.sessionHash); identities.require(room, current.id, true); };
-  const run = runs.start(room, body.fileId, body.requestId, store.exportSnapshot(room), actor, authorize);
+  const run = runs.start(room, body.fileId, body.requestId, store.exportSnapshot(room), actor, authorize, body.stdin);
   response.writeHead(202).end(JSON.stringify({ run })); return true;
 }
