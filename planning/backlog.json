@@ -445,6 +445,19 @@
     "evidence": "Bounded private-field-free summaries, room-scoped output details, persisted acceptance ordering, legacy checkpoint support, owner/member controls and abort-safe history review; see docs/38-file-run-history.md."
   },
   {
+    "id": "TRIM-WHITESPACE-001",
+    "milestone": "M1",
+    "title": "Explicitly trim active-file trailing whitespace with selection mapping and selective undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Whitespace-only deletion batches, retained character identities, mapped selection, no-op history, offline peer edits/undo, composition guards, saved refresh and mobile caret reveal; see docs/39-trim-trailing-whitespace.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
