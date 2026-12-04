@@ -61,7 +61,7 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
     <p className="library-description">Non-interactive shell · 10-second foreground budget · 64 KiB output. Commands and output are shared with members and use the environment's saved source snapshot.</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {owner && state?.owner ? <form className="file-form" onSubmit={event => { event.preventDefault(); void submit('run'); }}>
-      <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder="node main.ts" disabled={busy || retry} /></label>
+      <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder={environment?.runtime === 'python' ? 'python -E -s -B -u main.py' : 'node main.ts'} disabled={busy || retry} /></label>
       <div className="runtime-controls"><button className="save-button" type="submit" disabled={!canRun || active || busy || retry || !text.trim()}>Run command</button>
         {retry && <button className="text-button" type="button" disabled={busy} onClick={() => void submit('run')}>Retry command</button>}
         {active && <button className="text-button" type="button" disabled={busy} onClick={() => void submit('cancel')}>Stop command &amp; environment</button>}

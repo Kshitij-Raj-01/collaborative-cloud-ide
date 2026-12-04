@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { EnvironmentDocker, type EnvironmentEngine } from './environment-docker';
 import { workspaceSources, type SourceEntry } from '../src/workspace/source';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
-import { ENVIRONMENT_LEASE_MS, environmentActive, type EnvironmentView } from '../src/workspace/environment';
+import { ENVIRONMENT_LEASE_MS, environmentActive, environmentRuntime, type EnvironmentView } from '../src/workspace/environment';
 import { AccessError, type Identity } from './identity';
 import type { CommandTarget } from './command-docker';
 
@@ -36,6 +36,7 @@ export class EnvironmentManager {
       const record: Record = JSON.parse(readFileSync(path, 'utf8'));
       if (record.room !== room || (typeof record.generation !== 'string' || !uuid.test(record.generation)) || !['starting', 'ready', 'stopping', 'stopped', 'failed'].includes(record.status) || typeof record.cleanupPending !== 'boolean' || !Array.isArray(record.operations) || record.operations.length > 64 || typeof record.requestedBy !== 'string' || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isInteger(record.fileCount) || record.fileCount < 0 || record.fileCount > 64 || ![record.createdAt, record.updatedAt, record.expiresAt].every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) throw new Error('Invalid stored environment record.');
       if (record.operations.some(op => !op || typeof op.id !== 'string' || !uuid.test(op.id) || typeof op.generation !== 'string' || !uuid.test(op.generation) || !['start', 'stop'].includes(op.action) || typeof op.actorId !== 'string' || typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)))) throw new Error('Invalid stored environment operations.');
+      record.runtime = environmentRuntime(record.runtime);
       this.jobs.set(room, { record });
     }
     this.recovery = this.recover();
@@ -59,7 +60,7 @@ export class EnvironmentManager {
   }
   private view(job: Job): EnvironmentView {
     const { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error } = job.record;
-    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error };
+    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error, runtime: job.record.runtime ?? 'node' };
   }
   status(room: string) { const job = this.jobs.get(room); return { environment: job ? this.view(job) : null, recovering: this.recovering, recoveryError: this.recoveryError }; }
   whenRecovered() { return this.recovery; }
@@ -83,12 +84,15 @@ export class EnvironmentManager {
     job.record.operations.push({ id, action, generation: job.record.generation, actorId, at: timestamp() }); job.record.operations = job.record.operations.slice(-64);
   }
   private validateRequest(id: unknown): asserts id is string { if (typeof id !== 'string' || !uuid.test(id)) throw new AccessError('Invalid environment request ID.', 400); }
-  start(room: string, snapshot: WorkspaceSnapshot, requestId: unknown, actor: Identity, authorize: () => void) {
+  start(room: string, snapshot: WorkspaceSnapshot, requestId: unknown, actor: Identity, authorize: () => void, input: unknown = 'node') {
     authorize(); this.validateRequest(requestId); this.directory(room);
     if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Environment service is recovering. Retry shortly.', 503);
     const prior = this.jobs.get(room);
     const repeated = prior?.record.operations.find(op => op.id === requestId);
     if (repeated) { if (repeated.action !== 'start') throw new AccessError('Request ID already used for another action.', 409); return this.view(prior!); }
+    let runtime;
+    try { runtime = environmentRuntime(input); } catch (error) { throw new AccessError((error as Error).message, 400); }
+    if (prior && environmentActive(prior.record.status) && (prior.record.runtime ?? 'node') !== runtime) throw new AccessError('Stop the current environment before changing runtime.', 409);
     if (prior?.record.status === 'stopping') throw new AccessError('Wait for the environment to stop before starting again.', 409);
     if (prior && environmentActive(prior.record.status)) {
       const operations = [...prior.record.operations]; this.remember(prior, requestId, 'start', actor.id);
@@ -106,7 +110,7 @@ export class EnvironmentManager {
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
-    const record: Record = { room, generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
+    const record: Record = { room, runtime, generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
     const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, 'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
@@ -143,9 +147,9 @@ export class EnvironmentManager {
   }
   private async boot(job: Job, sources: SourceEntry[]) {
     try {
-      const source = this.materialize(job, sources); const image = await this.engine.image(); job.authorize?.(); if (job.reason) return;
+      const source = this.materialize(job, sources); const image = await this.engine.image(job.record.runtime); job.authorize?.(); if (job.reason) return;
       job.record.imageId = image; job.record.cleanupPending = true; this.persist(job);
-      try { await this.engine.create(name(job), image, source, this.instance); } catch (error) { job.uncertainCreate = true; throw error; }
+      try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime); } catch (error) { job.uncertainCreate = true; throw error; }
       job.authorize?.(); if (job.reason) return;
       await this.engine.start(name(job)); const deadline = Date.now() + 15000;
       while (Date.now() < deadline) {

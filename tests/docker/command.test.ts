@@ -10,7 +10,7 @@ import { CommandManager } from '../../server/commands';
 const root = resolve('work/command-docker'); mkdirSync(root, { recursive: true });
 const fixtures: { directory: string; environments: EnvironmentManager; commands: CommandManager }[] = [];
 const actor = { id: 'owner', email: 'test@example.test', sessionHash: 'test-session', legacyOwner: false };
-async function setup(proxy = false) {
+async function setup(proxy = false, runtime: 'node' | 'python' = 'node') {
   const directory = mkdtempSync(join(root, 'test-'));
   if (proxy) {
     const executable = process.platform === 'win32' ? 'docker.exe' : 'docker';
@@ -19,7 +19,7 @@ async function setup(proxy = false) {
     vi.stubEnv('DOCKER_CONFIG', config); vi.stubEnv('DOCKER_HOST', host); vi.stubEnv('DOCKER_CONTEXT', '');
   }
   const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands });
-  environments.start('test-room', { entries: [{ id: 'main', name: 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: 'const value: string = "from source"; console.log(value);' } }, randomUUID(), actor, () => {});
+  environments.start('test-room', { entries: [{ id: 'main', name: runtime === 'python' ? 'main.py' : 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: runtime === 'python' ? 'print("from Python source 🌍")' : 'const value: string = "from source"; console.log(value);' } }, randomUUID(), actor, () => {}, runtime);
   await vi.waitFor(() => expect(environments.status('test-room').environment?.status).toBe('ready'), { timeout: 25000 });
   await vi.waitFor(() => expect(commands.status('test-room').recovering).toBe(false));
   return { environments, commands, generation: environments.status('test-room').environment!.generation };
@@ -72,4 +72,16 @@ it('reconciles a killed command controller and never re-executes the interrupted
     if (child && child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited; }
     if (!recovered) { const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands }); }
   }
+}, 60000);
+
+it('executes bounded Python workspace commands with persistent scratch and cancellation', async () => {
+  const { commands, environments, generation } = await setup(false, 'python');
+  commands.start('test-room', generation, 'python -E -s -B -u main.py; printf saved > /tmp/python-scratch; printf python-stderr >&2', randomUUID(), actor, () => {});
+  const first = await finished(commands); expect(first.status).toBe('succeeded'); expect(first.stdout).toContain('from Python source 🌍'); expect(first.stderr).toBe('python-stderr');
+  commands.start('test-room', generation, 'cat /tmp/python-scratch; python -c "raise ValueError(42)"', randomUUID(), actor, () => {});
+  const failed = await finished(commands); expect(failed.exitCode).toBe(1); expect(failed.stdout).toBe('saved'); expect(failed.stderr).toContain('ValueError: 42');
+  const active = commands.start('test-room', generation, 'python -u -c "import time; print(123); time.sleep(30)"', randomUUID(), actor, () => {});
+  await vi.waitFor(() => expect(commands.status('test-room').command?.stdout).toContain('123'), { timeout: 10000 });
+  commands.cancel('test-room', active.id); expect((await finished(commands)).status).toBe('cancelled');
+  expect(environments.status('test-room').environment?.status).toBe('stopped');
 }, 60000);

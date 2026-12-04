@@ -69,3 +69,40 @@ test('failed requests retry their ID, connection recovery restores controls, mem
     const raw = await page.context().cookies(); expect(raw.filter(cookie => cookie.name === 'coderoom_session')).toHaveLength(0);
   } finally { if (room) await cleanup(observer, room); await owner.close(); await member.close(); await observer.close(); }
 });
+
+test('owner selects Python, retries retain its profile, members review commands and profile changes require stop', async ({ browser }, testInfo) => {
+  const owner = await browser.newContext(), member = await browser.newContext(); let room = '';
+  try {
+    await register(owner); const person = await register(member);
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', parentId: null, name: 'main.py', kind: 'file', deleted: false }], contents: { main: 'print("Python workspace 🌍")' } } });
+    expect(created.status()).toBe(201); room = (await created.json()).room; const base = `${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`, { headers, data: { email: person.email } });
+    for (const runtime of [null, 'ruby', { image: 'python' }]) expect((await owner.request.post(`${base}/environment/start`, { headers, data: { requestId: crypto.randomUUID(), runtime } })).status()).toBe(400);
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`); await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' }); const select = dialog.getByRole('combobox', { name: 'Environment runtime', exact: true });
+    await select.selectOption('python'); const payloads: { runtime: string; requestId: string }[] = []; let lose = true;
+    await page.route(`${base}/environment/start`, async route => { payloads.push(route.request().postDataJSON()); const response = await route.fetch(); if (lose) { lose = false; await route.abort('failed'); } else await route.fulfill({ response }); });
+    await dialog.getByRole('button', { name: 'Start environment', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Retry runtime request', exact: true })).toBeVisible(); await expect(select).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Retry runtime request', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 }); expect(payloads).toHaveLength(2); expect(payloads[1]).toEqual(payloads[0]); expect(payloads[0].runtime).toBe('python'); await expect(select).toHaveValue('python');
+    const first = await read(owner, room); expect(first.runtime).toBe('python');
+    expect((await owner.request.post(`${base}/environment/start`, { headers, data: { requestId: crypto.randomUUID(), runtime: 'node' } })).status()).toBe(409);
+    const command = dialog.getByRole('textbox', { name: 'Workspace command', exact: true }); await expect(command).toHaveAttribute('placeholder', 'python -E -s -B -u main.py');
+    await command.fill('python -E -s -B -u main.py'); await dialog.getByRole('button', { name: 'Run command', exact: true }).click();
+    await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0', { timeout: 15000 });
+    await expect(dialog.getByLabel('Command standard output')).toContainText('Python workspace 🌍');
+    const peer = await member.newPage(); await peer.goto(`/?room=${room}`); await peer.getByRole('button', { name: 'Runtime', exact: true }).click(); const peerDialog = peer.getByRole('dialog', { name: 'Workspace runtime' });
+    await expect(peerDialog.getByTestId('environment-status')).toHaveText('ready'); await expect(peerDialog.getByRole('combobox', { name: 'Environment runtime', exact: true })).toHaveCount(0);
+    await expect(peerDialog.getByLabel('Command standard output')).toContainText('Python workspace 🌍');
+    expect((await member.request.post(`${base}/environment/start`, { headers, data: { requestId: crypto.randomUUID(), runtime: 'python' } })).status()).toBe(404);
+    await dialog.getByText('Environment details and limits', { exact: true }).click(); await expect(dialog.locator('dl')).toContainText('Python 3.14');
+    await page.setViewportSize({ width: 390, height: 844 }); await select.scrollIntoViewIfNeeded(); await expect(select).toBeInViewport(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await page.screenshot({ path: testInfo.outputPath('python-environment-mobile.png'), fullPage: true });
+    await dialog.getByRole('button', { name: 'Stop environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped', { timeout: 15000 });
+    await select.selectOption('node'); await dialog.getByRole('button', { name: 'Start environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 });
+    const next = await read(owner, room); expect(next.runtime).toBe('node'); expect(next.generation).not.toBe(first.generation); expect(next.sourceHash).toBe(first.sourceHash);
+    await dialog.getByRole('button', { name: 'Stop environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped', { timeout: 15000 });
+    await select.selectOption('python'); await dialog.getByRole('button', { name: 'Start environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 });
+    expect((await owner.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await finished(member, room, 'stopped');
+  } finally { if (room) await cleanup(member, room); await owner.close(); await member.close(); }
+});

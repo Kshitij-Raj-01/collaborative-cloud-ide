@@ -177,3 +177,7 @@ Choose Show output and select an earlier Run history entry to inspect its origin
 ## Clean line endings
 
 Choose Trim trailing whitespace in Commands to remove line-end spaces and tabs from the active file in one undoable action. Cleanup is explicit; Save draft does not trim automatically. See the [cleanup guide and code walkthrough](docs/39-trim-trailing-whitespace.md).
+
+## Choose a workspace runtime
+
+In Runtime, choose Node.js 24 or Python 3.14 before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide and code walkthrough](docs/40-python-workspace-environments.md).

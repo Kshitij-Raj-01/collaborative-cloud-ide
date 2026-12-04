@@ -1,18 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { resolve, relative, isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EnvironmentManager } from '../../server/environments';
 import { environmentCreateArgs, type EnvironmentEngine, type EnvironmentState } from '../../server/environment-docker';
-import { ENVIRONMENT_LEASE_MS } from './environment';
+import { ENVIRONMENT_LEASE_MS, environmentRuntime, environmentProfile, type EnvironmentRuntime } from './environment';
 import type { WorkspaceSnapshot } from './snapshot';
 const root = resolve('work/environment-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'private-session', legacyOwner: false };
 class FakeEngine implements EnvironmentEngine {
   states = new Map<string, EnvironmentState>(); created: string[] = []; removed: string[] = [];
   health = 'healthy'; failRemove = false; failCreate = false; imageGate?: Promise<string>; release?: () => void;
-  async image() { return this.imageGate ?? `sha256:${'a'.repeat(64)}`; }
-  async create(name: string) { this.created.push(name); this.states.set(name, { running: false }); if (this.failCreate) throw new Error('create failed after allocation'); }
+  imageRuntimes: (EnvironmentRuntime | undefined)[] = []; createRuntimes: (EnvironmentRuntime | undefined)[] = [];
+  async image(runtime?: EnvironmentRuntime) { this.imageRuntimes.push(runtime); return this.imageGate ?? `sha256:${'a'.repeat(64)}`; }
+  async create(name: string, _image: string, _source: string, _instance: string, runtime?: EnvironmentRuntime) { this.createRuntimes.push(runtime); this.created.push(name); this.states.set(name, { running: false }); if (this.failCreate) throw new Error('create failed after allocation'); }
   async start(name: string) { this.states.set(name, { running: true }); }
   async inspect(name: string) { const state = this.states.get(name); return state ? { ...state, health: this.health } : null; }
   async remove(name: string) { this.removed.push(name); if (this.failRemove) throw new Error('cleanup unavailable'); this.states.delete(name); }
@@ -96,4 +97,31 @@ it('never acknowledges a new start request when its idempotency record cannot be
   expect(() => manager.start('test-room', snapshot(), requestId, actor, () => {})).toThrow('could not be saved'); expect(engine.created).toHaveLength(1);
   rmdirSync(`${target}.tmp`); await manager.shutdown();
   expect(JSON.parse(readFileSync(target, 'utf8')).operations.some((op: { id: string }) => op.id === requestId)).toBe(false);
+});
+
+it('selects only fixed profiles and retains accepted runtime on idempotent retries', async () => {
+  const { manager, engine } = setup(); const request = randomUUID();
+  for (const value of [null, 'ruby', {}, 'python;sh']) expect(() => manager.start('test-room', snapshot(), randomUUID(), actor, () => {}, value)).toThrow('supported environment');
+  const first = manager.start('test-room', snapshot(), request, actor, () => {}, 'python'); await status(manager, 'ready');
+  expect(manager.status('test-room').environment?.runtime).toBe('python'); expect(engine.imageRuntimes).toEqual(['python']); expect(engine.createRuntimes).toEqual(['python']);
+  expect(manager.start('test-room', snapshot(), request, actor, () => {}, 'node').generation).toBe(first.generation);
+  expect(() => manager.start('test-room', snapshot(), randomUUID(), actor, () => {}, 'node')).toThrow('Stop the current');
+  manager.stop('test-room', first.generation, randomUUID(), actor.id); await status(manager, 'stopped');
+  const next = manager.start('test-room', snapshot(), randomUUID(), actor, () => {}, 'node'); await status(manager, 'ready');
+  expect(next.generation).not.toBe(first.generation); expect(next.runtime).toBe('node');
+  expect(environmentRuntime()).toBe('node'); expect(environmentProfile('python').image).toBe('python:3.14-alpine');
+  const args = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'python');
+  expect(args[args.indexOf('--health-cmd') + 1]).toBe('python -E -s -B -c "pass"'); expect(args.slice(-7)).toEqual(['python', '-E', '-s', '-B', '-u', '-c', 'import time; time.sleep(86400)']);
+  expect(args[args.indexOf('--network') + 1]).toBe('none'); expect(args).toContain('--read-only');
+});
+it('persists Python runtime across restart and treats a legacy record as Node', async () => {
+  const { manager, engine, directory } = setup(); const key = randomUUID();
+  manager.start('test-room', snapshot(), key, actor, () => {}, 'python'); await status(manager, 'ready'); await manager.shutdown();
+  const restored = new EnvironmentManager(directory, engine); fixtures.push({ manager: restored, engine, directory }); await restored.whenRecovered();
+  expect(restored.status('test-room').environment?.runtime).toBe('python');
+  expect(restored.start('test-room', snapshot(), key, actor, () => {}).runtime).toBe('python'); await restored.shutdown();
+  const path = join(directory, '_environments/test-room/environment.json'); const record = JSON.parse(readFileSync(path, 'utf8')); delete record.runtime; writeFileSync(path, JSON.stringify(record));
+  const legacy = new EnvironmentManager(directory, engine); fixtures.push({ manager: legacy, engine, directory }); await legacy.whenRecovered();
+  expect(legacy.status('test-room').environment?.runtime).toBe('node'); await legacy.shutdown();
+  record.runtime = 'arbitrary-image'; writeFileSync(path, JSON.stringify(record)); expect(() => new EnvironmentManager(directory, engine)).toThrow('supported environment');
 });
