@@ -163,3 +163,34 @@ test('stale review and same-file peer edits block import while runtime ZIP and e
     page.once('dialog',d=>void d.accept());await dialog.getByRole('button',{name:'Discard runtime changes',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);await expect(editor).toHaveValue('peer version');
   } finally {if(room)await cleanup(owner,room);await owner.close();await member.close();}
 });
+
+test('owner compares conflicts and explicitly mixes editor/runtime versions in one atomic import',async({browser},testInfo)=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';
+  try {
+    await register(owner);const person=await register(member);const other=crypto.randomUUID();
+    const created=await owner.request.post(`${api}/api/workspaces`,{headers,data:{entries:[{id:'main',parentId:null,name:'main.ts',kind:'file',deleted:false},{id:other,parentId:null,name:'other.txt',kind:'file',deleted:false}],contents:{main:'main base',[other]:'other base'}}});expect(created.status()).toBe(201);room=(await created.json()).room;const base=`${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),peer=await member.newPage();await Promise.all([page.goto(`/?room=${room}`),peer.goto(`/?room=${room}`)]);
+    const editor=peer.getByRole('textbox',{name:'Code editor',exact:true});await expect(peer.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Workspace runtime'});
+    await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check();await dialog.getByRole('button',{name:'Start environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,`printf 'main runtime' > main.ts; printf 'other runtime' > other.txt; printf created > safe.txt`);
+    await editor.fill('main editor');await peer.getByRole('button',{name:'Open other.txt',exact:true}).click();await editor.fill('other editor');await expect(peer.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await dialog.getByRole('button',{name:'Stop environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click();
+    await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeDisabled();
+    await dialog.getByRole('button',{name:'Compare main.ts',exact:true}).click();const compare=dialog.getByRole('region',{name:'Runtime version comparison'});
+    await expect(compare.getByLabel('baseline version')).toHaveText('main base');await expect(compare.getByLabel('editor version')).toHaveText('main editor');await expect(compare.getByLabel('runtime version')).toHaveText('main runtime');
+    const review=await(await owner.request.get(`${base}/environment/changes`,{headers})).json();const query=new URLSearchParams({generation:review.generation,revision:review.revision,path:'main.ts'});
+    expect((await member.request.get(`${base}/environment/file?${query}`,{headers})).status()).toBe(404);
+    expect((await owner.request.get(`${base}/environment/file?${new URLSearchParams({generation:review.generation,revision:'stale',path:'main.ts'})}`,{headers})).status()).toBe(409);
+    for(const choices of [[{path:'unknown',version:'runtime'}],[{path:'main.ts',version:'force'}],[{path:'main.ts',version:'editor'},{path:'main.ts',version:'runtime'}]]) expect((await owner.request.post(`${base}/environment/import`,{headers,data:{generation:review.generation,revision:review.revision,choices}})).status()).toBe(400);
+    await dialog.getByRole('combobox',{name:'Version for main.ts',exact:true}).selectOption('editor');await dialog.getByRole('combobox',{name:'Version for other.txt',exact:true}).selectOption('runtime');
+    await dialog.getByRole('button',{name:'Refresh file review',exact:true}).click();await expect(dialog.getByRole('combobox',{name:'Version for main.ts',exact:true})).toHaveValue('');await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeDisabled();
+    await dialog.getByRole('combobox',{name:'Version for main.ts',exact:true}).selectOption('editor');await dialog.getByRole('combobox',{name:'Version for other.txt',exact:true}).selectOption('runtime');
+    await page.setViewportSize({width:390,height:844});await dialog.getByRole('button',{name:'Compare other.txt',exact:true}).click();await expect(compare.getByLabel('runtime version')).toHaveText('other runtime');await compare.scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath('runtime-conflict-choice-mobile.png'),fullPage:true});
+    page.once('dialog',d=>void d.dismiss());await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(editor).toHaveValue('other editor');
+    page.once('dialog',d=>void d.accept());await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);await expect(editor).toHaveValue('other runtime');
+    await peer.getByRole('tab',{name:'main.ts',exact:true}).click();await expect(editor).toHaveValue('main editor');await expect(peer.getByRole('button',{name:'Open safe.txt',exact:true})).toBeVisible();
+    const snapshot=await(await owner.request.get(`${base}/export`,{headers})).body();expect(snapshot.length).toBeGreaterThan(0);
+  }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
+});

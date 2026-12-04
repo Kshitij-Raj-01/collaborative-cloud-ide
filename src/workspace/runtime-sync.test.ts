@@ -63,3 +63,20 @@ it('preserves a BOM and untouched text exactly during an unrelated runtime chang
   const incoming = snap([{path:'main.ts',text:'\ufeffalpha'}, {path:'other.txt',text:'after'}],original);
   const plan = runtimeMerge(original,incoming,original); expect(plan.files.get('main.ts')?.text).toBe('\ufeffalpha'); expect(plan.changes.map(item=>item.path)).toEqual(['other.txt']);
 });
+
+it('resolves individual conflicts and can skip safe changes without replacing other editor files', () => {
+  const original=snap([{path:'main.ts',text:'base'},{path:'other.txt',text:'base'},{path:'safe.txt',text:'base'}]);
+  const incoming=snap([{path:'main.ts',text:'runtime'},{path:'other.txt',text:'runtime'},{path:'safe.txt',text:'runtime'}],original);
+  const current=snap([{path:'main.ts',text:'editor'},{path:'other.txt',text:'editor'},{path:'safe.txt',text:'base'}],original);
+  const plan=runtimeMerge(original,incoming,current,[{path:'main.ts',version:'editor'},{path:'other.txt',version:'runtime'},{path:'safe.txt',version:'editor'}]);
+  expect(plan.conflicts).toBe(false); expect(plan.files.get('main.ts')?.text).toBe('editor'); expect(plan.files.get('other.txt')?.text).toBe('runtime'); expect(plan.files.get('safe.txt')?.text).toBe('base');
+  expect(runtimeMerge(original,incoming,current,[{path:'main.ts',version:'editor'}]).conflicts).toBe(true);
+});
+it('rejects invalid, duplicate and unknown choices and retains structural conflict checks after choices', () => {
+  const original=base(), incoming=snap([{path:'main.ts',text:'runtime'}]);
+  for(const choices of [null,{},[{path:'missing',version:'editor'}],[{path:'main.ts',version:'force'}],[{path:'main.ts',version:'editor',extra:true}],[{path:'main.ts',version:'editor'},{path:'main.ts',version:'runtime'}]]) expect(()=>runtimeMerge(original,incoming,original,choices as never)).toThrow();
+  const folders=snap([{path:'lib',kind:'folder'},{path:'lib/a.txt',text:'base'}]);
+  const current=snap([{path:'lib',kind:'folder'},{path:'lib/a.txt',text:'base'},{path:'lib/peer.txt',text:'peer'}],folders);
+  expect(runtimeMerge(folders,snap([]),current,[{path:'lib',version:'runtime'},{path:'lib/a.txt',version:'runtime'}]).conflicts).toBe(true);
+  expect(runtimeMerge(folders,snap([]),current,[{path:'lib',version:'editor'}]).conflicts).toBe(false);
+});
