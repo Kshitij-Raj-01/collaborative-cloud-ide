@@ -238,3 +238,34 @@ test('owner drafts merged text, rejects invalid and stale imports, then publishe
     page.once('dialog',d=>void d.accept());await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);await expect(peerEditor).toHaveValue(combined);await dialog.getByRole('button',{name:'Close runtime',exact:true}).click();await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue(combined);await page.reload();await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue(combined);
   }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
 });
+
+test('line comparisons show numbered editor/runtime changes as text and leave collaboration untouched',async({browser},testInfo)=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';try{
+    await register(owner);const person=await register(member);room=await workspace(owner);await owner.request.post(`${api}/api/workspaces/${room}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),peer=await member.newPage();await Promise.all([page.goto(`/?room=${room}`),peer.goto(`/?room=${room}`)]);
+    const editor=page.getByRole('textbox',{name:'Code editor',exact:true}),peerEditor=peer.getByRole('textbox',{name:'Code editor',exact:true});
+    await editor.fill('start\nkeep\noriginal\nend\n');await expect(peerEditor).toHaveValue('start\nkeep\noriginal\nend\n');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Workspace runtime'});await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check();await dialog.getByRole('button',{name:'Start environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,`printf 'start\\nkeep\\nruntime <img src=x onerror=alert(1)>\\nend\\n' > main.ts`);
+    await peerEditor.fill('start\nkeep\neditor 🌍\nend\n');await expect(editor).toHaveValue('start\nkeep\neditor 🌍\nend\n');await dialog.getByRole('button',{name:'Stop environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click();await dialog.getByRole('button',{name:'Compare main.ts',exact:true}).click();
+    const toggle=dialog.getByRole('button',{name:'Show line differences',exact:true});await toggle.click();
+    const editorDiff=dialog.getByRole('region',{name:'Original to editor differences',exact:true}),runtimeDiff=dialog.getByRole('region',{name:'Original to runtime differences',exact:true});
+    await expect(editorDiff.locator('.diff-removed code')).toHaveText('original');await expect(editorDiff.locator('.diff-added code')).toHaveText('editor 🌍');await expect(editorDiff.locator('.diff-added .diff-location')).toHaveText('— / 3');
+    await expect(runtimeDiff.locator('.diff-added code')).toHaveText('runtime <img src=x onerror=alert(1)>');await expect(runtimeDiff.locator('img')).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeDisabled();
+    await page.setViewportSize({width:390,height:844});await runtimeDiff.scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath('runtime-line-diff-mobile.png'),fullPage:true});
+    await dialog.getByRole('button',{name:'Hide line differences',exact:true}).click();await expect(runtimeDiff).toHaveCount(0);await expect(peerEditor).toHaveValue('start\nkeep\neditor 🌍\nend\n');await expect(dialog.getByRole('combobox',{name:'Version for main.ts',exact:true})).toHaveValue('');
+    await dialog.getByRole('button',{name:'Refresh file review',exact:true}).click();await dialog.getByRole('button',{name:'Compare main.ts',exact:true}).click();await expect(dialog.getByRole('button',{name:'Show line differences',exact:true})).toHaveAttribute('aria-expanded','false');
+  }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
+});
+
+test('large line comparisons show bounded replacement warnings and absent-file additions',async({browser})=>{
+  const owner=await browser.newContext();let room='';try{
+    await register(owner);room=await workspace(owner);const page=await owner.newPage();await page.goto(`/?room=${room}`);const editor=page.getByRole('textbox',{name:'Code editor',exact:true});
+    const original=Array.from({length:600},(_,i)=>`original ${i}`).join('\n');await editor.fill(original);await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Workspace runtime'});await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check();await dialog.getByRole('button',{name:'Start environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,`node -e 'require("fs").writeFileSync("main.ts",Array.from({length:600},(_,i)=>"runtime "+i).join("\\n"));require("fs").writeFileSync("created.txt","new file")'`);
+    await dialog.getByRole('button',{name:'Stop environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click();await dialog.getByRole('button',{name:'Compare main.ts',exact:true}).click();await dialog.getByRole('button',{name:'Show line differences',exact:true}).click();
+    const runtimeDiff=dialog.getByRole('region',{name:'Original to runtime differences',exact:true});await expect(runtimeDiff).toContainText('Large changed block');await expect(runtimeDiff).toContainText('first 400 comparison rows');await expect(runtimeDiff.locator('li')).toHaveCount(400);await expect(dialog.getByRole('region',{name:'Original to editor differences',exact:true})).toContainText('No text changes.');
+    await dialog.getByRole('button',{name:'Compare created.txt',exact:true}).click();await expect(runtimeDiff.locator('.diff-added code')).toHaveText('new file');await expect(runtimeDiff).toContainText('Original path absent.');await expect(runtimeDiff).not.toContainText('Large changed block');await expect(editor).toHaveValue(original);
+  }finally{if(room)await cleanup(owner,room);await owner.close();}
+});

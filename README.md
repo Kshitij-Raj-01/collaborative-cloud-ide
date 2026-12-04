@@ -205,3 +205,7 @@ After stopping a writable environment, choose Resume captured runtime to continu
 ## Write merged runtime files
 
 In runtime file review, choose Use merged text to combine changes yourself. Compare offers buttons to copy either version into the draft. Import validates and publishes the combined result to collaborators. Drafts are temporary and refreshing review clears them. See the [manual merge guide and code walkthrough](docs/46-manual-runtime-merge.md).
+
+## Compare runtime changes by line
+
+In runtime file review, choose Compare, then Show line differences to see numbered additions and deletions from the original to each version. Large comparisons show explicit bounds and retain the full versions. See the [line comparison design and walkthrough](docs/47-runtime-line-differences.md).

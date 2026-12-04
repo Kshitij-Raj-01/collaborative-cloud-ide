@@ -356,3 +356,13 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .runtime-change-list textarea { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 8px 0; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--border); font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
 .runtime-change-list label>span { display: block; overflow-wrap: anywhere; font-size: 11px; }
+
+.runtime-line-diff { min-width: 0; margin: 12px 0; }
+.diff-lines { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow: auto; border: 1px solid var(--border); font: 12px/1.6 ui-monospace, monospace; }
+.diff-lines li { display: flex; align-items: baseline; min-width: 0; padding: 2px 6px; }
+.diff-location { flex: 0 0 9ch; opacity: .75; font-size: 11px; }
+.diff-sign { flex: 0 0 2ch; }
+.diff-lines code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-added { background: rgba(30,160,80,.12); }
+.diff-removed { background: rgba(220,65,65,.12); }
+.diff-gap { opacity: .7; }
