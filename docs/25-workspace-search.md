@@ -71,3 +71,7 @@ Run npm run check, npm run build, npm run test:browser and npm run test:auth. Mo
 Browser cases search unopened and unsaved closed files, select exact matches without losing undo, reject stale positions after a remote edit, clear stale warnings after a refreshed search, and reject late responses after query changes/closure. Account cases verify member access, outsider/anonymous/Origin rejection, body/query/method limits, no-store responses, literal HTML rendering and picker closure on membership removal. Desktop/mobile screenshots inspect results and form layout. Full CI retains the existing editor, Git, preview, runtime, environment and command regressions.
 
 This implementation favors bounded scans over an index at the current small-workspace limit. It does not promise an always-current search result or erase data already delivered to a former member. Real OS IME and additional browser acceptance remain in the existing editor backlog.
+
+## Matching options extension
+
+[Case and whole-word workspace matching](36-workspace-search-options.md) extends this search with strict optional boolean flags, echoed applied options and an incremental matcher shared with current-file Find. Default exact-case literal matching, 200-result bounds, access checks and full-source stale-result validation remain.

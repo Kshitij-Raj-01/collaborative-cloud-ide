@@ -45,12 +45,11 @@ export type FindOptions = { caseSensitive: boolean; wholeWord: boolean };
 export type TextMatch = { start: number; end: number };
 const defaultFindOptions: FindOptions = { caseSensitive: true, wholeWord: false };
 const wordCharacter = /[$_\u200c\u200d\p{ID_Continue}]/u;
-export function literalMatches(text: string, query: string, options: FindOptions = defaultFindOptions): TextMatch[] {
-  if (!query || query.length > text.length) return [];
+export function* iterateLiteralMatches(text: string, query: string, options: FindOptions = defaultFindOptions): Generator<TextMatch> {
+  if (!query || query.length > text.length) return;
   // Escape every operator: case folding does not turn literal Find into regex Find.
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(escaped, options.caseSensitive ? 'gu' : 'giu');
-  const found: TextMatch[] = [];
   for (const match of text.matchAll(pattern)) {
     const start = match.index, end = start + match[0].length;
     if (options.wholeWord) {
@@ -58,9 +57,11 @@ export function literalMatches(text: string, query: string, options: FindOptions
       const next = end < text.length ? String.fromCodePoint(text.codePointAt(end)!) : '';
       if (wordCharacter.test(previous) || wordCharacter.test(next)) continue;
     }
-    found.push({ start, end });
+    yield { start, end };
   }
-  return found;
+}
+export function literalMatches(text: string, query: string, options: FindOptions = defaultFindOptions): TextMatch[] {
+  return [...iterateLiteralMatches(text, query, options)];
 }
 export function matches(text: string, query: string, options: FindOptions = defaultFindOptions): number[] {
   return literalMatches(text, query, options).map(match => match.start);

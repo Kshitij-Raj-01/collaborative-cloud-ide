@@ -19,7 +19,7 @@ Find navigation, counts, Replace next and Replace all share the same matching op
 | Replacement | Recompute against current model text with current options when clicked |
 | Undo | Preserve atomic Replace All and independent peer history |
 | Native input | Keep composition/access/size guards and source-safe rendering |
-| Scope | Current file; workspace search remains its existing case-sensitive literal mode |
+| Scope | Current file; [workspace search now supports the same options](36-workspace-search-options.md) in its own dialog |
 
 Example: searching foo in `Foo foo food FOO _foo` with both Ignore case and Whole word enabled matches Foo, foo and FOO. It excludes food and _foo. Replace all with bar yields `bar bar food bar _foo` in one undo step.
 
@@ -69,4 +69,4 @@ No server API, table, stored preference or dependency is added. Search options b
 
 Run npm run check, npm run build, npm run test:browser and npm run test:auth. The two fresh browser shards keep the complete editor suite within the prototype workspace cap; CI retains Git/preview/Node/Python/Docker regression suites.
 
-This feature teaches sharing one matcher across read and write paths, escaping versus enabling regex syntax, Unicode case folding and identifier boundaries, source offsets versus transformed text, and explicit transient UI state. Regex search, locale-aware matching, preserve-case replacement and workspace-wide options remain separate work.
+This feature teaches sharing one matcher across read and write paths, escaping versus enabling regex syntax, Unicode case folding and identifier boundaries, source offsets versus transformed text, and explicit transient UI state. Regex search, locale-aware matching, preserve-case replacement and workspace-wide replacement remain separate work.

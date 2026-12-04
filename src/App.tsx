@@ -28,7 +28,7 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
-  search: (query: string, signal: AbortSignal) => Promise<SearchResults>; searchReveal: SearchReveal | null; onSearchOpen: (match: SearchMatch) => void; onSearchRevealHandled: (id: string) => void;
+  search: (query: string, signal: AbortSignal, options?: FindOptions) => Promise<SearchResults>; searchReveal: SearchReveal | null; onSearchOpen: (match: SearchMatch) => void; onSearchRevealHandled: (id: string) => void;
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
