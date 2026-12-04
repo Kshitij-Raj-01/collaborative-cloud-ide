@@ -40,22 +40,20 @@ export function lineDiff(before: string | null, after: string | null): { lines: 
   return {lines,approximate};
 }
 
-// Keep three context lines around changes. Limit DOM rows independently from
-// the algorithm budget; full versions remain available in the comparison.
-export function diffExcerpt(lines: DiffLine[]): { rows: DiffRow[]; truncated: boolean } {
+// Keep the calculation separate from the DOM budget. Expansion exposes every
+// original row, but only one bounded page is ever returned for rendering.
+export function diffExcerpt(lines: DiffLine[], requestedPage = 0, expanded = false): { rows: DiffRow[]; truncated: boolean; page: number; pages: number; total: number } {
   const rows: DiffRow[] = []; let i=0;
-  const append = (row:DiffRow) => { if(rows.length<DIFF_ROW_LIMIT) rows.push(row); };
-  let count=0;
   while(i<lines.length){
-    if(lines[i].kind!=='context'){append(lines[i++]);count++;continue;}
+    if(expanded || lines[i].kind!=='context'){rows.push(lines[i++]);continue;}
     let end=i;while(end<lines.length&&lines[end].kind==='context')end++;
     const length=end-i;
-    if(length<=6){while(i<end){append(lines[i++]);count++;}}
+    if(length<=6){while(i<end)rows.push(lines[i++]);}
     else{
-      for(let k=0;k<3;k++){append(lines[i+k]);count++;}
-      append({kind:'gap',count:length-6});count++;
-      for(let k=end-3;k<end;k++){append(lines[k]);count++;}i=end;
+      rows.push(...lines.slice(i,i+3),{kind:'gap',count:length-6},...lines.slice(end-3,end));i=end;
     }
   }
-  return {rows,truncated:count>DIFF_ROW_LIMIT};
+  const total=rows.length,pages=Math.max(1,Math.ceil(total/DIFF_ROW_LIMIT));
+  const page=Number.isSafeInteger(requestedPage)?Math.max(0,Math.min(requestedPage,pages-1)):0;
+  return {rows:rows.slice(page*DIFF_ROW_LIMIT,(page+1)*DIFF_ROW_LIMIT),truncated:pages>1,page,pages,total};
 }

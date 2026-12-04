@@ -47,3 +47,5 @@ Run npm run check, npm run build and npm run test:environment. Full CI retains e
 ## Remaining work
 
 Intraline highlights, word/semantic diff, synchronized side-by-side scrolling, expanding collapsed context and automatic merge suggestions remain open. Use full versions and the manual merged draft to author the result.
+
+Comparison rows are now pageable and unchanged context can be expanded; see the [navigation extension](48-runtime-diff-navigation.md).

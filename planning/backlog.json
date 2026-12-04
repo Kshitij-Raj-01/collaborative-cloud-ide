@@ -564,6 +564,19 @@
     "evidence": "Read-only line comparisons with deterministic LCS, bounded replacement fallback, context collapse, row cap, source-safe rendering and mobile/peer coverage. See docs/47-runtime-line-differences.md."
   },
   {
+    "id": "RUNTIME-DIFF-NAV-001",
+    "milestone": "M4",
+    "title": "Expand unchanged context and navigate every runtime difference in bounded pages",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-09",
+      "FR-12",
+      "FR-15"
+    ],
+    "evidence": "Independent comparison pagination and context state, exact row continuity, safe page clamping, 400-row render cap, path/revision reset and real Docker/mobile coverage. See docs/48-runtime-diff-navigation.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
