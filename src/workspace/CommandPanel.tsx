@@ -58,7 +58,7 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
   const command = reviewing ? (reviewed?.id === selectedId ? reviewed : null) : latest; const canRun = owner && state?.owner && environment?.status === 'ready' && !state.recovering && !state.recoveryError;
   return <section className="workspace-commands" aria-label="Workspace commands">
     <h3>Commands</h3>
-    <p className="library-description">Non-interactive shell · 10-second foreground budget · 64 KiB output. Commands and output are shared with members and use the environment's saved source snapshot.</p>
+    <p className="library-description">Non-interactive shell · 10-second foreground budget · 64 KiB output. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {owner && state?.owner ? <form className="file-form" onSubmit={event => { event.preventDefault(); void submit('run'); }}>
       <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder={environment?.runtime === 'python' ? 'python -E -s -B -u main.py' : 'node main.ts'} disabled={busy || retry} /></label>
@@ -75,13 +75,13 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
       </select>
     </label>}
     {reviewing && <p role="status" data-testid="command-review-status">{reviewError || (command ? `Earlier command · ${command.status.replaceAll('_', ' ')}${command.exitCode !== null ? ` · Exit ${command.exitCode}` : ''}` : 'Loading earlier command...')}</p>}
-    {command && <div className="run-output command-output"><div className="run-details"><code>{command.command}</code><p>Snapshot {command.sourceHash.slice(0, 12)} · {new Date(command.createdAt).toLocaleString()}</p></div>
+    {command && <div className="run-output command-output"><div className="run-details"><code>{command.command}</code><p>{command.writable ? 'Base snapshot' : 'Snapshot'} {command.sourceHash.slice(0, 12)} · {new Date(command.createdAt).toLocaleString()}</p></div>
       {command.stdout && <pre aria-label="Command standard output">{command.stdout}</pre>}{command.stderr && <pre className="run-stderr" aria-label="Command standard error">{command.stderr}</pre>}
       {command.error && <p role="alert" className="file-error">{command.error}</p>}
       {!command.stdout && !command.stderr && !command.error && <p>{commandActive(command.status) ? 'Waiting for output...' : 'No output.'}</p>}
     </div>}
     {owner && state?.owner && command && <button className="text-button" type="button" disabled={busy || retry} onClick={() => setText(command.command)}>Copy command to input</button>}
     {owner && state?.owner && latest && !active && <button className="text-button" disabled={busy || !!state.recoveryError} onClick={() => void submit('clear')}>Clear command history</button>}
-    <p className="library-description">Source is read-only; use /tmp for temporary files. Cancel, timeout or output limit stops the entire environment. Commands start in /workspace each time; keyboard input and a terminal emulator are not connected yet.</p>
+    <p className="library-description">{environment?.writable ? 'Runtime files are writable within 16 MiB. After commands finish, stop the environment to capture text changes for import. Cancellation/timeouts stop immediately without retaining uncaptured changes.' : 'Source is read-only; use /tmp for temporary files.'} Cancel, timeout or output limit stops the entire environment. Commands start in /workspace each time; keyboard input and a terminal emulator are not connected yet.</p>
   </section>;
 }

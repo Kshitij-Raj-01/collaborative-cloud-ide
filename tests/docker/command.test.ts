@@ -10,7 +10,7 @@ import { CommandManager } from '../../server/commands';
 const root = resolve('work/command-docker'); mkdirSync(root, { recursive: true });
 const fixtures: { directory: string; environments: EnvironmentManager; commands: CommandManager }[] = [];
 const actor = { id: 'owner', email: 'test@example.test', sessionHash: 'test-session', legacyOwner: false };
-async function setup(proxy = false, runtime: 'node' | 'python' = 'node') {
+async function setup(proxy = false, runtime: 'node' | 'python' = 'node', writable = false) {
   const directory = mkdtempSync(join(root, 'test-'));
   if (proxy) {
     const executable = process.platform === 'win32' ? 'docker.exe' : 'docker';
@@ -19,7 +19,7 @@ async function setup(proxy = false, runtime: 'node' | 'python' = 'node') {
     vi.stubEnv('DOCKER_CONFIG', config); vi.stubEnv('DOCKER_HOST', host); vi.stubEnv('DOCKER_CONTEXT', '');
   }
   const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands });
-  environments.start('test-room', { entries: [{ id: 'main', name: runtime === 'python' ? 'main.py' : 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: runtime === 'python' ? 'print("from Python source 🌍")' : 'const value: string = "from source"; console.log(value);' } }, randomUUID(), actor, () => {}, runtime);
+  environments.start('test-room', { entries: [{ id: 'main', name: runtime === 'python' ? 'main.py' : 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: runtime === 'python' ? 'print("from Python source 🌍")' : 'const value: string = "from source"; console.log(value);' } }, randomUUID(), actor, () => {}, runtime, writable);
   await vi.waitFor(() => expect(environments.status('test-room').environment?.status).toBe('ready'), { timeout: 25000 });
   await vi.waitFor(() => expect(commands.status('test-room').recovering).toBe(false));
   return { environments, commands, generation: environments.status('test-room').environment!.generation };
@@ -85,3 +85,12 @@ it('executes bounded Python workspace commands with persistent scratch and cance
   commands.cancel('test-room', active.id); expect((await finished(commands)).status).toBe('cancelled');
   expect(environments.status('test-room').environment?.status).toBe('stopped');
 }, 60000);
+
+it('prioritizes cancellation over capture for active writable commands', async () => {
+  const { commands, environments, generation } = await setup(false,'node',true);
+  const job = commands.start('test-room',generation,'printf started; sleep 30',randomUUID(),actor,()=>{});
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain('started'),{timeout:10000});
+  commands.cancel('test-room',job.id); expect((await finished(commands)).status).toBe('cancelled');
+  expect(environments.status('test-room').environment?.captureError).toContain('skipped file capture');
+  expect(environments.generationStopped('test-room',generation)).toBe(true);
+},30000);

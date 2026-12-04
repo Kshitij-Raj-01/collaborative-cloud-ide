@@ -35,7 +35,7 @@ export class CommandManager {
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid command ID.'); return join(this.root, `${id}.json`); }
   private persist(job: Job) { const path = this.path(job.record.id); writeFileSync(`${path}.tmp`, JSON.stringify(job.record), { encoding: 'utf8', flush: true, mode: 0o600 }); renameSync(`${path}.tmp`, path); }
   private saveSafely(job: Job) { try { this.persist(job); } catch (error) { console.error('Command status persistence failed', error); this.recoveryError = 'Command status could not be saved. Check disk storage and restart the server.'; } }
-  private view(job: Job): CommandView { const { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error } = job.record; return { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error }; }
+  private view(job: Job): CommandView { const { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error } = job.record; return { id, room, generation, sourceHash, command, status, createdAt, finishedAt, exitCode, stdout, stderr, error, writable: !!job.record.writable }; }
   status(room: string) {
     const ordered = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => b.record.sequence - a.record.sequence);
     const history: CommandSummary[] = ordered.map(job => {
@@ -60,7 +60,7 @@ export class CommandManager {
     if (this.jobs.size >= 64) throw new AccessError('Command history limit reached (64). Clear completed history before running more.', 429);
     const target = this.environments.execution(room, generation);
     const sequence = Math.max(0, ...[...this.jobs.values()].filter(job => job.record.room === room).map(job => job.record.sequence)) + 1;
-    const record: Record = { id: randomUUID(), room, generation, sourceHash: target.sourceHash, command: text, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', requestId, requestedBy: actor.id, stopId: randomUUID(), sequence, cleanupPending: false };
+    const record: Record = { id: randomUUID(), room, generation, sourceHash: target.sourceHash, writable: !!target.writable, command: text, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', requestId, requestedBy: actor.id, stopId: randomUUID(), sequence, cleanupPending: false };
     const job: Job = { record, actor, authorize }; this.persist(job); this.jobs.set(record.id, job); job.task = this.execute(job); return this.view(job);
   }
   private stop(job: Job, reason: CommandStatus) {
@@ -113,6 +113,7 @@ export class CommandManager {
       if (uncertain || job.reason) try { await this.stopEnvironment(job); record.cleanupPending = false; } catch (error) { console.error('Command cleanup failed', error); record.error = 'Command termination could not be confirmed. Check Docker and restart the server.'; this.recoveryError = record.error; terminal = 'failed'; job.reason = undefined; }
       if (!uncertain && !job.reason) record.cleanupPending = false;
       record.status = job.reason ?? terminal; record.finishedAt = new Date().toISOString(); this.saveSafely(job);
+      this.environments.releaseCommand(record.room, record.generation);
     }
   }
   private async recover() {

@@ -6,10 +6,12 @@ import { workspaceSources, type SourceEntry } from '../src/workspace/source';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 import { ENVIRONMENT_LEASE_MS, environmentActive, environmentRuntime, type EnvironmentView } from '../src/workspace/environment';
 import { AccessError, type Identity } from './identity';
+import { runtimeSnapshot } from './runtime-files';
+import { runtimeMerge, type RuntimeReview } from '../src/workspace/runtime-sync';
 import type { CommandTarget } from './command-docker';
 
 type Operation = { id: string; action: 'start' | 'stop'; generation: string; actorId: string; at: string };
-type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[] };
+type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[]; baseline?: WorkspaceSnapshot; captured?: WorkspaceSnapshot; captureError?: string; commandActive?: boolean; captureRequested?: boolean };
 type Job = { record: Record; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const roomPattern = /^[a-z0-9][a-z0-9-]{2,47}$/;
@@ -37,6 +39,7 @@ export class EnvironmentManager {
       if (record.room !== room || (typeof record.generation !== 'string' || !uuid.test(record.generation)) || !['starting', 'ready', 'stopping', 'stopped', 'failed'].includes(record.status) || typeof record.cleanupPending !== 'boolean' || !Array.isArray(record.operations) || record.operations.length > 64 || typeof record.requestedBy !== 'string' || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isInteger(record.fileCount) || record.fileCount < 0 || record.fileCount > 64 || ![record.createdAt, record.updatedAt, record.expiresAt].every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) throw new Error('Invalid stored environment record.');
       if (record.operations.some(op => !op || typeof op.id !== 'string' || !uuid.test(op.id) || typeof op.generation !== 'string' || !uuid.test(op.generation) || !['start', 'stop'].includes(op.action) || typeof op.actorId !== 'string' || typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)))) throw new Error('Invalid stored environment operations.');
       record.runtime = environmentRuntime(record.runtime);
+      if (record.writable !== undefined && typeof record.writable !== 'boolean') throw new Error('Invalid writable runtime record.');
       this.jobs.set(room, { record });
     }
     this.recovery = this.recover();
@@ -60,7 +63,7 @@ export class EnvironmentManager {
   }
   private view(job: Job): EnvironmentView {
     const { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error } = job.record;
-    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error, runtime: job.record.runtime ?? 'node' };
+    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error, runtime: job.record.runtime ?? 'node', writable: job.record.writable ?? false, pendingChanges: !!job.record.captured || !!job.record.captureError, captureError: job.record.captureError ?? '' };
   }
   status(room: string) { const job = this.jobs.get(room); return { environment: job ? this.view(job) : null, recovering: this.recovering, recoveryError: this.recoveryError }; }
   whenRecovered() { return this.recovery; }
@@ -68,13 +71,18 @@ export class EnvironmentManager {
     const job = this.jobs.get(room);
     if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Runtime is unavailable.', 503);
     if (!job || job.record.generation !== generation || job.record.status !== 'ready') throw new AccessError('Start the current environment and wait for ready before running commands.', 409);
-    return { name: name(job), instance: this.instance, generation, sourceHash: job.record.sourceHash };
+    return { name: name(job), instance: this.instance, generation, sourceHash: job.record.sourceHash, writable: !!job.record.writable };
   }
   bindCommandSession(room: string, generation: string, actor: Identity, authorize: () => void) {
     authorize(); this.execution(room, generation); const job = this.jobs.get(room)!;
     job.commandSessions ??= new Map();
     if (!job.commandSessions.has(actor.sessionHash) && job.commandSessions.size >= 16) throw new AccessError('Environment command-session limit reached. Restart the environment.', 429);
     job.commandSessions.set(actor.sessionHash, { userId: actor.id, authorize });
+    if (job.record.writable) { job.record.commandActive = true; this.persist(job); }
+  }
+  releaseCommand(room: string, generation: string) {
+    const job = this.jobs.get(room);
+    if (job?.record.generation === generation && job.record.writable) { job.record.commandActive = false; this.saveSafely(job); }
   }
   generationStopped(room: string, generation: string) {
     const job = this.jobs.get(room);
@@ -84,15 +92,17 @@ export class EnvironmentManager {
     job.record.operations.push({ id, action, generation: job.record.generation, actorId, at: timestamp() }); job.record.operations = job.record.operations.slice(-64);
   }
   private validateRequest(id: unknown): asserts id is string { if (typeof id !== 'string' || !uuid.test(id)) throw new AccessError('Invalid environment request ID.', 400); }
-  start(room: string, snapshot: WorkspaceSnapshot, requestId: unknown, actor: Identity, authorize: () => void, input: unknown = 'node') {
+  start(room: string, snapshot: WorkspaceSnapshot, requestId: unknown, actor: Identity, authorize: () => void, input: unknown = 'node', writable: unknown = false) {
     authorize(); this.validateRequest(requestId); this.directory(room);
     if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Environment service is recovering. Retry shortly.', 503);
     const prior = this.jobs.get(room);
     const repeated = prior?.record.operations.find(op => op.id === requestId);
     if (repeated) { if (repeated.action !== 'start') throw new AccessError('Request ID already used for another action.', 409); return this.view(prior!); }
+    if (typeof writable !== 'boolean') throw new AccessError('Writable workspace must be a boolean.', 400);
+    if (prior?.record.captured || prior?.record.captureError) throw new AccessError('Review or discard captured runtime changes before starting another environment.', 409);
     let runtime;
     try { runtime = environmentRuntime(input); } catch (error) { throw new AccessError((error as Error).message, 400); }
-    if (prior && environmentActive(prior.record.status) && (prior.record.runtime ?? 'node') !== runtime) throw new AccessError('Stop the current environment before changing runtime.', 409);
+    if (prior && environmentActive(prior.record.status) && ((prior.record.runtime ?? 'node') !== runtime || !!prior.record.writable !== writable)) throw new AccessError('Stop the current environment before changing runtime.', 409);
     if (prior?.record.status === 'stopping') throw new AccessError('Wait for the environment to stop before starting again.', 409);
     if (prior && environmentActive(prior.record.status)) {
       const operations = [...prior.record.operations]; this.remember(prior, requestId, 'start', actor.id);
@@ -110,7 +120,7 @@ export class EnvironmentManager {
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
-    const record: Record = { room, runtime, generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
+    const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(snapshot) } : {}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
     const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, 'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
@@ -122,6 +132,7 @@ export class EnvironmentManager {
     const prior = job.record.operations.find(op => op.id === requestId);
     if (prior) { if (prior.action !== 'stop') throw new AccessError('Request ID already used for another action.', 409); return this.view(job); }
     if (typeof generation !== 'string' || generation !== job.record.generation) throw new AccessError('Environment changed. Refresh before stopping it.', 409);
+    job.record.captureRequested = !job.record.commandActive;
     this.remember(job, requestId, 'stop', actorId); this.saveSafely(job); this.requestStop(job, 'Environment stopped by owner.'); return this.view(job);
   }
   private launch(job: Job, action: () => Promise<void>) {
@@ -149,13 +160,13 @@ export class EnvironmentManager {
     try {
       const source = this.materialize(job, sources); const image = await this.engine.image(job.record.runtime); job.authorize?.(); if (job.reason) return;
       job.record.imageId = image; job.record.cleanupPending = true; this.persist(job);
-      try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime); } catch (error) { job.uncertainCreate = true; throw error; }
+      try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime, job.record.writable); } catch (error) { job.uncertainCreate = true; throw error; }
       job.authorize?.(); if (job.reason) return;
       await this.engine.start(name(job)); const deadline = Date.now() + 15000;
       while (Date.now() < deadline) {
         job.authorize?.(); if (job.reason) return;
         const state = await this.engine.inspect(name(job), this.instance);
-        if (!state?.running || state.health === 'unhealthy') throw new Error('Environment failed its Node health check.');
+        if (!state?.running || state.health === 'unhealthy') throw new Error('Environment failed its runtime health check.');
         if (state.health === 'healthy') { job.authorize?.(); if (job.reason) return; job.record.status = 'ready'; this.persist(job); return; }
         await new Promise(resolve => setTimeout(resolve, 200));
       }
@@ -165,7 +176,52 @@ export class EnvironmentManager {
       job.reason ??= error instanceof Error && error.message.startsWith('Docker or the runtime image') ? error.message : 'Environment failed to become ready. Check Docker and the local server log.';
     } finally { if (job.record.status !== 'ready' || job.reason) await this.cleanup(job); }
   }
+  private async capture(job: Job) {
+    if (!job.record.writable || !job.record.cleanupPending || job.record.captured || job.record.captureError) return;
+    if (!job.record.captureRequested || job.record.commandActive) {
+      job.record.captureError = 'Runtime cleanup skipped file capture to stop promptly. Editor files are unchanged; uncaptured runtime edits are not retained. Finish commands, then use Stop environment to capture next time.';
+      this.saveSafely(job); return;
+    }
+    try {
+      if (!this.engine.capture || !job.record.baseline) throw new Error('Runtime capture is unavailable.');
+      const exported = await this.engine.capture(name(job), this.instance, job.record.runtime ?? 'node');
+      job.record.captured = runtimeSnapshot(workspaceSources(exported).map(item => ({ path: item.path, kind: item.kind, text: exported.contents[item.id] ?? '' })), job.record.baseline);
+      this.persist(job);
+    } catch (error) {
+      console.error('Runtime file capture failed', error);
+      job.record.captureError = 'Runtime files could not be safely captured. Editor files are unchanged. Discard this failed capture to start again.';
+      this.saveSafely(job);
+    }
+  }
+  review(room: string, current: WorkspaceSnapshot): RuntimeReview {
+    const job = this.jobs.get(room);
+    if (!job || environmentActive(job.record.status) || job.record.cleanupPending) throw new AccessError('Stop the environment and wait for cleanup before reviewing files.', 409);
+    const plan = job.record.baseline && job.record.captured ? runtimeMerge(job.record.baseline, job.record.captured, current) : null;
+    return { generation: job.record.generation, revision: createHash('sha256').update(JSON.stringify(current)).digest('hex'), changes: plan?.changes ?? [], conflicts: plan?.conflicts ?? false, error: job.record.captureError ?? '' };
+  }
+  importSnapshot(room: string, generation: unknown, revision: unknown, current: WorkspaceSnapshot) {
+    const review = this.review(room, current); const job = this.jobs.get(room)!;
+    if (revision !== review.revision) throw new AccessError('Editor files changed since review. Review again before importing.', 409);
+    if (generation !== review.generation) throw new AccessError('Runtime changed. Review again.', 409);
+    if (review.error || !job.record.baseline || !job.record.captured) throw new AccessError(review.error || 'No runtime capture is available.', 409);
+    const plan = runtimeMerge(job.record.baseline, job.record.captured, current);
+    if (plan.conflicts) throw new AccessError('Editor and runtime changes conflict. Download the runtime ZIP and resolve them before discarding this capture.', 409);
+    return runtimeSnapshot([...plan.files].map(([path, item]) => ({ path, ...item })), current);
+  }
+  captured(room: string) {
+    const job = this.jobs.get(room);
+    if (!job?.record.captured || environmentActive(job.record.status) || job.record.cleanupPending) throw new AccessError('No completed runtime capture is available.', 409);
+    return structuredClone(job.record.captured);
+  }
+  discard(room: string, generation: unknown) {
+    const job = this.jobs.get(room);
+    if (!job || generation !== job.record.generation || environmentActive(job.record.status) || job.record.cleanupPending) throw new AccessError('Runtime changed or is still active. Review again.', 409);
+    const old = { captured: job.record.captured, baseline: job.record.baseline, error: job.record.captureError };
+    delete job.record.captured; delete job.record.baseline; delete job.record.captureError;
+    try { this.persist(job); } catch (error) { job.record.captured = old.captured; job.record.baseline = old.baseline; job.record.captureError = old.error; throw error; }
+  }
   private async cleanup(job: Job) {
+    await this.capture(job);
     try { if (job.record.cleanupPending) { await this.engine.remove(name(job), this.instance); job.record.cleanupPending = false; } job.record.status = job.outcome ?? 'stopped'; job.record.error = job.reason ?? 'Environment stopped.'; }
     catch (error) { console.error('Environment cleanup failed', error); this.recoveryError = 'Environment cleanup could not be confirmed. Start Docker and restart the server before starting more environments.'; job.record.status = 'failed'; job.record.error = this.recoveryError; }
     if (job.uncertainCreate) {
@@ -177,6 +233,8 @@ export class EnvironmentManager {
   private async recover() {
     try {
       for (const job of this.jobs.values()) if (job.record.cleanupPending || environmentActive(job.record.status)) {
+        job.record.captureRequested = !job.record.commandActive;
+        await this.capture(job);
         await this.engine.remove(name(job), this.instance); job.record.cleanupPending = false; job.record.status = 'stopped'; job.record.error = 'The server restarted. Start the environment again when ready.'; this.persist(job);
       }
     } catch (error) { console.error('Environment recovery failed', error); this.recoveryError = 'Environment recovery failed. Start Docker and restart the server.'; }

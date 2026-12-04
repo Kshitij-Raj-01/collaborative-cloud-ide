@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -181,3 +181,7 @@ Choose Trim trailing whitespace in Commands to remove line-end spaces and tabs f
 ## Choose a workspace runtime
 
 In Runtime, choose Node.js 24 or Python 3.14 before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide and code walkthrough](docs/40-python-workspace-environments.md).
+
+## Import command-created files
+
+Enable Writable runtime files before starting an environment. After commands finish, stop it and choose Review runtime changes. Import is explicit and blocked on editor conflicts or a changed review revision. Captured text survives restart until imported/discarded; the working copy is limited to 16 MiB. See the [runtime file synchronization guide](docs/41-runtime-file-sync.md).

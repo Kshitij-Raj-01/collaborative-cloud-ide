@@ -265,7 +265,7 @@
       "FR-09",
       "FR-12"
     ],
-    "evidence": "Stable file IDs, local Yjs persistence and validated immutable runtime source materialization implemented. Mutable filesystem/external-change reconciliation and production database remain open; see docs/16-docker-file-runner.md."
+    "evidence": "Stable file IDs, persisted Yjs state and explicit stopped-runtime text import with three-way conflict/revision checks implemented. Continuous filesystem watching and production database remain open; see docs/41-runtime-file-sync.md."
   },
   {
     "id": "SHARE-COPY-001",
@@ -371,7 +371,7 @@
       "FR-03",
       "FR-09"
     ],
-    "evidence": "Workspace lifecycle and bounded owner shell commands with shared output implemented. Interactive PTY/stdin, writable source reconciliation, dependency persistence and app serving remain open; see docs/19-workspace-runtime-lifecycle.md and docs/20-workspace-commands.md."
+    "evidence": "Node/Python lifecycle, bounded commands and opt-in writable text captures with explicit import implemented. Interactive PTY, continuous synchronization, dependency persistence and app serving remain open; see docs/41-runtime-file-sync.md."
   },
   {
     "id": "PREVIEW-STATIC-001",
@@ -469,6 +469,21 @@
       "FR-14"
     ],
     "evidence": "Strict runtime profiles, durable retries/legacy defaults, active-switch checks, Python health/isolation/imports/commands and crash recovery; owner/member/mobile flows. See docs/40-python-workspace-environments.md."
+  },
+  {
+    "id": "RUNTIME-FILE-SYNC-001",
+    "milestone": "M4",
+    "title": "Capture bounded writable runtime text and explicitly import conflict-checked changes into live editors",
+    "status": "done",
+    "requirements": [
+      "FR-03",
+      "FR-04",
+      "FR-05",
+      "FR-09",
+      "FR-12",
+      "FR-15"
+    ],
+    "evidence": "Opt-in 16-MiB tmpfs, retained stopped/crash captures, three-way conflicts and revision checks, atomic persistence, external-origin Yjs deltas, owner-only review/import/ZIP/discard and source/undo preservation. See docs/41-runtime-file-sync.md; continuous watchers, dependency volumes and per-file resolution remain open."
   },
   {
     "id": "RELEASE-001",

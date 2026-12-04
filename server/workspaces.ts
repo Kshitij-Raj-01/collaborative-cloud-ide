@@ -7,6 +7,7 @@ import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
 import type { Identity, IdentityStore } from './identity';
 import { workspaceZip, archiveFilename } from '../src/workspace/archive';
+import { findReplacement } from '../src/editor/document';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 
 export class WorkspaceStore {
@@ -103,6 +104,32 @@ export class WorkspaceStore {
       } finally { document.destroy(); }
     }
     return { entries, contents };
+  }
+  importRuntime(room: string, snapshot: WorkspaceSnapshot, live: (id: string) => Y.Doc | undefined, removed: (id: string) => void) {
+    const { tree: parsed, contents } = validateSnapshot(snapshot); const current = this.get(room);
+    const ids = new Set(parsed.entries.map(item => item.id));
+    const entries = [...current.entries.filter(item => !ids.has(item.id)).map(item => ({ ...item, deleted: true })), ...parsed.entries];
+    if (entries.length > 64) throw new Error('Workspace entry limit reached (including deleted entries). Import into a new workspace instead.');
+    const metadataChanged = JSON.stringify(current.entries.filter(item => !item.deleted)) !== JSON.stringify(parsed.entries);
+    const documents = { ...this.documents.get(room) }; const updates: { id: string; update: Uint8Array }[] = [];
+    for (const entry of parsed.entries.filter(item => item.kind === 'file')) {
+      const doc = new Y.Doc();
+      try {
+        const active = live(entry.id), saved = documents[entry.id];
+        if (active) Y.applyUpdate(doc, Y.encodeStateAsUpdate(active)); else if (saved) Y.applyUpdate(doc, Buffer.from(saved, 'base64'));
+        const text = doc.getText('code'); const change = findReplacement(text.toString(), contents[entry.id]);
+        if (change.start !== change.end || change.text) {
+          const vector = Y.encodeStateVector(doc);
+          doc.transact(() => { if (change.end > change.start) text.delete(change.start, change.end - change.start); if (change.text) text.insert(change.start, change.text); }, 'runtime-import');
+          updates.push({ id: entry.id, update: Y.encodeStateAsUpdate(doc, vector) });
+        }
+        documents[entry.id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+      } finally { doc.destroy(); }
+    }
+    // Publish one durable tree+document record before notifying connected editors.
+    this.commit(room, { tree: { version: current.version + (metadataChanged ? 1 : 0), entries }, documents });
+    for (const item of updates) { const doc = live(item.id); if (doc) Y.applyUpdate(doc, item.update, 'runtime-import'); }
+    for (const item of current.entries) if (!item.deleted && item.kind === 'file' && !ids.has(item.id)) removed(item.id);
   }
   resolveDocument(name: string): { room: string; fileId: string } {
     const [room, fileId = 'main', extra] = name.split('~');
