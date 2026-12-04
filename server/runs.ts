@@ -5,10 +5,10 @@ import { StringDecoder } from 'node:string_decoder';
 import { DockerEngine, type RuntimeEngine } from './docker';
 import { workspaceSources } from '../src/workspace/source';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
-import { RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES, runInput, runActive, runnableFile, type RunStatus, type RunView } from '../src/workspace/run';
+import { RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES, runInput, runActive, runnableFile, type RunStatus, type RunView, type RunSummary } from '../src/workspace/run';
 import { AccessError, type Identity } from './identity';
 
-type Record = RunView & { requestId: string; requestedBy: string; imageId?: string; stdin?: string; cleanupPending: boolean };
+type Record = RunView & { requestId: string; requestedBy: string; imageId?: string; stdin?: string; sequence?: number; cleanupPending: boolean };
 type Job = { record: Record; authorize?: () => void; sessionHash?: string; reason?: RunStatus; task?: Promise<void>; removal?: Promise<void> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
@@ -32,6 +32,7 @@ export class RunManager {
       try { record = JSON.parse(readFileSync(join(directory, 'run.json'), 'utf8')); }
       catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') continue; throw error; }
       if (record.id !== id || !/^[a-z0-9][a-z0-9-]{2,47}$/.test(record.room) || typeof record.cleanupPending !== 'boolean' || typeof record.status !== 'string' || typeof record.stdout !== 'string' || typeof record.stderr !== 'string') throw new Error('Invalid runtime record.');
+      if (record.sequence !== undefined && (!Number.isSafeInteger(record.sequence) || record.sequence < 1)) throw new Error('Invalid runtime sequence.');
       this.jobs.set(id, { record });
     }
     void this.recover();
@@ -51,8 +52,18 @@ export class RunManager {
     return { id, room, fileId, path, status, createdAt, finishedAt, exitCode, stdout, stderr, error, snapshotHash };
   }
   status(room: string) {
-    const latest = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => b.record.createdAt.localeCompare(a.record.createdAt))[0];
-    return { run: latest ? this.view(latest) : null, recovering: this.recovering, recoveryError: this.recoveryError };
+    // New runs use a persisted sequence. Legacy timestamps/IDs supply a stable fallback.
+    const ordered = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => (b.record.sequence ?? 0) - (a.record.sequence ?? 0) || b.record.createdAt.localeCompare(a.record.createdAt) || b.record.id.localeCompare(a.record.id));
+    const history: RunSummary[] = ordered.map(job => {
+      const { stdout: _stdout, stderr: _stderr, error: _error, ...summary } = this.view(job);
+      return summary;
+    });
+    return { run: ordered[0] ? this.view(ordered[0]) : null, history, recovering: this.recovering, recoveryError: this.recoveryError };
+  }
+  result(room: string, id: string): RunView {
+    const job = this.jobs.get(id);
+    if (!job || job.record.room !== room) throw new AccessError('Run not found.', 404);
+    return this.view(job);
   }
   start(room: string, fileId: unknown, requestId: unknown, snapshot: WorkspaceSnapshot, actor: Identity, authorize: () => void, input: unknown = ''): RunView {
     authorize();
@@ -75,7 +86,8 @@ export class RunManager {
     for (const file of sources.filter(item => item.kind === 'file')) writeFileSync(join(sourceDirectory, ...file.path.split('/')), file.data, { flag: 'wx', mode: 0o644 });
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) { hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')])); }
-    const record: Record = { id, room, fileId, path: entry.path, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', snapshotHash: hash.digest('hex'), requestId, requestedBy: actor.id, stdin, cleanupPending: false };
+    const sequence = Math.max(0, ...[...this.jobs.values()].filter(job => job.record.room === room).map(job => job.record.sequence ?? 0)) + 1;
+    const record: Record = { id, room, fileId, path: entry.path, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', snapshotHash: hash.digest('hex'), requestId, requestedBy: actor.id, stdin, sequence, cleanupPending: false };
     const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.persist(job); this.jobs.set(id, job);
     job.task = this.execute(job); return this.view(job);
   }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -189,4 +189,36 @@ it('captures input privately with the run and preserves it on retries and restar
   await manager.shutdown(); const restored = new RunManager(directory, engine); managers.push(restored);
   expect(restored.start('test-room', 'main', key, snapshot(), actor, () => {}, 'changed again').id).toBe(run.id);
   expect(engine.inputs).toHaveLength(1);
+});
+
+it('orders history by accepted sequence despite clock reversal and keeps summaries private and room scoped', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-04T10:00:00Z'));
+  const { manager, engine, directory } = setup(); engine.chunks = [Buffer.from('first result')];
+  const first = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {}, 'private input'); await finished(manager);
+  vi.setSystemTime(new Date('2026-12-03T10:00:00Z')); engine.chunks = [Buffer.from('later result')];
+  const renamed = snapshot(); renamed.entries = renamed.entries.map(e => ({ ...e, name: 'renamed.ts' }));
+  const latest = manager.start('test-room', 'main', randomUUID(), renamed, actor, () => {}); await finished(manager);
+  manager.start('other-room', 'main', randomUUID(), snapshot(), actor, () => {}); await finished(manager, 'other-room');
+  const status = manager.status('test-room'); expect(status.run?.id).toBe(latest.id); expect(status.history.map(r => r.id)).toEqual([latest.id, first.id]);
+  for (const item of status.history) for (const key of ['stdout', 'stderr', 'error', 'stdin', 'requestedBy', 'requestId', 'imageId', 'sequence']) expect(item).not.toHaveProperty(key);
+  expect(manager.result('test-room', first.id)).toMatchObject({ stdout: 'first result', path: 'main.ts' });
+  expect(manager.result('test-room', latest.id).path).toBe('renamed.ts');
+  expect(() => manager.result('other-room', first.id)).toThrow('Run not found'); expect(() => manager.result('test-room', randomUUID())).toThrow('Run not found');
+  status.history[0].path = 'mutated'; expect(manager.result('test-room', latest.id).path).toBe('renamed.ts');
+  await manager.shutdown(); const restored = new RunManager(directory, engine); managers.push(restored);
+  expect(restored.status('test-room').history.map(r => r.id)).toEqual([latest.id, first.id]);
+  expect(restored.result('test-room', first.id).stdout).toBe('first result');
+  restored.clear('test-room'); expect(restored.status('test-room').history).toEqual([]);
+  expect(() => restored.result('test-room', first.id)).toThrow('Run not found'); expect(restored.status('other-room').history).toHaveLength(1);
+});
+it('loads old checkpoints without sequence or input and orders a new run ahead of them', async () => {
+  const { manager, engine, directory } = setup();
+  const run = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {}); await finished(manager); await manager.shutdown();
+  const path = join(directory, '_runs', run.id, 'run.json'); const record = JSON.parse(readFileSync(path, 'utf8')); delete record.sequence; delete record.stdin;
+  record.createdAt = '2099-01-01T00:00:00.000Z'; writeFileSync(path, JSON.stringify(record));
+  const restored = new RunManager(directory, engine); managers.push(restored);
+  expect(restored.status('test-room').history[0].id).toBe(run.id);
+  const latest = restored.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {}); await finished(restored);
+  expect(restored.status('test-room').history.map(r => r.id)).toEqual([latest.id, run.id]);
+  expect(restored.result('test-room', run.id).stdout).toBe('Hello Docker\n');
 });
