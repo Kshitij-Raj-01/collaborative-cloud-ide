@@ -525,6 +525,19 @@
     "evidence": "Lazy xterm/Fit display, verified local Engine upgrade, session-bound receipt-deduplicated input, resize, Ctrl+C/EOF, 60-second and input/output limits, read-only peers, logout/crash cleanup. See docs/44-interactive-terminal.md. Long-lived/resumable sessions remain open."
   },
   {
+    "id": "RUNTIME-RESUME-001",
+    "milestone": "M4",
+    "title": "Resume retained writable text captures without altering editor documents or original conflict baseline",
+    "status": "done",
+    "requirements": [
+      "FR-03",
+      "FR-07",
+      "FR-09",
+      "FR-12"
+    ],
+    "evidence": "Owner-only generation/request guards, same-profile captured seed, durable preparation backup, retry/restart/failure/interruption handling, original-baseline comparison and unchanged peer editor content. See docs/45-resume-runtime-capture.md; process/dependency volumes remain open."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

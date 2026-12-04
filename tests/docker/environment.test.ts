@@ -104,3 +104,10 @@ it.each(['node','python'] as const)('rejects unsafe %s captures while still clea
     manager.discard('test-room', first.generation); expect(manager.status('test-room').environment?.pendingChanges).toBe(false);
   }
 }, 60000);
+
+it.each(['node','python'] as const)('resumes retained %s text without importing and retains original editor conflicts',async runtime=>{
+  const {manager}=setup();const source:WorkspaceSnapshot={entries:[{id:'main',name:'main.txt',parentId:null,kind:'file',deleted:false}],contents:{main:'base'}};
+  const first=manager.start('test-room',source,randomUUID(),actor,()=>{},runtime,true);await state(manager,'ready');execFileSync(executable,['exec',`coderoom-env-${first.generation}`,'sh','-c','printf runtime-one > main.txt; mkdir build; printf generated > build/new.txt'],{windowsHide:true});manager.stop('test-room',first.generation,randomUUID(),actor.id);await state(manager,'stopped');
+  const key=randomUUID(),next=manager.resume('test-room',first.generation,key,actor,()=>{});await state(manager,'ready');expect(execFileSync(executable,['exec',`coderoom-env-${next.generation}`,'cat','main.txt'],{windowsHide:true,encoding:'utf8'})).toBe('runtime-one');expect(execFileSync(executable,['exec',`coderoom-env-${next.generation}`,'cat','build/new.txt'],{windowsHide:true,encoding:'utf8'})).toBe('generated');expect(manager.resume('test-room',first.generation,key,actor,()=>{}).generation).toBe(next.generation);expect(source.contents.main).toBe('base');
+  execFileSync(executable,['exec',`coderoom-env-${next.generation}`,'sh','-c','printf runtime-two > main.txt'],{windowsHide:true});manager.stop('test-room',next.generation,randomUUID(),actor.id);await state(manager,'stopped');const current={...source,contents:{main:'peer edit'}},review=manager.review('test-room',current);expect(review.conflicts).toBe(true);expect(manager.compare('test-room','main.txt',review.generation,review.revision,current).baseline?.text).toBe('base');expect(manager.captured('test-room').contents.main).toBe('runtime-two');
+},45000);

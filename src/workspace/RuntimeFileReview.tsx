@@ -54,7 +54,7 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
   const unresolved = review?.changes.some(item=>item.conflict && !choices[item.path]);
   return <section aria-label="Runtime file changes">
     <h3>Captured runtime files</h3>
-    <p className="library-description">Editor files have not been changed. Reconnect and wait for editor synchronization before reviewing. Review uses server-saved files; choose versions per path, then import the combined result atomically. Keeping an editor version skips that runtime change.</p>
+    <p className="library-description">Editor files have not been changed. Reconnect and wait for editor synchronization before reviewing. Review uses server-saved files; choose versions per path, then import the combined result atomically. Keeping an editor version skips that runtime change. Resume captured runtime continues working without importing; it keeps the original baseline for later conflict checks.</p>
     <button className="text-button" disabled={busy} onClick={() => { setOpen(true); setRevision(value => value + 1); }}>{open ? 'Refresh file review' : 'Review runtime changes'}</button>
     {(error || environment.captureError || review?.error) && <p role="alert" className="file-error">{error || environment.captureError || review?.error}</p>}
     {open && !review && !error && <p role="status">Loading runtime file review...</p>}

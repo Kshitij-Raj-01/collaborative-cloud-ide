@@ -10,7 +10,7 @@ import { runtimeSnapshot } from './runtime-files';
 import { runtimeMerge, type RuntimeReview, type RuntimeChoice, type RuntimeComparison } from '../src/workspace/runtime-sync';
 import type { CommandTarget } from './command-docker';
 
-type Operation = { id: string; action: 'start' | 'stop'; generation: string; actorId: string; at: string };
+type Operation = { id: string; action: 'start' | 'stop' | 'resume'; generation: string; actorId: string; at: string };
 type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[]; baseline?: WorkspaceSnapshot; captured?: WorkspaceSnapshot; captureError?: string; commandActive?: boolean; captureRequested?: boolean };
 type Job = { record: Record; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -37,8 +37,9 @@ export class EnvironmentManager {
       if (!existsSync(path)) continue;
       const record: Record = JSON.parse(readFileSync(path, 'utf8'));
       if (record.room !== room || (typeof record.generation !== 'string' || !uuid.test(record.generation)) || !['starting', 'ready', 'stopping', 'stopped', 'failed'].includes(record.status) || typeof record.cleanupPending !== 'boolean' || !Array.isArray(record.operations) || record.operations.length > 64 || typeof record.requestedBy !== 'string' || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isInteger(record.fileCount) || record.fileCount < 0 || record.fileCount > 64 || ![record.createdAt, record.updatedAt, record.expiresAt].every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) throw new Error('Invalid stored environment record.');
-      if (record.operations.some(op => !op || typeof op.id !== 'string' || !uuid.test(op.id) || typeof op.generation !== 'string' || !uuid.test(op.generation) || !['start', 'stop'].includes(op.action) || typeof op.actorId !== 'string' || typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)))) throw new Error('Invalid stored environment operations.');
+      if (record.operations.some(op => !op || typeof op.id !== 'string' || !uuid.test(op.id) || typeof op.generation !== 'string' || !uuid.test(op.generation) || !['start', 'stop','resume'].includes(op.action) || typeof op.actorId !== 'string' || typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)))) throw new Error('Invalid stored environment operations.');
       record.runtime = environmentRuntime(record.runtime);
+      if(record.resumedFrom!==undefined&&!uuid.test(record.resumedFrom))throw new Error('Invalid resume generation.');
       if (record.writable !== undefined && typeof record.writable !== 'boolean') throw new Error('Invalid writable runtime record.');
       this.jobs.set(room, { record });
     }
@@ -63,7 +64,7 @@ export class EnvironmentManager {
   }
   private view(job: Job): EnvironmentView {
     const { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error } = job.record;
-    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error, runtime: job.record.runtime ?? 'node', writable: job.record.writable ?? false, pendingChanges: !!job.record.captured || !!job.record.captureError, captureError: job.record.captureError ?? '' };
+    return { room, generation, status, createdAt, updatedAt, expiresAt, sourceHash, fileCount, error, ...(job.record.resumedFrom?{resumedFrom:job.record.resumedFrom}:{}), runtime: job.record.runtime ?? 'node', writable: job.record.writable ?? false, pendingChanges: !!job.record.captured || !!job.record.captureError, captureError: job.record.captureError ?? '' };
   }
   status(room: string) { const job = this.jobs.get(room); return { environment: job ? this.view(job) : null, recovering: this.recovering, recoveryError: this.recoveryError }; }
   whenRecovered() { return this.recovery; }
@@ -88,18 +89,30 @@ export class EnvironmentManager {
     const job = this.jobs.get(room);
     return !!job && (job.record.generation !== generation || (!job.record.cleanupPending && !environmentActive(job.record.status)));
   }
-  private remember(job: Job, id: string, action: 'start' | 'stop', actorId: string) {
+  private remember(job: Job, id: string, action: 'start' | 'stop' | 'resume', actorId: string) {
     job.record.operations.push({ id, action, generation: job.record.generation, actorId, at: timestamp() }); job.record.operations = job.record.operations.slice(-64);
   }
   private validateRequest(id: unknown): asserts id is string { if (typeof id !== 'string' || !uuid.test(id)) throw new AccessError('Invalid environment request ID.', 400); }
   start(room: string, snapshot: WorkspaceSnapshot, requestId: unknown, actor: Identity, authorize: () => void, input: unknown = 'node', writable: unknown = false) {
+    return this.startSource(room,snapshot,requestId,actor,authorize,input,writable);
+  }
+  resume(room:string,generation:unknown,requestId:unknown,actor:Identity,authorize:()=>void){
+    authorize();this.validateRequest(requestId);this.directory(room);
+    if(this.closing||this.recovering||this.recoveryError)throw new AccessError(this.recoveryError||'Environment service is recovering. Retry shortly.',503);
+    const prior=this.jobs.get(room),repeated=prior?.record.operations.find(op=>op.id===requestId);
+    if(repeated){if(repeated.action!=='resume')throw new AccessError('Request ID already used for another action.',409);return this.view(prior!);}
+    if(!prior||generation!==prior.record.generation||environmentActive(prior.record.status)||prior.record.cleanupPending)throw new AccessError('Stop and review the current generation before resuming.',409);
+    if(!prior.record.writable||!prior.record.baseline||!prior.record.captured||prior.record.captureError)throw new AccessError('A safely captured writable workspace is required to resume.',409);
+    return this.startSource(room,prior.record.captured,requestId,actor,authorize,prior.record.runtime??'node',true,{baseline:prior.record.baseline,captured:prior.record.captured,generation:prior.record.generation});
+  }
+  private startSource(room:string,snapshot:WorkspaceSnapshot,requestId:unknown,actor:Identity,authorize:()=>void,input:unknown,writable:unknown,resume?:{baseline:WorkspaceSnapshot;captured:WorkspaceSnapshot;generation:string}) {
     authorize(); this.validateRequest(requestId); this.directory(room);
     if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Environment service is recovering. Retry shortly.', 503);
     const prior = this.jobs.get(room);
     const repeated = prior?.record.operations.find(op => op.id === requestId);
-    if (repeated) { if (repeated.action !== 'start') throw new AccessError('Request ID already used for another action.', 409); return this.view(prior!); }
+    if (repeated) { if (repeated.action !== (resume?'resume':'start')) throw new AccessError('Request ID already used for another action.', 409); return this.view(prior!); }
     if (typeof writable !== 'boolean') throw new AccessError('Writable workspace must be a boolean.', 400);
-    if (prior?.record.captured || prior?.record.captureError) throw new AccessError('Review or discard captured runtime changes before starting another environment.', 409);
+    if (!resume && (prior?.record.captured || prior?.record.captureError)) throw new AccessError('Review or discard captured runtime changes before starting another environment.', 409);
     let runtime;
     try { runtime = environmentRuntime(input); } catch (error) { throw new AccessError((error as Error).message, 400); }
     if (prior && environmentActive(prior.record.status) && ((prior.record.runtime ?? 'node') !== runtime || !!prior.record.writable !== writable)) throw new AccessError('Stop the current environment before changing runtime.', 409);
@@ -120,8 +133,8 @@ export class EnvironmentManager {
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
-    const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(snapshot) } : {}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
-    const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, 'start', actor.id);
+    const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(resume?.baseline??snapshot) } : {}), ...(resume?{captured:structuredClone(resume.captured),resumedFrom:resume.generation}:{}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
+    const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
   }
@@ -167,7 +180,8 @@ export class EnvironmentManager {
         job.authorize?.(); if (job.reason) return;
         const state = await this.engine.inspect(name(job), this.instance);
         if (!state?.running || state.health === 'unhealthy') throw new Error('Environment failed its runtime health check.');
-        if (state.health === 'healthy') { job.authorize?.(); if (job.reason) return; job.record.status = 'ready'; this.persist(job); return; }
+        if (state.health === 'healthy') { job.authorize?.(); if (job.reason) return; const retained=job.record.captured; job.record.status = 'ready'; delete job.record.captured;
+          try{this.persist(job);}catch(error){job.record.captured=retained;throw error;}return; }
         await new Promise(resolve => setTimeout(resolve, 200));
       }
       throw new Error('Environment readiness timed out.');

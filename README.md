@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, terminals and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, long-lived resumable terminal sessions and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -197,3 +197,7 @@ In Runtime, enter Command standard input before Run command. Shell, Node and Pyt
 ## Interactive terminal
 
 In Runtime, enable Interactive terminal mode before Run command. Use /bin/sh -i for a shell or python -u main.py for live prompts. The starting session can type, resize, interrupt and send EOF; members see output. Sessions are bounded to 60 seconds. See the [terminal design and code walkthrough](docs/44-interactive-terminal.md).
+
+## Resume captured runtime files
+
+After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes, /tmp and dependencies are not resumed. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).

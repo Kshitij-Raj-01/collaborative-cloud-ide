@@ -7,7 +7,7 @@ import type { EnvironmentManager } from './environments';
 
 export async function environmentRequest(request: IncomingMessage, response: ServerResponse, store: WorkspaceStore, environments: EnvironmentManager, identities: IdentityStore | undefined, collaboration?: { live: (room: string, id: string) => Y.Doc | undefined; removed: (room: string, id: string) => void }): Promise<boolean> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/environment(?:\/(start|stop|changes|import|discard|download|file))?$/.exec(url.pathname);
+  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/environment(?:\/(start|stop|resume|changes|import|discard|download|file))?$/.exec(url.pathname);
   if (!match) return false;
   if (!identities) throw new AccessError('Sign in to use workspace environments.');
   const actor = identities.fromCookie(request.headers.cookie); const room = match[1]; identities.require(room, actor.id, request.method !== 'GET');
@@ -38,6 +38,6 @@ export async function environmentRequest(request: IncomingMessage, response: Ser
     }
     environments.discard(room, body.generation); response.end(JSON.stringify({ environment: environments.status(room).environment })); return true;
   }
-  const environment = match[2] === 'start' ? environments.start(room, store.exportSnapshot(room), body.requestId, actor, authorize, body.runtime, body.writable) : environments.stop(room, body.generation, body.requestId, actor.id);
+  const environment = match[2] === 'resume' ? environments.resume(room,body.generation,body.requestId,actor,authorize) : match[2] === 'start' ? environments.start(room, store.exportSnapshot(room), body.requestId, actor, authorize, body.runtime, body.writable) : environments.stop(room, body.generation, body.requestId, actor.id);
   response.writeHead(202).end(JSON.stringify({ environment })); return true;
 }
