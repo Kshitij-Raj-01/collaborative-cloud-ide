@@ -601,6 +601,19 @@
     "evidence": "Strict raw-size/UTF-8/NUL validation, BOM/newline preservation, replacement confirmation, abort/token invalidation and download/load round-trip browser coverage. See docs/50-load-merge-draft.md."
   },
   {
+    "id": "FORMAT-JSON-001",
+    "milestone": "M1",
+    "title": "Format active JSON with whitespace-only batches, selection mapping and selective undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Token-preserving formatting, strict syntax/depth/size validation, no-op history, mapped backward selections, retained Yjs identities and offline collaboration coverage. See docs/51-format-json.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

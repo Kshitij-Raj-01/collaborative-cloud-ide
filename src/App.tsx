@@ -8,6 +8,7 @@ import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Particip
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
+import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
 import { CommandPalette } from './editor/CommandPalette';
@@ -246,6 +247,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
+  const formatActiveJson = () => {
+    const input=textarea.current;
+    if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected'||!/\.json$/i.test(file.name))return;
+    try{
+      const command=formatJson(model.value,selectionOf(input));applyCommand(command);
+      revealCaret(input,command.selection.direction==='backward'?command.selection.start:command.selection.end);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+  };
+
   const trimWhitespace = () => {
     const input = textarea.current;
     if (!input || composing.current) return;
@@ -349,6 +360,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     { id: 'edit.comment', label: 'Toggle line comment', keywords: 'comment uncomment selected lines', shortcut: 'Ctrl+/', enabled: canComment, disabledReason: !file ? 'Open a file' : !commentPrefix ? 'This file type has no line-comment command' : 'Wait for the editor', run: toggleComment },
     { id: 'edit.duplicateAbove', label: 'Duplicate lines above', keywords: 'copy current selected line block up', shortcut: 'Alt+Shift+↑', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('above') },
     { id: 'edit.duplicateBelow', label: 'Duplicate lines below', keywords: 'copy current selected line block down', shortcut: 'Alt+Shift+↓', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('below') },
+    { id: 'edit.formatJson', label: 'Format JSON', keywords: 'pretty print indent document current file', enabled: editReady && /\.json$/i.test(file?.name??''), disabledReason: 'Open a ready .json file', run: formatActiveJson },
     { id: 'edit.trimWhitespace', label: 'Trim trailing whitespace', keywords: 'cleanup remove spaces tabs line endings current file', enabled: editReady, disabledReason: 'Open a ready file', run: trimWhitespace },
     { id: 'edit.indent', label: 'Indent', keywords: 'tab spaces selected lines indentation', shortcut: 'Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection() },
     { id: 'edit.outdent', label: 'Outdent', keywords: 'shift tab decrease indentation selected lines', shortcut: 'Shift+Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection(true) },
