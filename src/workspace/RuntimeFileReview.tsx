@@ -8,13 +8,14 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
   const [open, setOpen] = useState(false), [revision, setRevision] = useState(0);
   const [review, setReview] = useState<RuntimeReview | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<Record<string, RuntimeChoice['version']>>(()=>Object.create(null));
+  const [downloadNotice,setDownloadNotice]=useState('');
   const [drafts,setDrafts]=useState<Record<string,string>>(()=>Object.create(null));
   const [compareRevision,setCompareRevision] = useState(0);
   const [showDiff,setShowDiff] = useState(false);
   const [path, setPath] = useState<string | null>(null), [comparison, setComparison] = useState<RuntimeComparison | null>(null), [compareError,setCompareError] = useState('');
   const endpoint = `${apiBase}/api/workspaces/${room}/environment`;
   useEffect(() => {
-    setReview(null); setError(''); setChoices(Object.create(null)); setDrafts(Object.create(null)); setPath(null); setComparison(null); setShowDiff(false); if (!open) return;
+    setReview(null); setError(''); setDownloadNotice(''); setChoices(Object.create(null)); setDrafts(Object.create(null)); setPath(null); setComparison(null); setShowDiff(false); if (!open) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -57,6 +58,18 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Runtime file operation failed.'); }
     finally { setBusy(false); }
   };
+  const downloadDraft = (path:string) => {
+    setError(''); setDownloadNotice('');
+    let url:string|undefined;
+    try {
+      const text=mergedRuntimeText(drafts[path]??'');
+      const blob=new Blob([text],{type:'text/plain;charset=utf-8'});
+      url=URL.createObjectURL(blob);
+      const link=document.createElement('a');link.href=url;link.download=`${path.split('/').at(-1)}.merged.txt`;link.click();
+      setDownloadNotice(`Draft download started for ${path}. Editor and runtime files have not changed.`);
+    } catch(reason) { setError(reason instanceof Error?reason.message:'Could not download merged draft.'); }
+    finally { if(url){const downloadUrl=url;setTimeout(()=>URL.revokeObjectURL(downloadUrl),1000);} }
+  };
   const unresolved = review?.changes.some(item=>item.conflict && !choices[item.path]);
   return <section aria-label="Runtime file changes">
     <h3>Captured runtime files</h3>
@@ -71,6 +84,7 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
         </select></label>
         {choices[item.path]==='merged'&&<label>Merged text for {item.path}<textarea aria-label={`Merged text for ${item.path}`} rows={5} value={drafts[item.path]??''} disabled={busy} spellCheck={false} onChange={event=>setDrafts(current=>Object.assign(Object.create(null),current,{[item.path]:event.target.value}))}/><span>{new TextEncoder().encode((drafts[item.path]??'').replace(/\r\n?/g,'\n')).length} / 102400 UTF-8 bytes · Whole-file replacement; empty text creates an empty file.</span></label>}
 
+        {choices[item.path]==='merged'&&<button className="text-button" disabled={busy} onClick={()=>downloadDraft(item.path)}>Download merged draft for {item.path}</button>}
         <button className="text-button" disabled={busy} onClick={()=>{setComparison(null);setPath(item.path);setCompareRevision(value=>value+1);}}>Compare {item.path}</button>
       </li>)}</ul>
       {!review.changes.length && !review.error && <p>No runtime file changes.</p>}
@@ -83,7 +97,8 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
           {showDiff&&<><RuntimeLineDiff key={`editor:${path}:${comparison.revision}`} label="Original to editor differences" before={comparison.baseline} after={comparison.editor}/><RuntimeLineDiff key={`runtime:${path}:${comparison.revision}`} label="Original to runtime differences" before={comparison.baseline} after={comparison.runtime}/></>}
         </>}
       </section>}
-      <p className="library-description">Merged drafts stay in this review only. Refresh, closing Runtime or changing the active editor view discards those drafts. Import finishes this review, including skipped runtime versions. Download the runtime ZIP first to retain them.</p>
+      {downloadNotice&&<p role="status">{downloadNotice}</p>}
+      <p className="library-description">Merged drafts stay in this review only. Refresh, closing Runtime or changing the active editor view discards those drafts. Use Download merged draft to keep a plain-text copy before leaving. Import finishes this review, including skipped runtime versions. Download the runtime ZIP first to retain them.</p>
       <button className="save-button" disabled={busy || !!unresolved || !!review.error} onClick={() => void act('import')}>Import reviewed changes</button>
     </>}
     {!environment.captureError && <button className="text-button" disabled={busy} onClick={() => void act('download')}>Download runtime ZIP</button>}

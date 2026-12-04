@@ -213,3 +213,7 @@ In runtime file review, choose Compare, then Show line differences to see number
 ## Review every difference row
 
 Line comparisons now offer Show all unchanged lines and previous/next pages for large results. Every page stays bounded to 400 rows; file changes reset navigation. See the [comparison navigation guide and walkthrough](docs/48-runtime-diff-navigation.md).
+
+## Keep a merged draft before leaving
+
+Choose Download merged draft beside a merged-text field to save a UTF-8 .merged.txt copy before refreshing or closing review. This leaves editor/runtime files unchanged. See the [draft download guide and walkthrough](docs/49-download-merge-draft.md).

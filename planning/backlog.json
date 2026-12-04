@@ -577,6 +577,18 @@
     "evidence": "Independent comparison pagination and context state, exact row continuity, safe page clamping, 400-row render cap, path/revision reset and real Docker/mobile coverage. See docs/48-runtime-diff-navigation.md."
   },
   {
+    "id": "RUNTIME-DRAFT-DOWNLOAD-001",
+    "milestone": "M4",
+    "title": "Download validated merged-text drafts without importing or altering shared source",
+    "status": "done",
+    "requirements": [
+      "FR-09",
+      "FR-12",
+      "FR-13"
+    ],
+    "evidence": "Local UTF-8 plain-text Blob download, file-specific name, shared validation, empty/Unicode byte verification and stale-review draft rescue. See docs/49-download-merge-draft.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
