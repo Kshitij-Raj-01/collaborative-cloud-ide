@@ -217,3 +217,7 @@ Line comparisons now offer Show all unchanged lines and previous/next pages for 
 ## Keep a merged draft before leaving
 
 Choose Download merged draft beside a merged-text field to save a UTF-8 .merged.txt copy before refreshing or closing review. This leaves editor/runtime files unchanged. See the [draft download guide and walkthrough](docs/49-download-merge-draft.md).
+
+## Load a saved merged draft
+
+Use Load merged draft beside a merged-text field to bring a UTF-8 draft back into the current review. Existing drafts require replacement confirmation; shared files still change only through explicit guarded import. See the [draft loading guide and walkthrough](docs/50-load-merge-draft.md).

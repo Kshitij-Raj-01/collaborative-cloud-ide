@@ -40,3 +40,5 @@ Run npm run check, npm run build and npm run test:environment. Full CI retains e
 ## Remaining work
 
 Durable or collaborative draft storage, bundled multi-draft export and a guarded restore flow remain open. This feature downloads one validated plain-text draft at a time.
+
+Saved draft text can now be loaded into a fresh review; see the [draft loading extension](50-load-merge-draft.md).
