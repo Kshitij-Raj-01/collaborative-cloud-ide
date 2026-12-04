@@ -189,3 +189,7 @@ Enable Writable runtime files before starting an environment. After commands fin
 ## Resolve runtime conflicts
 
 Runtime file review now supports Compare plus Keep editor/Use runtime per changed path. Import combines your choices atomically and still rejects stale reviews or inconsistent folder choices. See the [conflict-resolution guide and walkthrough](docs/42-runtime-conflict-resolution.md).
+
+## Supply input to workspace commands
+
+In Runtime, enter Command standard input before Run command. Shell, Node and Python commands receive up to 2048 normalized UTF-8 bytes followed by EOF. Raw input is omitted from shared history. See the [command-input guide and walkthrough](docs/43-workspace-command-input.md).

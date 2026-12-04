@@ -5,7 +5,7 @@ import { PROXY_VARIABLES } from './container-policy';
 export type CommandTarget = { name: string; instance: string; generation: string; sourceHash: string; writable?: boolean };
 export type DockerExec = { id: string; containerId: string };
 export interface CommandEngine {
-  create(target: CommandTarget, command: string): Promise<DockerExec>;
+  create(target: CommandTarget, command: string, stdin?: string): Promise<DockerExec>;
   start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void): Promise<void>;
   inspect(exec: DockerExec): Promise<{ running: boolean; exitCode: number | null }>;
 }
@@ -77,14 +77,20 @@ class DockerApi {
     });
   }
 }
+// Input is data in a separate argv slot, never interpolated into shell source.
+// Use a bounded private tmpfs file to deliver EOF without changing Engine transport.
+export function commandArguments(command: string, stdin = ''): string[] {
+  if (!stdin) return ['/bin/sh','-c',command];
+  return ['/bin/sh','-c', 'mask=$(umask); umask 077; input=$(mktemp /tmp/coderoom-input.XXXXXX) || exit 125; trap \'rm -f "$input"\' EXIT; if ! printf "%s" "$1" | base64 -d > "$input"; then exit 125; fi; umask "$mask"; /bin/sh -c "$2" < "$input"; result=$?; exit "$result"', 'coderoom-input', Buffer.from(stdin,'utf8').toString('base64'), command];
+}
 export class CommandDocker implements CommandEngine {
   private api?: DockerApi;
   private client() { return this.api ??= new DockerApi(); }
-  async create(target: CommandTarget, command: string): Promise<DockerExec> {
+  async create(target: CommandTarget, command: string, stdin?: string): Promise<DockerExec> {
     const api = this.client(); const container = await api.call(`/containers/${encodeURIComponent(target.name)}/json`);
     if (!hex.test(container.Id) || container.Config?.Labels?.['com.coderoom.instance'] !== target.instance || !container.State?.Running || container.State.Health?.Status !== 'healthy') throw new Error('Command environment ownership/readiness could not be verified.');
     if ((container.Config.Env ?? []).some((entry: string) => PROXY_VARIABLES.some(key => entry.startsWith(`${key}=`) && entry !== `${key}=`))) throw new Error('Restart the environment to apply proxy isolation before running commands.');
-    const result = await api.call(`/containers/${container.Id}/exec`, { AttachStdin: false, AttachStdout: true, AttachStderr: true, Tty: false, User: '1000:1000', WorkingDir: '/workspace', Cmd: ['/bin/sh', '-c', command] });
+    const result = await api.call(`/containers/${container.Id}/exec`, { AttachStdin: false, AttachStdout: true, AttachStderr: true, Tty: false, User: '1000:1000', WorkingDir: '/workspace', Cmd: commandArguments(command, stdin) });
     if (!result || typeof result.Id !== 'string' || !hex.test(result.Id)) throw new Error('Invalid Docker exec ID.');
     return { id: result.Id, containerId: container.Id };
   }

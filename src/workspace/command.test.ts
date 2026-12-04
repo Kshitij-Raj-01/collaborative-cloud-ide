@@ -5,14 +5,15 @@ import { randomUUID } from 'node:crypto';
 import { EnvironmentManager } from '../../server/environments';
 import type { EnvironmentEngine } from '../../server/environment-docker';
 import { CommandManager } from '../../server/commands';
-import { DockerOutput, type CommandEngine, type CommandTarget, type DockerExec } from '../../server/command-docker';
+import { DockerOutput, commandArguments, type CommandEngine, type CommandTarget, type DockerExec } from '../../server/command-docker';
 import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, commandActive } from './command';
 const root = resolve('work/command-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'session-a', legacyOwner: false };
 class ExecEngine implements CommandEngine {
   count = 0; hold = false; code = 0; chunks: { stream: 'stdout' | 'stderr'; data: Buffer }[] = [{ stream: 'stdout', data: Buffer.from('hello') }];
   targets = new Map<string, string>(); waiting = new Map<string, () => void>();
-  async create(target: CommandTarget) { const id = (++this.count).toString(16).padStart(64, '0'); this.targets.set(id, target.name); return { id, containerId: 'a'.repeat(64) }; }
+  inputs: string[] = [];
+  async create(target: CommandTarget, _command: string, stdin = '') { this.inputs.push(stdin); const id = (++this.count).toString(16).padStart(64, '0'); this.targets.set(id, target.name); return { id, containerId: 'a'.repeat(64) }; }
   async start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) { const wait = this.hold ? new Promise<void>(resolve => this.waiting.set(exec.id, resolve)) : Promise.resolve(); for (const chunk of this.chunks) output(chunk.stream, chunk.data); await wait; }
   async inspect() { return { running: false, exitCode: this.code }; }
   release(name?: string) { for (const [id, done] of this.waiting) if (!name || this.targets.get(id) === name) { this.waiting.delete(id); done(); } }
@@ -106,4 +107,19 @@ it('restores all retained command results in order without executing history aft
     await vi.waitFor(() => expect(restored.status('test-room').recovering).toBe(false));
     expect(restored.status('test-room').history.map(item => item.id)).toEqual([second.id, first.id]); expect(restored.result('test-room', first.id).stdout).toBe('hello'); expect(engine.count).toBe(2);
   } finally { await restored.shutdown(); }
+});
+
+it('captures normalized command input privately, enforces UTF-8 bounds and retries original input after restart',async()=>{
+  const {commands,environments,engine,directory,generation}=await setup();const request=randomUUID();
+  for(const input of [null,42,'é'.repeat(1025)]) expect(()=>commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},input)).toThrow();expect(engine.count).toBe(0);
+  const first=commands.start('test-room',generation,'cat',request,actor,()=>{},'héllo\r\nworld');await finished(commands);
+  expect(engine.inputs).toEqual(['héllo\nworld']);expect(commands.result('test-room',first.id)).not.toHaveProperty('stdin');expect(commands.status('test-room').history[0]).not.toHaveProperty('stdin');
+  expect(JSON.parse(readFileSync(join(directory,'_commands',`${first.id}.json`),'utf8')).stdin).toBe('héllo\nworld');
+  expect(commands.start('test-room',generation,'cat',request,actor,()=>{},'changed').id).toBe(first.id);expect(engine.count).toBe(1);
+  await commands.shutdown();const restored=new CommandManager(directory,environments,engine);try{await vi.waitFor(()=>expect(restored.status('test-room').recovering).toBe(false));expect(restored.start('test-room',generation,'cat',request,actor,()=>{},'changed again').id).toBe(first.id);expect(engine.count).toBe(1);}finally{await restored.shutdown();}
+});
+it('keeps command and input in separate literal argv fields and preserves the empty-input path',()=>{
+  expect(commandArguments('cat')).toEqual(['/bin/sh','-c','cat']);
+  const text='$(touch /workspace/unwanted); \"héllo\"\n';const command='cat; exit 7',args=commandArguments(command,text);
+  expect(args.at(-1)).toBe(command);expect(Buffer.from(args.at(-2)!,'base64').toString('utf8')).toBe(text);expect(args[2]).not.toContain(text);expect(args[2]).not.toContain(command);expect(args[2]).toContain('umask "$mask"');expect(args[2]).toContain('trap');
 });

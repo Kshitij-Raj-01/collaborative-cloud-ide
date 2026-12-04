@@ -94,3 +94,30 @@ it('prioritizes cancellation over capture for active writable commands', async (
   expect(environments.status('test-room').environment?.captureError).toContain('skipped file capture');
   expect(environments.generationStopped('test-room',generation)).toBe(true);
 },30000);
+
+it.each(['node','python'] as const)('delivers finite Unicode input to %s commands with EOF, literal bytes and private temporary cleanup',async runtime=>{
+  const {commands,environments,generation}=await setup(false,runtime);
+  const launch=(command:string,stdin:string)=>commands.start('test-room',generation,command,randomUUID(),actor,()=>{},stdin);
+  const program=runtime==='python' ? `python -I -B -u -c 'import sys; print(input()+"|"+input()); print(repr(sys.stdin.read()))'` : `node -e 'console.log(JSON.stringify(require("node:fs").readFileSync(0,"utf8")))'`;
+  launch(program,'héllo\r\nworld');let result=await finished(commands);expect(result.status).toBe('succeeded');expect(result.stdout).toBe(runtime==='python'?"héllo|world\n''\n":JSON.stringify('héllo\nworld')+'\n');
+  const literal='$(touch /tmp/coderoom-injected); \"quoted\"\n';launch('cat; printf problem >&2; exit 7',literal);result=await finished(commands);expect(result.exitCode).toBe(7);expect(result.stdout).toBe(literal);expect(result.stderr).toBe('problem');
+  launch('test ! -e /tmp/coderoom-injected && test -z "$(find /tmp -maxdepth 1 -name \"coderoom-input.*\" -print)" && printf clean','');expect((await finished(commands)).stdout).toBe('clean');
+  launch('exit 0','x'.repeat(2048));expect((await finished(commands)).status).toBe('succeeded');
+  launch(runtime==='python'?`python -I -c 'import sys; print(repr(sys.stdin.read()))'`:`node -e 'console.log(JSON.stringify(require("node:fs").readFileSync(0,"utf8")))'`,'');expect((await finished(commands)).status).toBe('succeeded');
+  launch('read value; printf "%s" "$value"','shell input\n');expect((await finished(commands)).stdout).toBe('shell input');
+  launch('umask','');const mask=(await finished(commands)).stdout;launch('umask','data');expect((await finished(commands)).stdout).toBe(mask);
+  launch(runtime==='python'?`python -I -c 'import os; print(oct(os.fstat(0).st_mode & 511))'`:`node -e 'console.log((require("node:fs").fstatSync(0).mode & 511).toString(8))'`,'private');expect((await finished(commands)).stdout.trim()).toBe(runtime==='python'?'0o600':'600');
+  expect(environments.status('test-room').environment?.status).toBe('ready');
+},60000);
+
+it('retains foreground, output and cancellation limits for commands with supplied input',async()=>{
+  const {commands,environments,generation}=await setup();
+  const first=commands.start('test-room',generation,'cat >/dev/null; printf started; sleep 30',randomUUID(),actor,()=>{},'input');
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain('started'),{timeout:10000});commands.cancel('test-room',first.id);expect((await finished(commands)).status).toBe('cancelled');
+  const next=()=>environments.start('test-room',{entries:[],contents:{}},randomUUID(),actor,()=>{});
+  let environment=next();await vi.waitFor(()=>expect(environments.status('test-room').environment?.status).toBe('ready'),{timeout:25000});
+  commands.start('test-room',environment.generation,'cat >/dev/null; sleep 30',randomUUID(),actor,()=>{},'input');expect((await finished(commands)).status).toBe('timed_out');
+  environment=next();await vi.waitFor(()=>expect(environments.status('test-room').environment?.status).toBe('ready'),{timeout:25000});
+  commands.start('test-room',environment.generation,`cat >/dev/null; node -e 'while(true)process.stdout.write("x".repeat(4096))'`,randomUUID(),actor,()=>{},'input');
+  const result=await finished(commands);expect(result.status).toBe('output_limit');expect(Buffer.byteLength(result.stdout)).toBe(65536);expect(environments.generationStopped('test-room',environment.generation)).toBe(true);
+},90000);

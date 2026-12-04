@@ -153,3 +153,7 @@ Run `npm run check`, `npm run build`, `npm run test:runtime` and `npm run test:c
 Model cases cover byte-fragmented frames, truncation, UTF-8, persisted retries, verified exits, active-work exclusion, cancel/time/output bounds, failed cleanup, history safety and session revocation after history clearing. Real Docker cases verify actual exits/output, scratch retention, complete cancellation, configured-proxy isolation including PID 1, foreground timeout/output limits, and recovery after killing a controller during an active command. Browser cases cover owner/member permissions, live shared output, unchanged editor source, mobile/desktop layouts, stale cancellation, lost-response retry without duplicate side effects, literal HTML output, removed-member reads, clear semantics and background-session logout.
 
 This teaches process vs transport completion, framed streams, generation fencing, authorization over detached work, idempotency, and failure-aware cleanup. Interactive stdin/PTY, terminal emulation, writable filesystem reconciliation, dependencies, app serving and preview routing remain future work. RUNTIME-001 remains open for that full environment.
+
+## Finite input update
+
+Commands now support pre-supplied bounded stdin; see the [workspace command input guide](43-workspace-command-input.md). Live keyboard input and a PTY remain deferred.
