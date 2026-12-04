@@ -1,12 +1,16 @@
 import { execFile } from 'node:child_process';
+import type { Socket } from 'node:net';
 import { request } from 'node:http';
 import { PROXY_VARIABLES } from './container-policy';
 
 export type CommandTarget = { name: string; instance: string; generation: string; sourceHash: string; writable?: boolean };
-export type DockerExec = { id: string; containerId: string };
+export type DockerExec = { id: string; containerId: string; interactive?: boolean };
 export interface CommandEngine {
-  create(target: CommandTarget, command: string, stdin?: string): Promise<DockerExec>;
+  create(target: CommandTarget, command: string, stdin?: string, interactive?: boolean): Promise<DockerExec>;
   start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void): Promise<void>;
+  inputReady?(exec: DockerExec): boolean;
+  input?(exec: DockerExec, text: string): Promise<void>;
+  resize?(exec: DockerExec, columns: number, rows: number): Promise<void>;
   inspect(exec: DockerExec): Promise<{ running: boolean; exitCode: number | null }>;
 }
 const hex = /^[a-f0-9]{64}$/;
@@ -49,6 +53,23 @@ export class DockerOutput {
 
 class DockerApi {
   private readonly socket = localDockerSocket();
+  async terminal(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void, connected: (socket: Socket) => void) {
+    const socketPath = await this.socket, payload = JSON.stringify({ Detach:false,Tty:true,ConsoleSize:[24,80] });
+    return new Promise<void>((resolve,reject)=>{
+      let stream: Socket | undefined, settled = false, ended = false;
+      const req = request({socketPath,path:`/exec/${exec.id}/start`,method:'POST',agent:false,headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload),Connection:'Upgrade',Upgrade:'tcp'}});
+      const finish = (error?: Error) => { if(settled) return; settled=true;clearTimeout(timer);if(error){stream?.destroy();reject(error);}else resolve(); };
+      const timer=setTimeout(()=>{stream?.destroy();req.destroy();finish(new Error('Terminal transport exceeded its control timeout.'));},70000);
+      req.on('error',finish);req.on('response',response=>{response.resume();finish(new Error(`Terminal upgrade failed (${response.statusCode}).`));});
+      req.on('upgrade',(response,socket,head)=>{
+        stream=socket;
+        if(response.statusCode!==101){socket.destroy();finish(new Error('Invalid terminal upgrade.'));return;}
+        const data=(bytes:Buffer)=>{try{output('stdout',Buffer.from(bytes));}catch(error){finish(error instanceof Error?error:new Error('Terminal output failed.'));}};
+        socket.on('error',finish);socket.on('data',data);socket.on('end',()=>{ended=true;finish();});socket.on('close',()=>{if(!ended)finish(new Error('Terminal transport was interrupted.'));});
+        connected(socket);if(head.length)data(head);
+      });req.end(payload);
+    });
+  }
   async call(path: string, body?: unknown, output?: (stream: 'stdout' | 'stderr', bytes: Buffer) => void): Promise<any> {
     const socketPath = await this.socket; const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
@@ -85,16 +106,23 @@ export function commandArguments(command: string, stdin = ''): string[] {
 }
 export class CommandDocker implements CommandEngine {
   private api?: DockerApi;
+  private readonly terminals = new Map<string,{socket:Socket;containerId:string}>();
   private client() { return this.api ??= new DockerApi(); }
-  async create(target: CommandTarget, command: string, stdin?: string): Promise<DockerExec> {
+  async create(target: CommandTarget, command: string, stdin?: string, interactive = false): Promise<DockerExec> {
     const api = this.client(); const container = await api.call(`/containers/${encodeURIComponent(target.name)}/json`);
     if (!hex.test(container.Id) || container.Config?.Labels?.['com.coderoom.instance'] !== target.instance || !container.State?.Running || container.State.Health?.Status !== 'healthy') throw new Error('Command environment ownership/readiness could not be verified.');
     if ((container.Config.Env ?? []).some((entry: string) => PROXY_VARIABLES.some(key => entry.startsWith(`${key}=`) && entry !== `${key}=`))) throw new Error('Restart the environment to apply proxy isolation before running commands.');
-    const result = await api.call(`/containers/${container.Id}/exec`, { AttachStdin: false, AttachStdout: true, AttachStderr: true, Tty: false, User: '1000:1000', WorkingDir: '/workspace', Cmd: commandArguments(command, stdin) });
+    const result = await api.call(`/containers/${container.Id}/exec`, { AttachStdin: interactive, AttachStdout: true, AttachStderr: true, Tty: interactive, User: '1000:1000', WorkingDir: '/workspace', Cmd: commandArguments(command, stdin) });
     if (!result || typeof result.Id !== 'string' || !hex.test(result.Id)) throw new Error('Invalid Docker exec ID.');
-    return { id: result.Id, containerId: container.Id };
+    return { id: result.Id, containerId: container.Id, interactive };
   }
-  async start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) { await this.client().call(`/exec/${exec.id}/start`, { Detach: false, Tty: false }, output); }
+  async start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) {
+    if(!exec.interactive){await this.client().call(`/exec/${exec.id}/start`,{Detach:false,Tty:false},output);return;}
+    try{await this.client().terminal(exec,output,socket=>this.terminals.set(exec.id,{socket,containerId:exec.containerId}));}finally{this.terminals.get(exec.id)?.socket.destroy();this.terminals.delete(exec.id);}
+  }
+  inputReady(exec: DockerExec){const value=this.terminals.get(exec.id);return !!value && value.containerId===exec.containerId && !value.socket.destroyed && value.socket.writable;}
+  async input(exec: DockerExec,text:string){if(!this.inputReady(exec))throw new Error('Terminal input is not connected.');await new Promise<void>((resolve,reject)=>this.terminals.get(exec.id)!.socket.write(text,'utf8',error=>error?reject(error):resolve()));}
+  async resize(exec: DockerExec,columns:number,rows:number){if(!this.inputReady(exec))throw new Error('Terminal input is not connected.');await this.client().call(`/exec/${exec.id}/resize?h=${rows}&w=${columns}`,{});}
   async inspect(exec: DockerExec) {
     const result = await this.client().call(`/exec/${exec.id}/json`);
     if (result.ID !== exec.id || result.ContainerID !== exec.containerId || typeof result.Running !== 'boolean' || (result.ExitCode !== null && (!Number.isInteger(result.ExitCode) || result.ExitCode < 0 || result.ExitCode > 255))) throw new Error('Docker exec result could not be verified.');

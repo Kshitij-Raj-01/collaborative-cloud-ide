@@ -57,10 +57,10 @@ it('enforces actual foreground time and output budgets by terminating the genera
   expect(result.status).toBe('output_limit'); expect(Buffer.byteLength(result.stdout)).toBe(65536); expect(result.error).toBe(''); expect(environments.generationStopped('test-room', next.generation)).toBe(true);
 }, 60000);
 
-it('reconciles a killed command controller and never re-executes the interrupted request', async () => {
+it.each([false,true])('reconciles a killed command controller (interactive=%s) without re-executing interrupted input', async interactive => {
   const directory = mkdtempSync(join(root, 'crash-')); let child: ChildProcess | undefined; let recovered = false;
   try {
-    child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/command-recovery-child.ts', directory], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '', error = '';
+    child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/command-recovery-child.ts', directory, interactive ? 'terminal' : 'finite'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '', error = '';
     child.stdout?.on('data', bytes => { output += bytes; }); child.stderr?.on('data', bytes => { error += bytes; });
     await vi.waitFor(() => { if (child?.exitCode !== null) throw new Error(error); expect(output).toContain('"id"'); }, { timeout: 25000 }); const previous = JSON.parse(output.trim().split('\n')[0]);
     const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;
@@ -120,4 +120,31 @@ it('retains foreground, output and cancellation limits for commands with supplie
   environment=next();await vi.waitFor(()=>expect(environments.status('test-room').environment?.status).toBe('ready'),{timeout:25000});
   commands.start('test-room',environment.generation,`cat >/dev/null; node -e 'while(true)process.stdout.write("x".repeat(4096))'`,randomUUID(),actor,()=>{},'input');
   const result=await finished(commands);expect(result.status).toBe('output_limit');expect(Buffer.byteLength(result.stdout)).toBe(65536);expect(environments.generationStopped('test-room',environment.generation)).toBe(true);
+},90000);
+
+it.each(['node','python'] as const)('supports live %s PTY input, resize, EOF and verified exit',async runtime=>{
+  const {commands,environments,generation}=await setup(false,runtime);
+  const program=runtime==='python'?`python -I -u -c 'import sys; print("READY",flush=True); print("NAME:"+input()); print("TAIL:"+sys.stdin.read())'`:`node -e 'console.log("READY"); let text=""; process.stdin.on("data",x=>text+=x); process.stdin.on("end",()=>console.log("DONE:"+text))'`;
+  const job=commands.start('test-room',generation,program,randomUUID(),actor,()=>{},'',true);
+  await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true),{timeout:10000});
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain('READY'),{timeout:10000});
+  await commands.resize('test-room',job.id,100,30,actor);expect(commands.result('test-room',job.id)).toMatchObject({columns:100,rows:30});
+  const message=randomUUID();await commands.input('test-room',job.id,message,'héllo 🌍\r',actor);await commands.input('test-room',job.id,message,'héllo 🌍\r',actor);
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain(runtime==='python'?'NAME:héllo 🌍':'héllo 🌍'),{timeout:10000});
+  await commands.input('test-room',job.id,randomUUID(),'\x04',actor);
+  const result=await finished(commands);expect(result.status).toBe('succeeded');expect(result.exitCode).toBe(0);expect(result.stdout).toContain(runtime==='python'?'TAIL:':'DONE:héllo 🌍');expect(result.stderr).toBe('');expect(result.interactive).toBe(true);expect(environments.status('test-room').environment?.status).toBe('ready');
+},30000);
+it('delivers Ctrl+C without killing the environment and stops the generation on terminal output overflow',async()=>{
+  const {commands,environments,generation}=await setup();const job=commands.start('test-room',generation,`node -e 'console.log("READY");setInterval(()=>{},1000)'`,randomUUID(),actor,()=>{},'',true);
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain('READY'),{timeout:10000});await commands.input('test-room',job.id,randomUUID(),'\x03',actor);
+  const result=await finished(commands);expect(result.status).toBe('failed');expect(result.exitCode).not.toBe(0);expect(environments.status('test-room').environment?.status).toBe('ready');
+  commands.start('test-room',generation,`node -e 'while(true)process.stdout.write("x".repeat(4096))'`,randomUUID(),actor,()=>{},'',true);
+  const flood=await finished(commands);expect(flood.status).toBe('output_limit');expect(Buffer.byteLength(flood.stdout)).toBeLessThanOrEqual(65536);expect(environments.generationStopped('test-room',generation)).toBe(true);
+},30000);
+
+it('enforces the real 60-second terminal deadline and closes its owned generation',async()=>{
+  const {commands,environments,generation}=await setup();commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);
+  await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true),{timeout:10000});
+  await vi.waitFor(()=>expect(commands.status('test-room').command?.status).toBe('timed_out'),{timeout:70000});
+  expect(environments.generationStopped('test-room',generation)).toBe(true);
 },90000);

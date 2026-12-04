@@ -53,3 +53,5 @@ The [Node environment lifecycle](19-workspace-runtime-lifecycle.md) adds session
 [Workspace commands](20-workspace-commands.md) use private local Docker IPC, verified exec IDs, generation-wide cancellation and session guards that survive history clearing. Container proxy defaults are explicitly blanked before project execution.
 
 The [writable runtime text flow](41-runtime-file-sync.md) adds an opt-in 16-MiB working tmpfs while keeping the host source bind read-only. Owner-only stopped captures are validated and retained for three-way review; import requires an unchanged reviewed editor revision. No archive is extracted onto the host.
+
+The [interactive terminal](44-interactive-terminal.md) restricts live PTY control to the starting owner session. Other sessions are read-only viewers. Input is bounded and receipt-deduplicated; 60-second, output and session limits trigger generation cleanup. Clipboard/navigation terminal features are disabled.

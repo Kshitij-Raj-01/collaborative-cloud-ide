@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy,Suspense,useEffect, useRef, useState } from 'react';
 import { runInput, RUN_INPUT_BYTES } from './run';
 import { apiBase } from '../account/client';
 import { commandActive, type CommandView, type CommandSummary } from './command';
 import type { EnvironmentView } from './environment';
 
-type State = { command: CommandView | null; history: CommandSummary[]; owner: boolean; recovering: boolean; recoveryError: string };
-type Pending = { stdin: string; command: string; generation: string; requestId: string };
+const InteractiveTerminal=lazy(()=>import('./InteractiveTerminal'));
+type State = { inputReady?:boolean; command: CommandView | null; history: CommandSummary[]; owner: boolean; recovering: boolean; recoveryError: string };
+type Pending = { interactive:boolean; stdin: string; command: string; generation: string; requestId: string };
 export function CommandPanel({ room, environment, owner }: { room: string; environment: EnvironmentView | null; owner: boolean }) {
   const [state, setState] = useState<State | null>(null); const [text, setText] = useState(''); const [busy, setBusy] = useState(false);
+  const [interactive,setInteractive]=useState(false);
   const [stdin,setStdin] = useState('');
   const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState(''); const [retry, setRetry] = useState(false);
   const pending = useRef<Pending | null>(null); const controller = useRef<AbortController | null>(null); const mutating = useRef(false); const generation = useRef(0);
@@ -47,11 +49,11 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
     if (action === 'clear' && !confirm('Clear saved commands and output? This ends retry protection for those requests. Workspace files and the environment stay available.')) return;
     mutating.current = true; ++generation.current; setBusy(true); setError('');
     try {
-      if (action === 'run') { pending.current ??= { stdin: runInput(stdin), command: text, generation: environment!.generation, requestId: crypto.randomUUID() }; setRetry(true); }
+      if (action === 'run') { pending.current ??= { interactive, stdin: interactive?'':runInput(stdin), command: text, generation: environment!.generation, requestId: crypto.randomUUID() }; setRetry(true); }
       const response = await fetch(action === 'run' ? endpoint : `${endpoint}/${action}`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'run' ? pending.current : action === 'cancel' ? { commandId: state?.command?.id } : {}), signal: AbortSignal.any([controller.current!.signal, AbortSignal.timeout(15000)]) });
       const result = await response.json();
       if (!response.ok) { if (action === 'run' && response.status < 500) { pending.current = null; setRetry(false); } throw new Error(result.error ?? 'Command request failed.'); }
-      if (!controller.current?.signal.aborted) { setState(current => current ? { ...current, command: result.command, ...(action === 'clear' ? { history: [] } : {}) } : current); if (action === 'run' || action === 'clear') { pending.current = null; setRetry(false); setSelectedId(null); setReviewed(null); } }
+      if (!controller.current?.signal.aborted) { setState(current => current ? { ...current, inputReady:false, command: result.command, ...(action === 'clear' ? { history: [] } : {}) } : current); if (action === 'run' || action === 'clear') { pending.current = null; setRetry(false); setSelectedId(null); setReviewed(null); } }
     } catch (reason) { if (!controller.current?.signal.aborted) setError(reason instanceof Error ? reason.message : 'Command request failed.'); }
     finally { mutating.current = false; setBusy(false); }
   };
@@ -60,11 +62,12 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
   const command = reviewing ? (reviewed?.id === selectedId ? reviewed : null) : latest; const canRun = owner && state?.owner && environment?.status === 'ready' && !state.recovering && !state.recoveryError;
   return <section className="workspace-commands" aria-label="Workspace commands">
     <h3>Commands</h3>
-    <p className="library-description">Non-interactive shell · 10-second foreground budget · 64 KiB output. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
+    <p className="library-description">Finite commands: 10 seconds. Interactive terminals: 60 seconds. Both have 64 KiB output limits. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {owner && state?.owner ? <form className="file-form" onSubmit={event => { event.preventDefault(); void submit('run'); }}>
-      <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder={environment?.runtime === 'python' ? 'python -E -s -B -u main.py' : 'node main.ts'} disabled={busy || retry} /></label>
-      <label>Command standard input<textarea aria-label="Command standard input" value={stdin} onChange={event=>setStdin(event.target.value)} rows={3} placeholder="Optional input sent before execution, then EOF" disabled={busy || retry} /></label>
+      <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder={interactive ? '/bin/sh -i' : environment?.runtime === 'python' ? 'python -E -s -B -u main.py' : 'node main.ts'} disabled={busy || retry} /></label>
+      <label><input type="checkbox" aria-label="Interactive terminal mode" checked={interactive} disabled={busy||retry||active} onChange={event=>setInteractive(event.target.checked)}/> Interactive terminal mode (60 seconds; live keystrokes)</label>
+      <label>Command standard input<textarea aria-label="Command standard input" value={stdin} onChange={event=>setStdin(event.target.value)} rows={3} placeholder="Optional input sent before execution, then EOF" disabled={busy || retry || interactive} /></label>
       <p className="library-description">{new TextEncoder().encode(stdin.replace(/\r\n?/g,'\n')).length} / {RUN_INPUT_BYTES} UTF-8 bytes. Captured with this request; a program can print input into shared output.</p>
       <div className="runtime-controls"><button className="save-button" type="submit" disabled={!canRun || active || busy || retry || !text.trim()}>Run command</button>
         {retry && <button className="text-button" type="button" disabled={busy} onClick={() => void submit('run')}>Retry command</button>}
@@ -80,12 +83,13 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
     </label>}
     {reviewing && <p role="status" data-testid="command-review-status">{reviewError || (command ? `Earlier command · ${command.status.replaceAll('_', ' ')}${command.exitCode !== null ? ` · Exit ${command.exitCode}` : ''}` : 'Loading earlier command...')}</p>}
     {command && <div className="run-output command-output"><div className="run-details"><code>{command.command}</code><p>{command.writable ? 'Base snapshot' : 'Snapshot'} {command.sourceHash.slice(0, 12)} · {new Date(command.createdAt).toLocaleString()}</p></div>
+      {command.interactive&&<Suspense fallback={<p>Loading terminal...</p>}><InteractiveTerminal key={command.id} room={room} command={command} canInput={!!state?.inputReady&&command.status==='running'&&command.id===latest?.id&&!busy&&!retry}/></Suspense>}
       {command.stdout && <pre aria-label="Command standard output">{command.stdout}</pre>}{command.stderr && <pre className="run-stderr" aria-label="Command standard error">{command.stderr}</pre>}
       {command.error && <p role="alert" className="file-error">{command.error}</p>}
       {!command.stdout && !command.stderr && !command.error && <p>{commandActive(command.status) ? 'Waiting for output...' : 'No output.'}</p>}
     </div>}
     {owner && state?.owner && command && <button className="text-button" type="button" disabled={busy || retry} onClick={() => setText(command.command)}>Copy command to input</button>}
     {owner && state?.owner && latest && !active && <button className="text-button" disabled={busy || !!state.recoveryError} onClick={() => void submit('clear')}>Clear command history</button>}
-    <p className="library-description">{environment?.writable ? 'Runtime files are writable within 16 MiB. After commands finish, stop the environment to capture text changes for import. Cancellation/timeouts stop immediately without retaining uncaptured changes.' : 'Source is read-only; use /tmp for temporary files.'} Cancel, timeout or output limit stops the entire environment. Commands start in /workspace each time; pre-supplied input ends at EOF. Live keyboard input and a terminal emulator are not connected yet.</p>
+    <p className="library-description">{environment?.writable ? 'Runtime files are writable within 16 MiB. After commands finish, stop the environment to capture text changes for import. Cancellation/timeouts stop immediately without retaining uncaptured changes.' : 'Source is read-only; use /tmp for temporary files.'} Cancel, timeout or output limit stops the entire environment. Commands start in /workspace each time; Finite input ends at EOF. Interactive mode supports live terminal input; Stop command & environment removes the whole generation.</p>
   </section>;
 }

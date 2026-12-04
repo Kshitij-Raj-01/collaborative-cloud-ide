@@ -193,3 +193,7 @@ Runtime file review now supports Compare plus Keep editor/Use runtime per change
 ## Supply input to workspace commands
 
 In Runtime, enter Command standard input before Run command. Shell, Node and Python commands receive up to 2048 normalized UTF-8 bytes followed by EOF. Raw input is omitted from shared history. See the [command-input guide and walkthrough](docs/43-workspace-command-input.md).
+
+## Interactive terminal
+
+In Runtime, enable Interactive terminal mode before Run command. Use /bin/sh -i for a shell or python -u main.py for live prompts. The starting session can type, resize, interrupt and send EOF; members see output. Sessions are bounded to 60 seconds. See the [terminal design and code walkthrough](docs/44-interactive-terminal.md).

@@ -349,3 +349,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .runtime-change-list label { display: block; margin-top: 6px; }
 .runtime-comparison { margin: 12px 0; overflow-wrap: anywhere; }
 .runtime-comparison pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border: 1px solid var(--border); font-size: 12px; }
+
+.terminal-display { height: 280px; width: 100%; max-width: 100%; overflow: auto; background: #101418; padding: 8px; border: 1px solid var(--border); }
+.interactive-terminal { min-width: 0; }
+.interactive-terminal .library-description { margin-top: 8px; }
