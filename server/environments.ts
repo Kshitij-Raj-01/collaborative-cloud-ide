@@ -221,7 +221,7 @@ export class EnvironmentManager {
     let plan;
     try { plan = runtimeMerge(job.record.baseline, job.record.captured, current, choices as RuntimeChoice[]); } catch (error) { throw new AccessError((error as Error).message, 400); }
     if (plan.conflicts) throw new AccessError('Runtime file choices leave unresolved conflicts or an invalid folder/case combination. Review and choose consistent versions.', 409);
-    return runtimeSnapshot([...plan.files].map(([path, item]) => ({ path, ...item })), current);
+    try { return runtimeSnapshot([...plan.files].map(([path, item]) => ({ path, ...item })), current); } catch (error) { throw new AccessError((error as Error).message,400); }
   }
   compare(room: string, path: unknown, generation: unknown, revision: unknown, current: WorkspaceSnapshot): RuntimeComparison {
     const review = this.review(room,current), job = this.jobs.get(room)!;

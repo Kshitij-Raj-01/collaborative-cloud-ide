@@ -538,6 +538,19 @@
     "evidence": "Owner-only generation/request guards, same-profile captured seed, durable preparation backup, retry/restart/failure/interruption handling, original-baseline comparison and unchanged peer editor content. See docs/45-resume-runtime-capture.md; process/dependency volumes remain open."
   },
   {
+    "id": "RUNTIME-MERGE-001",
+    "milestone": "M4",
+    "title": "Author merged text during runtime conflict review and atomically import validated results",
+    "status": "done",
+    "requirements": [
+      "FR-03",
+      "FR-07",
+      "FR-09",
+      "FR-12"
+    ],
+    "evidence": "Owner-only merged file choices with text validation, stale-review guards, explicit confirmation, transient drafts, atomic shared import and mobile coverage. See docs/46-manual-runtime-merge.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

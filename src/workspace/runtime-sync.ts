@@ -1,9 +1,15 @@
+import { MAX_BYTES,normalizeText } from '../editor/document';
 import type { WorkspaceSnapshot } from './snapshot';
 import { workspaceSources } from './source';
-export type RuntimeChoice = { path: string; version: 'editor' | 'runtime' };
+export type RuntimeChoice = { path: string; version: 'editor' | 'runtime' } | {path:string;version:'merged';text:string};
+export function mergedRuntimeText(value:unknown):string{
+  if(typeof value!=='string')throw new Error('Merged file content must be text.');
+  const text=normalizeText(value);if(text.includes('\0'))throw new Error('Merged file content cannot contain binary NUL bytes.');
+  if(text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw new Error('Merged file exceeds 100 KiB of UTF-8 text.');return text;
+}
 export type RuntimeFileVersion = { kind: 'file' | 'folder'; text: string } | null;
 export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion };
-export type RuntimeChange = { path: string; action: 'create' | 'modify' | 'delete'; conflict: boolean; reason?: string };
+export type RuntimeChange = { path: string; action: 'create' | 'modify' | 'delete'; mergeable?:boolean; conflict: boolean; reason?: string };
 export type RuntimeReview = { generation: string; revision: string; changes: RuntimeChange[]; conflicts: boolean; error: string };
 // Text/path comparisons are exact. A rename is deliberately treated as delete + create.
 export function runtimeMerge(base: WorkspaceSnapshot, runtime: WorkspaceSnapshot, current: WorkspaceSnapshot, choices: RuntimeChoice[] = []) {
@@ -20,18 +26,19 @@ export function runtimeMerge(base: WorkspaceSnapshot, runtime: WorkspaceSnapshot
     const oldId = baseIds.get(path);
     const nowId = currentIds.get(path);
     if (before && now && oldId !== nowId && !same(after, now)) conflict = true;
-    changes.push({ path, action: !before ? 'create' : !after ? 'delete' : 'modify', conflict, ...(conflict ? { reason: 'The editor and runtime both changed this path.' } : {}) });
+    const mergeable=[before,after,now].some(value=>value?.kind==='file')&&[before,after,now].every(value=>!value||value.kind==='file');
+    changes.push({ path, mergeable, action: !before ? 'create' : !after ? 'delete' : 'modify', conflict, ...(conflict ? { reason: 'The editor and runtime both changed this path.' } : {}) });
     if (!conflict) { if (after) result.set(path, after); else result.delete(path); }
   }
-  const selected = new Map<string, RuntimeChoice['version']>();
+  const selected = new Map<string, RuntimeChoice>();
   if (!Array.isArray(choices) || choices.length > 64) throw new Error('Provide at most 64 file choices.');
   for (const choice of choices) {
-    if (!choice || typeof choice !== 'object' || Object.keys(choice).some(key => !['path','version'].includes(key)) || typeof choice.path !== 'string' || choice.path.length > 4096 || !['editor','runtime'].includes(choice.version) || selected.has(choice.path) || !changes.some(item => item.path === choice.path)) throw new Error('Invalid or duplicate runtime file choice. Refresh review.');
-    selected.set(choice.path,choice.version);
+    if (!choice || typeof choice !== 'object' || Object.keys(choice).some(key => !(choice.version==='merged'?['path','version','text']:['path','version']).includes(key)) || typeof choice.path !== 'string' || choice.path.length > 4096 || !['editor','runtime','merged'].includes(choice.version) || selected.has(choice.path) || !changes.some(item => item.path === choice.path)) throw new Error('Invalid or duplicate runtime file choice. Refresh review.');
+    if(choice.version==='merged'){if(!changes.find(item=>item.path===choice.path)?.mergeable)throw new Error('Merged text is allowed only for file paths without a folder version.');selected.set(choice.path,{...choice,text:mergedRuntimeText(choice.text)});}else selected.set(choice.path,choice);
   }
   for (const change of changes) {
-    const version = selected.get(change.path); if (!version) continue;
-    const value = (version === 'editor' ? editor : incoming).get(change.path);
+    const choice = selected.get(change.path); if (!choice) continue;
+    const value = choice.version==='merged'?{kind:'file' as const,text:choice.text}:(choice.version === 'editor' ? editor : incoming).get(change.path);
     if (value) result.set(change.path,value); else result.delete(change.path);
     change.conflict = false; delete change.reason;
   }

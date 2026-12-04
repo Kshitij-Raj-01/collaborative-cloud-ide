@@ -80,3 +80,25 @@ it('rejects invalid, duplicate and unknown choices and retains structural confli
   expect(runtimeMerge(folders,snap([]),current,[{path:'lib',version:'runtime'},{path:'lib/a.txt',version:'runtime'}]).conflicts).toBe(true);
   expect(runtimeMerge(folders,snap([]),current,[{path:'lib',version:'editor'}]).conflicts).toBe(false);
 });
+
+it('imports owner-written merged text atomically with stable identity and normalized Unicode text',()=>{
+  const original=base(), incoming=snap([{path:'main.ts',text:'runtime'}]), current=snap([{path:'main.ts',text:'editor'}]);
+  const plan=runtimeMerge(original,incoming,current,[{path:'main.ts',version:'merged',text:'editor + runtime 🌍\r\n'}]);
+  expect(plan.conflicts).toBe(false); expect(plan.files.get('main.ts')?.text).toBe('editor + runtime 🌍\n');
+  const snapshot=runtimeSnapshot([...plan.files].map(([path,item])=>({path,...item})),current);
+  expect(snapshot.entries[0].id).toBe('main');
+  const store=new WorkspaceStore(),room=store.import(current),doc=new Y.Doc();Y.applyUpdate(doc,store.loadDocument(room)!);
+  const editor=new EditorDocument('',doc);store.importRuntime(room,snapshot,()=>doc,()=>{});
+  expect(editor.value).toBe('editor + runtime 🌍\n');expect(editor.undo()).toBeUndefined();expect(store.exportSnapshot(room).contents.main).toBe(editor.value);editor.destroy();
+  expect(runtimeMerge(original,incoming,current,[{path:'main.ts',version:'merged',text:''}]).files.get('main.ts')).toEqual({kind:'file',text:''});
+});
+it('rejects malformed and oversized merged text and folder merges without bypassing structural conflicts',()=>{
+  const original=base(),incoming=snap([{path:'main.ts',text:'runtime'}]);
+  for(const text of [undefined,null,1,'nul\0text','x'.repeat(102401),'🌍'.repeat(25601)])expect(()=>runtimeMerge(original,incoming,original,[{path:'main.ts',version:'merged',text}] as never)).toThrow();
+  expect(()=>runtimeMerge(original,incoming,original,[{path:'main.ts',version:'editor',text:'extra'}] as never)).toThrow();
+  const folder=snap([{path:'lib',kind:'folder'},{path:'lib/a',text:'a'}]);
+  expect(()=>runtimeMerge(folder,snap([]),folder,[{path:'lib',version:'merged',text:''}])).toThrow('folder');
+  const empty=snap([]),runtime=snap([{path:'A',text:'runtime'}]),editor=snap([{path:'a',text:'editor'}]);
+  expect(runtimeMerge(empty,runtime,editor,[{path:'A',version:'merged',text:'both'}]).conflicts).toBe(true);
+  expect(runtimeMerge(original,snap([]),original,[{path:'main.ts',version:'merged',text:'retained'}]).files.get('main.ts')?.text).toBe('retained');
+});
