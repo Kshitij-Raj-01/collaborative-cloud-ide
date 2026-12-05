@@ -225,3 +225,7 @@ Use Load merged draft beside a merged-text field to bring a UTF-8 draft back int
 ## Format JSON without rewriting values
 
 Open a .json file and run Format JSON from Commands. It changes only whitespace, preserves token text and uses one selective undo step. Invalid or oversized results are rejected. See the [JSON formatting design and walkthrough](docs/51-format-json.md).
+
+## Jump between paired brackets
+
+In JS/TS/JSON/Python, place the caret beside a bracket and run Go to matching bracket from Commands. Strings/comments are skipped; unbalanced or ambiguous script slash syntax reports an error. See the [navigation design and walkthrough](docs/52-matching-bracket.md).
