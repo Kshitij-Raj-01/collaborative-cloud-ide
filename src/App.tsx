@@ -9,7 +9,7 @@ import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } fro
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
 import { validateJson, type JsonValidation } from './editor/json-validation';
-import { matchingBracket, bracketContents } from './editor/matching-bracket';
+import { matchingBracket, bracketContents, expandBracketSelection } from './editor/matching-bracket';
 import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
@@ -273,6 +273,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
 
+  const expandToBrackets = () => {
+    const input=textarea.current,language=file?syntaxLanguage(file.name):null;
+    if(!input||!file||!language||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
+    try{
+      const target=expandBracketSelection(model.value,selectionOf(input),language);
+      model.breakHistory();input.focus();restoreSelection(target);revealCaret(input,target.direction==='backward'?target.start:target.end);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;setError('');
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+  };
+
   const formatActiveJson = () => {
     const input=textarea.current;
     if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected'||!/\.json$/i.test(file.name))return;
@@ -377,6 +387,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const editorActions: EditorAction[] = [
     { id: 'navigation.file', label: 'Go to file', keywords: 'quick open filename path', shortcut: 'Ctrl+P', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('file') },
     { id: 'navigation.bracketContents', label: 'Select bracket contents', keywords: 'paired block inside parentheses braces brackets selection', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: () => goToBracket(true) },
+    { id: 'navigation.expandBrackets', label: 'Expand selection to brackets', keywords: 'enclosing parent block selection parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: expandToBrackets },
     { id: 'navigation.bracket', label: 'Go to matching bracket', keywords: 'jump paired parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: () => goToBracket() },
     { id: 'navigation.line', label: 'Go to line', keywords: 'jump position column', shortcut: 'Ctrl+G', enabled: editReady, disabledReason: 'Open a ready file', run: () => navigate('line') },
     { id: 'search.workspace', label: 'Search workspace', keywords: 'find across files project', shortcut: 'Ctrl+Shift+F', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('workspace') },

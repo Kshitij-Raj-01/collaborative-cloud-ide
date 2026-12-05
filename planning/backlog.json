@@ -653,6 +653,19 @@
     "evidence": "Shared bracket resolver, delimiter exclusion, forward/backward and empty selections, mobile/current-peer-source checks and native replacement undo coverage. See docs/54-select-bracket-contents.md."
   },
   {
+    "id": "BRACKET-EXPAND-001",
+    "milestone": "M1",
+    "title": "Expand native selections to the nearest enclosing lexical bracket pair without editing source",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Shared complete bracket scan, strictly growing nearest pair, repeated/backward/mobile selection, current peer source, guard and undo checks. See docs/55-expand-bracket-selection.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

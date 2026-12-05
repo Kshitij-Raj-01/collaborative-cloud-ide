@@ -43,4 +43,4 @@ Run npm run check, npm run build and npm run test:browser. Focused browser comma
 
 ## Remaining work
 
-Enclosing-block expansion from arbitrary positions, selection including delimiters, parser-aware regex/interpolation handling and custom keyboard bindings remain open.
+Enclosing-block expansion and delimiter selection are now available through [Expand selection to brackets](55-expand-bracket-selection.md). Parser-aware regex/interpolation handling and custom keyboard bindings remain open.
