@@ -212,3 +212,29 @@ test('owner resumes captured files without importing, retries once and keeps pee
     expect((await owner.request.post(`${base}/environment/resume`,{headers,data:payloads[0]})).status()).toBe(202);expect((await read(owner,room)).status).toBe('stopped');expect((await owner.request.post(`${base}/environment/resume`,{headers,data:{generation:first.generation,requestId:crypto.randomUUID()}})).status()).toBe(409);
   }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
 });
+
+test('owner drafts merged text, rejects invalid and stale imports, then publishes to both users',async({browser},testInfo)=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';try{
+    await register(owner);const person=await register(member);room=await workspace(owner);const base=`${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),peer=await member.newPage();await Promise.all([page.goto(`/?room=${room}`),peer.goto(`/?room=${room}`)]);
+    const peerEditor=peer.getByRole('textbox',{name:'Code editor',exact:true});await expect(peerEditor).toHaveValue('console.log("first");');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Workspace runtime'});
+    await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check();await dialog.getByRole('button',{name:'Start environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,'printf runtime > main.ts');await peerEditor.fill('editor');await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue('editor');
+    await dialog.getByRole('button',{name:'Stop environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click();
+    const select=dialog.getByRole('combobox',{name:'Version for main.ts',exact:true}),draft=dialog.getByRole('textbox',{name:'Merged text for main.ts',exact:true});
+    await select.selectOption('merged');await dialog.getByRole('button',{name:'Compare main.ts',exact:true}).click();await dialog.getByRole('button',{name:'Copy editor to merged draft',exact:true}).click();await expect(draft).toHaveValue('editor');await dialog.getByRole('button',{name:'Copy runtime to merged draft',exact:true}).click();await expect(draft).toHaveValue('runtime');
+    const review=await(await owner.request.get(`${base}/environment/changes`,{headers})).json();
+    for(const text of [null,1,'bad\0text','🌍'.repeat(25601)])expect((await owner.request.post(`${base}/environment/import`,{headers,data:{generation:review.generation,revision:review.revision,choices:[{path:'main.ts',version:'merged',text}]}})).status()).toBe(400);
+    expect((await member.request.post(`${base}/environment/import`,{headers,data:{generation:review.generation,revision:review.revision,choices:[{path:'main.ts',version:'merged',text:'unauthorized'}]}})).status()).toBe(404);
+    await draft.fill('x'.repeat(102401));await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('100 KiB');await expect(peerEditor).toHaveValue('editor');
+    await draft.fill('combined');await peerEditor.fill('newer editor');await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue('newer editor');
+    page.once('dialog',d=>void d.accept());const response=page.waitForResponse(`${base}/environment/import`);await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();expect((await response).status()).toBe(409);await expect(draft).toHaveValue('combined');await expect(peerEditor).toHaveValue('newer editor');
+    await dialog.getByRole('button',{name:'Refresh file review',exact:true}).click();await expect(select).toHaveValue('');await select.selectOption('merged');await expect(draft).toHaveValue('');
+    const combined='newer editor + runtime 🌍\n<img src=x onerror=alert(1)>\n';await draft.fill(combined);
+    await page.setViewportSize({width:390,height:844});await draft.scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath('manual-merge-mobile.png'),fullPage:true});
+    page.once('dialog',d=>void d.dismiss());await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(peerEditor).toHaveValue('newer editor');await expect(draft).toHaveValue(combined);
+    page.once('dialog',d=>void d.accept());await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);await expect(peerEditor).toHaveValue(combined);await dialog.getByRole('button',{name:'Close runtime',exact:true}).click();await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue(combined);await page.reload();await expect(page.getByRole('textbox',{name:'Code editor',exact:true})).toHaveValue(combined);
+  }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
+});

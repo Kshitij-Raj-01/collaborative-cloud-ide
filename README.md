@@ -201,3 +201,7 @@ In Runtime, enable Interactive terminal mode before Run command. Use /bin/sh -i 
 ## Resume captured runtime files
 
 After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes, /tmp and dependencies are not resumed. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).
+
+## Write merged runtime files
+
+In runtime file review, choose Use merged text to combine changes yourself. Compare offers buttons to copy either version into the draft. Import validates and publishes the combined result to collaborators. Drafts are temporary and refreshing review clears them. See the [manual merge guide and code walkthrough](docs/46-manual-runtime-merge.md).

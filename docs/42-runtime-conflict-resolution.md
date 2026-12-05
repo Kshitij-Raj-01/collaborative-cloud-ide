@@ -64,3 +64,5 @@ Run npm run check, npm run build and npm run test:environment. The full CI also 
 ## Scope
 
 This is explicit selection between complete path versions. It is not a line-level merge editor, automatic semantic merge, continuous file watcher, rename identity detector or dependency persistence. Offline browser edits unknown to the server retain the existing Yjs merge limitations documented in the original synchronization guide.
+
+Merged file text can now be authored during review; see the [manual merge extension](46-manual-runtime-merge.md).
