@@ -42,3 +42,9 @@ export function matches(text: string, query: string): number[] {
   }
   return found;
 }
+
+// Literal, case-sensitive and non-overlapping, just like Find. Replacements do
+// not interpret regex syntax or JavaScript replacement tokens such as $&.
+export function literalReplacements(text: string, query: string, replacement: string): Replacement[] {
+  return matches(text, query).map(start => ({ start, end: start + query.length, text: replacement }));
+}

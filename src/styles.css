@@ -270,3 +270,9 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .command-history { display: block; margin: 14px 0; font-size: 12px; }
 .command-history select { display: block; width: 100%; min-width: 0; box-sizing: border-box; margin-top: 8px; padding: 9px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
+
+.find-panel { flex-shrink: 0; }
+.find-panel .find-bar { flex-wrap: wrap; }
+.find-panel .find-bar input { min-width: 100px; }
+.replace-bar { border-top: 0; }
+@media (max-width: 760px) { .find-panel .find-bar input { flex-basis: 100%; max-width: none; } }

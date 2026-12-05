@@ -134,3 +134,21 @@ test('workspace renders without runtime errors at desktop and narrow widths', as
   await page.screenshot({ path: testInfo.outputPath('light.png'), fullPage: true });
   expect(errors).toEqual([]);
 });
+
+
+test('literal replace next and all have separate undo steps and support empty deletion', async ({ page }, testInfo) => {
+  const editor = page.getByRole('textbox', { name: 'Code editor' }); await editor.fill('a.b a.b A.B'); await editor.press('Home'); await editor.press('Control+h');
+  await page.getByRole('textbox', { name: 'Search text' }).fill('a.b'); await page.getByRole('textbox', { name: 'Replacement text' }).fill('$&🌍');
+  await page.getByRole('button', { name: 'Replace next', exact: true }).click(); await expect(editor).toHaveValue('$&🌍 a.b A.B'); await expect(page.getByRole('search')).toContainText('Replaced 1 match.');
+  await page.getByRole('button', { name: 'Replace all', exact: true }).click(); await expect(editor).toHaveValue('$&🌍 $&🌍 A.B'); await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor).toHaveValue('$&🌍 a.b A.B'); await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor).toHaveValue('a.b a.b A.B');
+  await page.getByRole('textbox', { name: 'Replacement text' }).fill('Hi'); await page.getByRole('button', { name: 'Replace all', exact: true }).click(); await expect(editor).toHaveValue('Hi Hi A.B'); await expect(page.getByRole('search')).toContainText('Replaced 2 matches.');
+  await page.screenshot({ path: testInfo.outputPath('replace-desktop.png'), fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: testInfo.outputPath('replace-mobile.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click(); await page.getByRole('textbox', { name: 'Replacement text' }).fill(''); await page.getByRole('button', { name: 'Replace all', exact: true }).click(); await expect(editor).toHaveValue('  A.B'); await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor).toHaveValue('a.b a.b A.B');
+  await page.getByRole('textbox', { name: 'Search text' }).fill(''); await expect(page.getByRole('button', { name: 'Replace all', exact: true })).toBeDisabled(); await page.getByRole('textbox', { name: 'Replacement text' }).press('Escape'); await expect(page.getByRole('search')).toHaveCount(0); await expect(editor).toBeFocused();
+});
+
+test('replacement growth is rejected atomically and replacement is disabled during composition', async ({ page }) => {
+  const editor = page.getByRole('textbox', { name: 'Code editor' }); const original = await editor.inputValue(); await editor.fill('a'.repeat(100 * 1024)); await editor.press('Control+h');
+  await page.getByRole('textbox', { name: 'Search text' }).fill('a'); await page.getByRole('textbox', { name: 'Replacement text' }).fill('aa'); await page.getByRole('button', { name: 'Replace all', exact: true }).click(); await expect(page.getByRole('alert')).toContainText('100 KiB'); await expect(editor).toHaveValue('a'.repeat(100 * 1024)); await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(editor).toHaveValue(original);
+  await editor.fill('a a'); await editor.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))); await expect(page.getByRole('button', { name: 'Replace next', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Replace all', exact: true })).toBeDisabled(); await editor.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }))); await expect(editor).toHaveValue('a a'); await expect(page.getByRole('button', { name: 'Replace all', exact: true })).toBeEnabled();
+});
