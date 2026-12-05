@@ -12,7 +12,7 @@ print("Hello from Python 🌍")
 print("Example diagnostic", file=sys.stderr)
 ```
 
-Python 3.14 supports its standard library and sibling source imports. For example, src/main.py can use `from helper import value` when src/helper.py is also saved in the workspace. The script directory follows Python's ordinary import behavior; workspace-root modules outside that directory need an appropriate project structure. No host Python installation is required. Installed third-party packages, pip installation flows, stdin, terminals, persistent Python environments and Python app previews are outside this slice. Python editing remains plain text with line comments; this change does not add Python syntax coloring.
+Python 3.14 supports its standard library and sibling source imports. For example, src/main.py can use `from helper import value` when src/helper.py is also saved in the workspace. The script directory follows Python's ordinary import behavior; workspace-root modules outside that directory need an appropriate project structure. No host Python installation is required. Installed third-party packages, pip installation flows, stdin, terminals, persistent Python environments and Python app previews are outside this slice. Python execution is independent of coloring; [Python syntax colors](33-python-syntax.md) were added in the next editor slice.
 
 | Acceptance criterion | Behavior |
 | --- | --- |

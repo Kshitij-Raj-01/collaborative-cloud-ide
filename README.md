@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -50,6 +50,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 32. [ZIP project import, bounded decoding and atomic state changes](docs/30-workspace-import.md)
 33. [Duplicate lines, selection mapping and collaborative undo](docs/31-duplicate-lines.md)
 34. [Python file execution and fixed multi-language runtime profiles](docs/32-python-file-runner.md)
+35. [Python syntax colors, lexical rules and native-input rendering](docs/33-python-syntax.md)
 
 ## Local checks
 
@@ -120,7 +121,7 @@ Choose Search workspace or press Ctrl+Shift+F. Local search includes unsaved buf
 
 ## Syntax colors
 
-JavaScript, TypeScript and JSON files now have lexical syntax colors. Native text handles selection, clipboard, IME and undo; unsupported files and forced-color mode use plain native text. See the [syntax-highlighting walkthrough](docs/26-syntax-highlighting.md) for tokenization, rendering bounds and grammar limits.
+JavaScript, TypeScript, JSON and Python files now have lexical syntax colors. Native text handles selection, clipboard, IME and undo; unsupported files and forced-color mode use plain native text. See the [syntax-highlighting walkthrough](docs/26-syntax-highlighting.md) for tokenization, rendering bounds and grammar limits.
 
 ## Toggle line comments
 
@@ -145,3 +146,7 @@ Press Alt+Shift+ArrowUp/ArrowDown in the editor, or choose Duplicate lines above
 ## Run Python
 
 Run npm run runtime:setup to prepare the Python image, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.
+
+## Python syntax colors
+
+Open a .py file to color Python keywords, strings, comments and numbers. Native editing, composition, selection and shared undo keep their existing behavior. See the [Python syntax walkthrough](docs/33-python-syntax.md) for the lexer, bounds and grammar limits.

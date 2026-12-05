@@ -1,4 +1,5 @@
-export type SyntaxLanguage = 'script' | 'json';
+import { pythonSyntaxTokens } from './python-syntax';
+export type SyntaxLanguage = 'script' | 'json' | 'python';
 export type TokenKind = 'plain' | 'keyword' | 'string' | 'comment' | 'number' | 'property' | 'literal';
 export type SyntaxToken = { start: number; end: number; kind: TokenKind };
 export const SYNTAX_TOKEN_LIMIT = 4000;
@@ -8,11 +9,12 @@ const literals = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity
 const idStart = /[$_\p{ID_Start}]/u; const idContinue = /[$\u200c\u200d\p{ID_Continue}]/u;
 export function syntaxLanguage(name: string): SyntaxLanguage | null {
   const ext = name.split('.').at(-1)?.toLowerCase();
-  return ext === 'js' || ext === 'ts' ? 'script' : ext === 'json' ? 'json' : null;
+  return ext === 'js' || ext === 'ts' ? 'script' : ext === 'json' ? 'json' : ext === 'py' ? 'python' : null;
 }
 export function syntaxTokens(text: string, language: SyntaxLanguage): SyntaxToken[] {
   if (!text) return [];
   if (text.length > SYNTAX_TEXT_LIMIT) return [{ start: 0, end: text.length, kind: 'plain' }];
+  if (language === 'python') return pythonSyntaxTokens(text, SYNTAX_TOKEN_LIMIT);
   const tokens: SyntaxToken[] = [];
   const add = (start: number, end: number, kind: TokenKind) => {
     const previous = tokens.at(-1);

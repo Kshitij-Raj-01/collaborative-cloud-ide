@@ -4,12 +4,13 @@ Date: 2026-12-02.
 
 ## Requirements and scope
 
-JavaScript (.js), TypeScript (.ts) and JSON (.json) files now show lexical syntax colors in our own editor. The native textarea still owns text input, selection, clipboard behavior, caret, scrolling, accessibility and IME composition. A read-only layer paints colored source beneath it. No prebuilt editor, highlighting package or language server is added.
+JavaScript (.js), TypeScript (.ts) and JSON (.json) files now show lexical syntax colors in our own editor. The native textarea still owns text input, selection, clipboard behavior, caret, scrolling, accessibility and IME composition. A read-only layer paints colored source beneath it. [Python lexical colors](33-python-syntax.md) were added as a later mode using this same layer. No prebuilt editor, highlighting package or language server is added.
 
 | Item | Behavior |
 | --- | --- |
 | Script tokens | Keywords/type words, literals, numbers, quoted/template strings and line/block comments |
 | JSON tokens | Double-quoted keys/values, numbers and true/false/null |
+| Python tokens | See the [Python lexer guide](33-python-syntax.md) for keywords, strings, comments and numbers |
 | Other filenames | Ordinary native text, including JSX/TSX and unsupported languages |
 | Source fidelity | Token ranges partition the original text exactly; rendering never changes source |
 | Interaction | Native selection/clipboard/caret; token layer ignores pointers and is hidden from assistive technology |
