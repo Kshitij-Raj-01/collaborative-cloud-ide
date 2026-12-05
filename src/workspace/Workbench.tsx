@@ -15,6 +15,8 @@ import { SourceControl } from './SourceControl';
 import { RuntimeControl } from './RuntimeControl';
 import { searchWorkspace, type SearchReveal } from './search';
 import { PreviewPanel } from './PreviewPanel';
+import { ImportProject } from './ImportProject';
+import { planProjectImport, type ProjectEntry } from './import';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -280,8 +282,20 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   </div>);
 
   const recovered = [...buffers.current].filter(([id, item]) => id !== '__empty__' && (tree.entries.some(entry => entry.id === id && entry.deleted) || item.recoveryText));
+  const importProject = (project: ProjectEntry[], folderName: string) => {
+    if (room || pending || sharing || exporting) throw new Error('Import is available in an idle local workspace.');
+    const contents = Object.fromEntries(treeRef.current.entries.filter(entry => !entry.deleted && entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
+    const next = planProjectImport(treeRef.current, contents, project, folderName);
+    // Construct every new model before publishing either the tree or its buffers.
+    const added = Object.entries(next.imported).map(([id, text]) => [id, { model: new EditorDocument(text), saved: text, notice: 'Imported from ZIP. Save draft to keep this workspace after refresh.' }] as const);
+    for (const [id, item] of added) buffers.current.set(id, item);
+    accept(next.tree);
+    setExpanded(current => new Set([...current, ...next.folderIds]));
+    setForm(null); setError('');
+  };
   const explorer = <>
     <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
+    {!room && <ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} />}
     {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : form.kind === 'move' ? 'Move entry' : 'File details'} onSubmit={event => {
       event.preventDefault();
       void mutate(form.kind === 'move' ? { type: 'move', id: form.target!, parentId: moveParent } : form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });
