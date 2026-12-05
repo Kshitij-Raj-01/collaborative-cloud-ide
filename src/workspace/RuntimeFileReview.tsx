@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiBase } from '../account/client';
 import { mergedRuntimeText } from './runtime-sync';
 import { RuntimeLineDiff } from './RuntimeLineDiff';
+import { MergeDraftLoader } from './MergeDraftLoader';
 import type { RuntimeReview, RuntimeChoice, RuntimeComparison } from './runtime-sync';
 import type { EnvironmentView } from './environment';
 export function RuntimeFileReview({ room, environment, onResolved }: { room: string; environment: EnvironmentView; onResolved: (value: EnvironmentView) => void }) {
@@ -84,6 +85,7 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
         </select></label>
         {choices[item.path]==='merged'&&<label>Merged text for {item.path}<textarea aria-label={`Merged text for ${item.path}`} rows={5} value={drafts[item.path]??''} disabled={busy} spellCheck={false} onChange={event=>setDrafts(current=>Object.assign(Object.create(null),current,{[item.path]:event.target.value}))}/><span>{new TextEncoder().encode((drafts[item.path]??'').replace(/\r\n?/g,'\n')).length} / 102400 UTF-8 bytes · Whole-file replacement; empty text creates an empty file.</span></label>}
 
+        {choices[item.path]==='merged'&&<MergeDraftLoader key={`${room}:${environment.generation}:${revision}:${item.path}`} path={item.path} value={drafts[item.path]??''} disabled={busy} onLoaded={text=>{setError('');setDownloadNotice('');setDrafts(current=>Object.assign(Object.create(null),current,{[item.path]:text}));}}/>}
         {choices[item.path]==='merged'&&<button className="text-button" disabled={busy} onClick={()=>downloadDraft(item.path)}>Download merged draft for {item.path}</button>}
         <button className="text-button" disabled={busy} onClick={()=>{setComparison(null);setPath(item.path);setCompareRevision(value=>value+1);}}>Compare {item.path}</button>
       </li>)}</ul>
@@ -98,7 +100,7 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
         </>}
       </section>}
       {downloadNotice&&<p role="status">{downloadNotice}</p>}
-      <p className="library-description">Merged drafts stay in this review only. Refresh, closing Runtime or changing the active editor view discards those drafts. Use Download merged draft to keep a plain-text copy before leaving. Import finishes this review, including skipped runtime versions. Download the runtime ZIP first to retain them.</p>
+      <p className="library-description">Merged drafts stay in this review only. Refresh, closing Runtime or changing the active editor view discards those drafts. Use Download merged draft to keep a plain-text copy before leaving. Load merged draft restores text into this review only. Import finishes this review, including skipped runtime versions. Download the runtime ZIP first to retain them.</p>
       <button className="save-button" disabled={busy || !!unresolved || !!review.error} onClick={() => void act('import')}>Import reviewed changes</button>
     </>}
     {!environment.captureError && <button className="text-button" disabled={busy} onClick={() => void act('download')}>Download runtime ZIP</button>}

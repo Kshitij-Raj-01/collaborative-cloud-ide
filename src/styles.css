@@ -369,3 +369,6 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .diff-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .diff-navigation [role="status"] { overflow-wrap: anywhere; }
+
+.merge-draft-loader { min-width: 0; }
+.merge-draft-loader input[type="file"] { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; }
