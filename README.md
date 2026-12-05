@@ -233,3 +233,7 @@ In JS/TS/JSON/Python, place the caret beside a bracket and run Go to matching br
 ## Check JSON syntax
 
 Run Validate JSON from Commands in a .json file to see the first syntax issue with line/column and Go to JSON error. Diagnostics clear when local or peer edits change the source. See the [JSON validation design and walkthrough](docs/53-json-validation.md).
+
+## Select a paired block interior
+
+Place the caret beside a code bracket and run Select bracket contents from Commands to select its interior without changing text. See the [selection design and walkthrough](docs/54-select-bracket-contents.md).

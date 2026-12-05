@@ -1,5 +1,5 @@
 import { expect,it } from 'vitest';
-import { matchingBracket } from './matching-bracket';
+import { matchingBracket, bracketContents } from './matching-bracket';
 it('pairs mixed nesting in both directions with at-caret precedence and after-bracket support',()=>{
   const text='([{x}])';expect(matchingBracket(text,0,'script')).toBe(6);expect(matchingBracket(text,6,'script')).toBe(0);
   expect(matchingBracket(text,1,'script')).toBe(5);expect(matchingBracket(text,7,'script')).toBe(0);
@@ -26,4 +26,18 @@ it('uses a complete lexical scan beyond the highlighting token budget and bounds
   expect(()=>matchingBracket('x'.repeat(102401),0,'script')).toThrow('100 KiB');
   expect(()=>matchingBracket('🌍'.repeat(25601),0,'python')).toThrow('100 KiB');
   for(const caret of [-1,1.5,99])expect(()=>matchingBracket('{}',caret,'json')).toThrow('position');
+});
+
+it('selects only paired interiors with direction toward the matching side',()=>{
+  const text='({[🌍]})';expect(bracketContents(text,0,'script')).toEqual({start:1,end:7,direction:'forward'});
+  expect(bracketContents(text,7,'script')).toEqual({start:1,end:7,direction:'backward'});
+  expect(bracketContents(text,8,'script')).toEqual({start:1,end:7,direction:'backward'});
+  expect(bracketContents(text,2,'script')).toEqual({start:3,end:5,direction:'forward'});
+  expect(bracketContents('[]',0,'json')).toEqual({start:1,end:1,direction:'forward'});
+  expect(bracketContents('[]',1,'json')).toEqual({start:1,end:1,direction:'backward'});
+});
+it('selection reuses lexical exclusions and refuses invalid or ambiguous source',()=>{
+  const text='["[", {"x":"}"}]';expect(bracketContents(text,0,'json')).toEqual({start:1,end:text.length-1,direction:'forward'});
+  expect(()=>bracketContents(text,2,'json')).toThrow('caret');
+  for(const text of ['([)]','[','(x / y)'])expect(()=>bracketContents(text,0,'script')).toThrow();
 });
