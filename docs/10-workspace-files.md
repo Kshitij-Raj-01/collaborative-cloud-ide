@@ -75,6 +75,6 @@ In shared mode, Save draft remains a per-file browser snapshot. Download exports
 
 Seven additional model cases cover stable rename identity, sibling uniqueness, unsafe names, tombstones, invalid parents, nonempty folders, version races and deleted-document admission. Seven new browser scenarios cover local restore, independent shared content and tab undo, renames, deletion recovery, errors, API origin/version checks and the empty/narrow workspace.
 
-The full suite has 22 model tests and 29 Chromium tests. Run npm run check, npm run build and npm run test:browser. Dedicated test services use ports 5174/1235, leaving an existing development server alone.
+The full suite has 22 model tests and 29 Chromium tests. Run npm run check, npm run build and npm run test:browser. Dedicated test services use ports 5174/43135, leaving an existing development server alone.
 
 Local [accounts and membership permissions](13-accounts-and-access.md) are now implemented. Executable server source filesystem, import/export archives, binary files, file moves and code execution remain future work. Real OS IME and other desktop-browser validation remain open. Local persistence is implemented; production database storage and filesystem/runtime integration remain.

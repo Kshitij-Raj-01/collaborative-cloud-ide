@@ -1,3 +1,4 @@
+import { proxyEnvironmentArgs } from './container-policy';
 import { execFile, spawn } from 'node:child_process';
 import { RUNTIME_IMAGE } from '../src/workspace/run';
 
@@ -16,7 +17,7 @@ function command(args: string[]): Promise<string> {
   }));
 }
 export function dockerCreateArgs(name: string, image: string, directory: string, path: string, instance: string): string[] {
-  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, 'node', '--', `/workspace/${path}`];
+  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, 'node', '--', `/workspace/${path}`];
 }
 export class DockerEngine implements RuntimeEngine {
   async image() {

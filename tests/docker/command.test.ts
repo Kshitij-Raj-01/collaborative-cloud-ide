@@ -1,0 +1,75 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve, join, relative, isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { EnvironmentDocker } from '../../server/environment-docker';
+import { EnvironmentManager } from '../../server/environments';
+import { CommandManager } from '../../server/commands';
+const root = resolve('work/command-docker'); mkdirSync(root, { recursive: true });
+const fixtures: { directory: string; environments: EnvironmentManager; commands: CommandManager }[] = [];
+const actor = { id: 'owner', email: 'test@example.test', sessionHash: 'test-session', legacyOwner: false };
+async function setup(proxy = false) {
+  const directory = mkdtempSync(join(root, 'test-'));
+  if (proxy) {
+    const executable = process.platform === 'win32' ? 'docker.exe' : 'docker';
+    const host = JSON.parse(execFileSync(executable, ['context', 'inspect', '--format', '{{json .Endpoints.docker.Host}}'], { encoding: 'utf8', windowsHide: true }));
+    const config = join(directory, 'docker-test-config'); mkdirSync(config); writeFileSync(join(config, 'config.json'), JSON.stringify({ proxies: { default: { httpProxy: 'http://test-only:dummy@proxy.invalid:3128', httpsProxy: 'http://test-only:dummy@proxy.invalid:3128', allProxy: 'http://test-only:dummy@proxy.invalid:3128' } } }));
+    vi.stubEnv('DOCKER_CONFIG', config); vi.stubEnv('DOCKER_HOST', host); vi.stubEnv('DOCKER_CONTEXT', '');
+  }
+  const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands });
+  environments.start('test-room', { entries: [{ id: 'main', name: 'main.ts', parentId: null, kind: 'file', deleted: false }], contents: { main: 'const value: string = "from source"; console.log(value);' } }, randomUUID(), actor, () => {});
+  await vi.waitFor(() => expect(environments.status('test-room').environment?.status).toBe('ready'), { timeout: 25000 });
+  await vi.waitFor(() => expect(commands.status('test-room').recovering).toBe(false));
+  return { environments, commands, generation: environments.status('test-room').environment!.generation };
+}
+async function finished(commands: CommandManager) { await vi.waitFor(() => expect(['preparing', 'running', 'stopping']).not.toContain(commands.status('test-room').command?.status), { timeout: 25000 }); return commands.status('test-room').command!; }
+afterEach(async () => {
+  for (const item of fixtures.splice(0)) { await item.commands.shutdown(); await item.environments.shutdown(); const rel = relative(root, resolve(item.directory)); if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('Unsafe command test cleanup'); rmSync(item.directory, { recursive: true, force: true }); }
+  vi.unstubAllEnvs();
+});
+it('executes inside the real workspace with separated output, verified exits and persistent scratch', async () => {
+  const { commands, environments, generation } = await setup();
+  commands.start('test-room', generation, 'printf persistent > /tmp/coderoom-command; node main.ts; printf "stderr works" >&2; exit 7', randomUUID(), actor, () => {});
+  const first = await finished(commands); expect(first.error).toBe(''); expect(first.exitCode).toBe(7); expect(first.status).toBe('failed'); expect(first.stdout).toContain('from source'); expect(first.stderr).toContain('stderr works'); expect(environments.status('test-room').environment?.status).toBe('ready');
+  commands.start('test-room', generation, 'cat /tmp/coderoom-command; printf " नमस्ते 🌍"', randomUUID(), actor, () => {});
+  const next = await finished(commands); expect(next.status).toBe('succeeded'); expect(next.stdout).toBe('persistent नमस्ते 🌍'); expect(next.exitCode).toBe(0);
+}, 60000);
+it('cancelling a foreground command removes its environment before reporting cancellation', async () => {
+  const { commands, environments, generation } = await setup();
+  const run = commands.start('test-room', generation, 'printf started; sleep 30', randomUUID(), actor, () => {});
+  await vi.waitFor(() => expect(commands.status('test-room').command?.stdout).toContain('started'), { timeout: 10000 });
+  commands.cancel('test-room', run.id); expect((await finished(commands)).status).toBe('cancelled'); expect(environments.generationStopped('test-room', generation)).toBe(true);
+}, 60000);
+
+it('does not expose Docker client proxy defaults through exec or the idle process environment', async () => {
+  const { commands, generation } = await setup(true);
+  commands.start('test-room', generation, `node -e 'const fs=require("node:fs"); console.log(JSON.stringify({proxy:process.env.HTTP_PROXY, inherited:fs.readFileSync("/proc/1/environ","utf8").includes("proxy.invalid")}));'`, randomUUID(), actor, () => {});
+  const result = await finished(commands); expect(result.status).toBe('succeeded'); expect(JSON.parse(result.stdout)).toEqual({ proxy: '', inherited: false });
+}, 60000);
+
+it('enforces actual foreground time and output budgets by terminating the generation', async () => {
+  const { commands, environments, generation } = await setup();
+  commands.start('test-room', generation, 'sleep 30', randomUUID(), actor, () => {}); expect((await finished(commands)).status).toBe('timed_out'); expect(environments.generationStopped('test-room', generation)).toBe(true);
+  const next = environments.start('test-room', { entries: [], contents: {} }, randomUUID(), actor, () => {}); await vi.waitFor(() => expect(environments.status('test-room').environment?.status).toBe('ready'), { timeout: 25000 });
+  commands.start('test-room', next.generation, `node -e 'while(true) process.stdout.write("x".repeat(4096))'`, randomUUID(), actor, () => {}); const result = await finished(commands);
+  expect(result.status).toBe('output_limit'); expect(Buffer.byteLength(result.stdout)).toBe(65536); expect(result.error).toBe(''); expect(environments.generationStopped('test-room', next.generation)).toBe(true);
+}, 60000);
+
+it('reconciles a killed command controller and never re-executes the interrupted request', async () => {
+  const directory = mkdtempSync(join(root, 'crash-')); let child: ChildProcess | undefined; let recovered = false;
+  try {
+    child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/command-recovery-child.ts', directory], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '', error = '';
+    child.stdout?.on('data', bytes => { output += bytes; }); child.stderr?.on('data', bytes => { error += bytes; });
+    await vi.waitFor(() => { if (child?.exitCode !== null) throw new Error(error); expect(output).toContain('"id"'); }, { timeout: 25000 }); const previous = JSON.parse(output.trim().split('\n')[0]);
+    const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;
+    const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands }); recovered = true;
+    await vi.waitFor(() => expect(commands.status('recovery-room').recovering).toBe(false), { timeout: 20000 }); expect(commands.status('recovery-room').command?.status).toBe('interrupted');
+    expect(commands.start('recovery-room', previous.generation, 'do not rerun', previous.requestId, actor, () => {}).id).toBe(previous.id);
+    expect(await new EnvironmentDocker().inspect(`coderoom-env-${previous.generation}`, environments.instance)).toBeNull();
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited; }
+    if (!recovered) { const environments = new EnvironmentManager(directory); const commands = new CommandManager(directory, environments); fixtures.push({ directory, environments, commands }); }
+  }
+}, 60000);

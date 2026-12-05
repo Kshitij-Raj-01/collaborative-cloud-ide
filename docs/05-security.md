@@ -32,7 +32,7 @@ Implemented local account/session and membership enforcement, including HTTP and
 | Action | Owner | Collaborator |
 | --- | --- | --- |
 | Read/edit project | Yes | Yes |
-| Run commands | First bounded Docker file runner available | Shared output only in first runner; terminal execution policy remains future work |
+| Run commands | Bounded file jobs and workspace shell commands | Shared output only; execution is owner-only |
 | Open preview | Yes | Yes |
 | Inspect source changes and Git history | Yes | Yes |
 | Commit saved source to local Git history | Yes | No |
@@ -49,3 +49,5 @@ Use random hashed invitation tokens, single-use access exchanges, expiring sessi
 Before any exposure beyond local development: verify TLS, host/origin routing, user registration policy, workspace isolation, quota enforcement, revocation and backup/recovery. These gates are requirements for expanding scope, not a requirement to pause ordinary local development.
 
 The [Node environment lifecycle](19-workspace-runtime-lifecycle.md) adds session-bound 15-minute leases, generation-specific stops and ownership-checked crash cleanup. It uses read-only source and no network; terminal/app access remains closed.
+
+[Workspace commands](20-workspace-commands.md) use private local Docker IPC, verified exec IDs, generation-wide cancellation and session guards that survive history clearing. Container proxy defaults are explicitly blanked before project execution.

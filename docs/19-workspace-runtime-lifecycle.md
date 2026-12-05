@@ -1,6 +1,6 @@
 # Workspace runtime lifecycle: bounded Node environments
 
-Date: 2026-12-02. This slice supplies owner-controlled start/stop, real Node readiness, persistent lifecycle records and source snapshots. It prepares the runtime for later terminal and application-server integration; the container currently runs an idle Node process, not the user's application.
+Date: 2026-12-02. This slice supplies owner-controlled start/stop, real Node readiness, persistent lifecycle records and source snapshots. It prepares the runtime for later terminal and application-server integration; the primary process remains an idle Node health anchor. Non-interactive child commands are now connected through the [command feature](20-workspace-commands.md).
 
 ## Try it
 
@@ -8,7 +8,7 @@ Start Docker Desktop, prepare the image once with `npm run runtime:setup`, then 
 
 The dialog shows file count, source hash, start time and session expiry. Close the dialog to keep editing. **Stop environment** removes that container and preserves shared files and the source snapshot. Starting again captures the latest server-saved files into a fresh generation. Pending/offline browser edits are not included until they reach the server. Empty workspaces are supported.
 
-Run file remains a separate five-second execution job; it does not run in this environment yet. The static HTML/CSS preview is also independent. Terminal commands, dependency installation, writable project files, application processes, app routing and HMR remain open.
+Run file remains a separate five-second execution job; it does not run in this environment yet. The static HTML/CSS preview is also independent. Bounded owner commands now use this environment. Interactive stdin/PTY, dependency installation, writable project files, persistent app serving/routing and HMR remain open.
 
 ## Acceptance contract
 
@@ -21,7 +21,7 @@ Run file remains a separate five-second execution job; it does not run in this e
 | Source retention | Server-saved text and empty folders materialize into a read-only snapshot; stop/recovery never writes back into Yjs |
 | Recovery | Persist cleanup intent before create; verify ownership and remove recorded containers after a control-process crash |
 | Limits | One active generation per room; two active environments; 32 room records; 15-minute lease from start |
-| Session lifecycle | Starting-session logout, access loss, lease expiry and graceful shutdown stop its environment |
+| Session lifecycle | Starting or bound command-session logout, access loss, lease expiry and graceful shutdown stop its environment |
 | Failure | Unconfirmed cleanup/status persistence blocks new starts and provides recovery guidance |
 
 The lease is not extended by polling, repeated starts or another owner session opening the dialog. Closing a tab/dialog does not end it. Explicitly stopping and starting creates a new lease and source snapshot. A repeated start while starting/ready observes that generation; a new start while stopping receives 409. A retry for a retired generation returns its stopped/current state and does not resurrect it. Idempotency records form a sliding window of 64 operations, not an unlimited retry archive.
@@ -120,6 +120,6 @@ The key learning is separation between desired action, persisted operation ident
 
 - `npm run check`: model/type/document checks. Environment cases cover frozen source, repeats, stale stops, cancellation, capacity, partial failures, cleanup failure, lease/session revocation, failed status writes, failed idempotency writes and shutdown retention.
 - `npm run test:runtime`: existing three real file-job tests plus two real environment tests. They inspect health/resources/mounts, verify non-root read-only source and no host-only environment variable, reject wrong ownership, preserve/reload files across stop/start, drain shutdown and recover a killed child controller.
-- `npm run test:environment`: fresh servers on 5184/1244 verify owner/member UI, denied access, empty workspaces, retries, source refresh, stop/start, logout cleanup observed by a second owner session, member removal, connection recovery and desktop/mobile layout.
+- `npm run test:environment`: fresh servers on 5184/43144 verify owner/member UI, denied access, empty workspaces, retries, source refresh, stop/start, logout cleanup observed by a second owner session, member removal, connection recovery and desktop/mobile layout.
 
 CI runs these alongside the existing editor, account, Git and static-preview suites. Terminal/PTY access, command supervision inside this environment, app-serving previews, writable filesystem reconciliation and persistent installed dependencies remain future work. RUNTIME-001 remains open for the complete interactive development environment.

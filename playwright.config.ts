@@ -14,13 +14,13 @@ export default defineConfig({
     {
       command: 'npm run dev:web -- --port 5174 --bypass-lock',
       url: 'http://127.0.0.1:5174',
-      env: { VITE_COLLABORATION_URL: 'ws://127.0.0.1:1235' },
+      env: { VITE_COLLABORATION_URL: 'ws://127.0.0.1:43135' },
       reuseExistingServer: false,
     },
     {
       command: 'npm run dev:sync',
-      url: 'http://127.0.0.1:1235',
-      env: { COLLABORATION_PORT: '1235', COLLABORATION_WEB_PORT: '5174', WORKSPACE_DATA_DIR: `work/browser-${randomUUID()}`, COLLABORATION_TEST_LEGACY: '1' },
+      url: 'http://127.0.0.1:43135',
+      env: { COLLABORATION_PORT: '43135', COLLABORATION_WEB_PORT: '5174', WORKSPACE_DATA_DIR: `work/browser-${randomUUID()}`, COLLABORATION_TEST_LEGACY: '1' },
       reuseExistingServer: false,
     },
   ],

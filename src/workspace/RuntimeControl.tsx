@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
 import { environmentActive, type EnvironmentView } from './environment';
+import { CommandPanel } from './CommandPanel';
 
 type State = { environment: EnvironmentView | null; owner: boolean; recovering: boolean; recoveryError: string };
 type Operation = { action: 'start' | 'stop'; requestId: string; generation?: string };
@@ -37,7 +38,7 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
   };
   const environment = state?.environment; const active = environment && environmentActive(environment.status);
   return <>
-    <p className="library-description">Start a health-checked Node 24 environment from saved shared files. Stop and start again to load later edits. Pending or offline edits are not included.</p>
+    <p className="library-description">Start to run commands against saved shared files. Stop and start again to include later edits.</p>
     <p role="status" data-testid="environment-status">{state?.recovering ? 'recovering' : environment?.status ?? (state ? 'stopped' : 'connecting')}</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {state?.owner ? <div className="runtime-controls">
@@ -45,9 +46,12 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
       <button className="text-button" disabled={!active || busy || state.recovering} onClick={() => void submit({ action: 'stop', requestId: crypto.randomUUID(), generation: environment!.generation })}>Stop environment</button>
       {pending && !busy && <button className="text-button" onClick={() => void submit(pending)}>Retry runtime request</button>}
     </div> : state && <p>Only the owner can start or stop the environment.</p>}
-    {environment && <dl className="runtime-details"><dt>Saved files</dt><dd>{environment.fileCount}</dd><dt>Source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
     {environment?.error && <p role="status">{environment.error}</p>}
-    <p className="library-description">No network, read-only source, 128 MiB RAM, one CPU. Sessions stop after 15 minutes or when the starting session ends. Run file uses separate short-lived jobs. Terminal and app-server access are not connected yet.</p>
+    {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} />}
+    <details className="runtime-metadata"><summary>Environment details and limits</summary>
+      {environment && <dl className="runtime-details"><dt>Saved files</dt><dd>{environment.fileCount}</dd><dt>Source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
+      <p className="library-description">Node 24 · no network · read-only source · 128 MiB RAM · one CPU. Pending/offline edits are excluded. Sessions stop after 15 minutes or when a starting or command session ends. Run file uses separate jobs. Interactive terminal and app-server access remain open.</p>
+    </details>
   </>;
 }
 export function RuntimeControl({ room, enabled }: { room: string; enabled: boolean }) {
