@@ -5,10 +5,10 @@ import { StringDecoder } from 'node:string_decoder';
 import { DockerEngine, type RuntimeEngine } from './docker';
 import { workspaceSources } from '../src/workspace/source';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
-import { RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES, runActive, runnableFile, type RunStatus, type RunView } from '../src/workspace/run';
+import { RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES, runInput, runActive, runnableFile, type RunStatus, type RunView } from '../src/workspace/run';
 import { AccessError, type Identity } from './identity';
 
-type Record = RunView & { requestId: string; requestedBy: string; imageId?: string; cleanupPending: boolean };
+type Record = RunView & { requestId: string; requestedBy: string; imageId?: string; stdin?: string; cleanupPending: boolean };
 type Job = { record: Record; authorize?: () => void; sessionHash?: string; reason?: RunStatus; task?: Promise<void>; removal?: Promise<void> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
@@ -54,7 +54,7 @@ export class RunManager {
     const latest = [...this.jobs.values()].filter(job => job.record.room === room).sort((a, b) => b.record.createdAt.localeCompare(a.record.createdAt))[0];
     return { run: latest ? this.view(latest) : null, recovering: this.recovering, recoveryError: this.recoveryError };
   }
-  start(room: string, fileId: unknown, requestId: unknown, snapshot: WorkspaceSnapshot, actor: Identity, authorize: () => void): RunView {
+  start(room: string, fileId: unknown, requestId: unknown, snapshot: WorkspaceSnapshot, actor: Identity, authorize: () => void, input: unknown = ''): RunView {
     authorize();
     if (typeof fileId !== 'string' || typeof requestId !== 'string' || !uuid.test(requestId)) throw new AccessError('Invalid run request.', 400);
     const previous = [...this.jobs.values()].find(job => job.record.room === room && job.record.requestId === requestId);
@@ -63,6 +63,8 @@ export class RunManager {
     if ([...this.jobs.values()].some(job => job.record.room === room && runActive(job.record.status))) throw new AccessError('A run is already active in this workspace.', 409);
     if ([...this.jobs.values()].filter(job => runActive(job.record.status)).length >= 2) throw new AccessError('Two runs are already active. Wait or stop a run.', 429);
     if (readdirSync(this.root).filter(id => uuid.test(id)).length >= 64) throw new AccessError('Local runtime checkpoint limit reached (64). See the runtime guide for cleanup.', 429);
+    let stdin: string;
+    try { stdin = runInput(input); } catch (error) { throw new AccessError((error as Error).message, 400); }
     let sources;
     try { sources = workspaceSources(snapshot); } catch (error) { throw new AccessError(error instanceof Error ? error.message : 'Invalid source snapshot.', 400); }
     const entry = sources.find(source => source.id === fileId && source.kind === 'file');
@@ -73,7 +75,7 @@ export class RunManager {
     for (const file of sources.filter(item => item.kind === 'file')) writeFileSync(join(sourceDirectory, ...file.path.split('/')), file.data, { flag: 'wx', mode: 0o644 });
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) { hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')])); }
-    const record: Record = { id, room, fileId, path: entry.path, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', snapshotHash: hash.digest('hex'), requestId, requestedBy: actor.id, cleanupPending: false };
+    const record: Record = { id, room, fileId, path: entry.path, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', snapshotHash: hash.digest('hex'), requestId, requestedBy: actor.id, stdin, cleanupPending: false };
     const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.persist(job); this.jobs.set(id, job);
     job.task = this.execute(job); return this.view(job);
   }
@@ -134,7 +136,7 @@ export class RunManager {
         if (job.reason) return;
         const accepted = bytes.subarray(0, remaining); remaining -= accepted.length; record[stream] += decoders[stream].write(accepted);
         if (accepted.length < bytes.length || remaining === 0) void this.stop(job, 'output_limit').catch(error => console.error('Runtime output cleanup failed', error));
-      });
+      }, record.stdin ?? '');
       const state = await this.engine.inspect(name, this.instance);
       if (!job.reason && (!state || state.running)) throw new Error('Runtime exit could not be verified.');
       record.exitCode = state?.exitCode ?? null; terminal = record.exitCode === 0 ? 'succeeded' : 'failed';

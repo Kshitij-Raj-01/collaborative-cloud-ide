@@ -91,3 +91,15 @@ it('bounds Python output and wall time and cancels the owned container after liv
   await manager.cancel('docker-room', active.id); expect((await done(manager)).status).toBe('cancelled');
   expect(await new DockerEngine().inspect(`coderoom-run-${active.id}`, manager.instance)).toBeNull();
 }, 60000);
+
+it('delivers finite Unicode input and EOF to Node and Python, including empty input and early exit', async () => {
+  const { manager } = setup();
+  const launch = (name: string, source: string, stdin: string) => manager.start('docker-room', 'main', randomUUID(), { entries: initialTree().entries.map(e => e.id === 'main' ? { ...e, name } : e), contents: { main: source } }, actor, () => {}, stdin);
+  launch('main.js', "const fs=require('node:fs'); console.log(JSON.stringify(fs.readFileSync(0,'utf8')));", 'héllo\r\nworld');
+  let result = await done(manager); expect(result.status).toBe('succeeded'); expect(result.stdout).toBe(JSON.stringify('héllo\nworld')+'\n');
+  launch('main.py', 'import sys\na = input()\nb = input()\nprint(a + "|" + b)\nprint(repr(sys.stdin.read()))', 'héllo\nworld');
+  result = await done(manager); expect(result.status).toBe('succeeded'); expect(result.stdout).toBe("héllo|world\n''\n");
+  launch('main.py', 'import sys\nprint(repr(sys.stdin.read()))', '');
+  result = await done(manager); expect(result.status).toBe('succeeded'); expect(result.stdout).toBe("''\n");
+  launch('main.js', 'process.exit(0)', 'x'.repeat(2048)); expect((await done(manager)).status).toBe('succeeded');
+}, 60000);

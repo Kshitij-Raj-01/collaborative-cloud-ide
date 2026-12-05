@@ -5,16 +5,18 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RunManager } from '../../server/runs';
 import { dockerCreateArgs, type RuntimeEngine, type ContainerState } from '../../server/docker';
-import { fileRuntime, runnableFile, PYTHON_RUNTIME_IMAGE, RUNTIME_IMAGE, runActive, RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES } from './run';
+import { fileRuntime, runnableFile, PYTHON_RUNTIME_IMAGE, RUNTIME_IMAGE, runActive, runInput, RUN_INPUT_BYTES, RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES } from './run';
 import { initialTree } from './files';
 
 class FakeDocker implements RuntimeEngine {
   created: string[] = []; removed: string[] = []; hold = false; flood = false; chunks: Buffer[] = [Buffer.from('Hello Docker\n')];
   private containers = new Map<string, ContainerState>(); private attached = new Map<string, () => void>();
+  inputs: string[] = [];
   imagePaths: (string | undefined)[] = [];
   async image(path?: string) { this.imagePaths.push(path); return `sha256:${'a'.repeat(64)}`; }
   async create(name: string, _image: string, directory: string, path: string) { expect(readFileSync(join(directory, path), 'utf8')).toContain('console'); this.created.push(name); this.containers.set(name, { running: false, exitCode: 0 }); }
-  async attach(name: string, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) {
+  async attach(name: string, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void, stdin = '') {
+    this.inputs.push(stdin);
     this.containers.get(name)!.running = true;
     const done = new Promise<void>(resolve => this.attached.set(name, resolve));
     if (this.flood) output('stdout', Buffer.alloc(RUN_OUTPUT_BYTES + 100, 120)); else for (const chunk of this.chunks) output('stdout', chunk);
@@ -167,4 +169,24 @@ it('joins cancellation and completion cleanup while removal is still in progress
   expect((await finished(manager)).status).toBe('cancelled'); expect(manager.status('test-room').recoveryError).toBe('');
   engine.hold = false; manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
   expect((await finished(manager)).status).toBe('succeeded');
+});
+
+it('bounds normalized input by UTF-8 bytes and rejects invalid types', () => {
+  expect(runInput()).toBe(''); expect(runInput('a\r\nb\rc')).toBe('a\nb\nc');
+  expect(runInput('é'.repeat(RUN_INPUT_BYTES / 2))).toHaveLength(1024);
+  expect(() => runInput('é'.repeat(1025))).toThrow('2048 UTF-8 bytes');
+  expect(() => runInput(null)).toThrow('must be text');
+});
+it('captures input privately with the run and preserves it on retries and restart', async () => {
+  const { manager, engine, directory } = setup(); const key = randomUUID();
+  expect(() => manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {}, 'x'.repeat(2049))).toThrow('2048 UTF-8 bytes');
+  expect(readdirSync(manager.root)).toHaveLength(0);
+  const run = manager.start('test-room', 'main', key, snapshot(), actor, () => {}, 'first\r\nsecond');
+  expect(manager.start('test-room', 'main', key, snapshot(), actor, () => {}, 'changed').id).toBe(run.id);
+  await finished(manager); expect(engine.inputs).toEqual(['first\nsecond']);
+  expect(manager.status('test-room').run).not.toHaveProperty('stdin');
+  expect(JSON.parse(readFileSync(join(directory, '_runs', run.id, 'run.json'), 'utf8')).stdin).toBe('first\nsecond');
+  await manager.shutdown(); const restored = new RunManager(directory, engine); managers.push(restored);
+  expect(restored.start('test-room', 'main', key, snapshot(), actor, () => {}, 'changed again').id).toBe(run.id);
+  expect(engine.inputs).toHaveLength(1);
 });

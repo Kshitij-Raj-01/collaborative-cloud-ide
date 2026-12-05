@@ -12,3 +12,11 @@ export type RunStatus = 'preparing' | 'running' | 'stopping' | 'succeeded' | 'fa
 export type RunView = { id: string; room: string; fileId: string; path: string; status: RunStatus; createdAt: string; finishedAt: string | null; exitCode: number | null; stdout: string; stderr: string; error: string; snapshotHash: string };
 export function runActive(status: RunStatus) { return ['preparing', 'running', 'stopping'].includes(status); }
 export function runnableFile(path: string) { return fileRuntime(path) !== null; }
+
+export const RUN_INPUT_BYTES = 2048;
+export function runInput(value: unknown = ''): string {
+  if (typeof value !== 'string') throw new Error('Standard input must be text.');
+  const text = value.replace(/\r\n?/g, '\n');
+  if (new TextEncoder().encode(text).length > RUN_INPUT_BYTES) throw new Error('Standard input exceeds 2048 UTF-8 bytes.');
+  return text;
+}

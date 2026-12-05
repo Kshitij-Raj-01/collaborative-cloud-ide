@@ -165,3 +165,7 @@ In Find/Replace, toggle Aa for case sensitivity and Whole word for identifier-bo
 ## Workspace search options
 
 Search workspace supports Aa and Whole word too. Choose options, then Search; changing an option clears old results. Local search includes current buffers, while shared search uses saved source with membership checks. See the [workspace options walkthrough](docs/36-workspace-search-options.md).
+
+## Supply program input
+
+In an owned shared workspace, enter Standard input before choosing Run file. Python input() and Node stdin reads receive up to 2048 UTF-8 bytes followed by EOF. See the [input guide and code walkthrough](docs/37-run-standard-input.md).
