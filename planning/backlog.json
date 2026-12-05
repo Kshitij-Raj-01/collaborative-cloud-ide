@@ -551,6 +551,19 @@
     "evidence": "Owner-only merged file choices with text validation, stale-review guards, explicit confirmation, transient drafts, atomic shared import and mobile coverage. See docs/46-manual-runtime-merge.md."
   },
   {
+    "id": "RUNTIME-DIFF-001",
+    "milestone": "M4",
+    "title": "Show bounded numbered original-to-editor/runtime line comparisons during conflict review",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-09",
+      "FR-12",
+      "FR-15"
+    ],
+    "evidence": "Read-only line comparisons with deterministic LCS, bounded replacement fallback, context collapse, row cap, source-safe rendering and mobile/peer coverage. See docs/47-runtime-line-differences.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

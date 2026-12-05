@@ -45,3 +45,5 @@ Run npm run check, npm run build and npm run test:environment. Full CI also runs
 ## Remaining work
 
 Automatic line/semantic merge suggestions, collaborative or durable merge drafts and a dedicated side-by-side diff editor remain open. This feature lets the owner author the complete replacement text explicitly.
+
+For numbered additions and deletions while comparing versions, see the [line comparison extension](47-runtime-line-differences.md).

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiBase } from '../account/client';
 import { mergedRuntimeText } from './runtime-sync';
+import { RuntimeLineDiff } from './RuntimeLineDiff';
 import type { RuntimeReview, RuntimeChoice, RuntimeComparison } from './runtime-sync';
 import type { EnvironmentView } from './environment';
 export function RuntimeFileReview({ room, environment, onResolved }: { room: string; environment: EnvironmentView; onResolved: (value: EnvironmentView) => void }) {
@@ -9,10 +10,11 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
   const [choices, setChoices] = useState<Record<string, RuntimeChoice['version']>>(()=>Object.create(null));
   const [drafts,setDrafts]=useState<Record<string,string>>(()=>Object.create(null));
   const [compareRevision,setCompareRevision] = useState(0);
+  const [showDiff,setShowDiff] = useState(false);
   const [path, setPath] = useState<string | null>(null), [comparison, setComparison] = useState<RuntimeComparison | null>(null), [compareError,setCompareError] = useState('');
   const endpoint = `${apiBase}/api/workspaces/${room}/environment`;
   useEffect(() => {
-    setReview(null); setError(''); setChoices(Object.create(null)); setDrafts(Object.create(null)); setPath(null); setComparison(null); if (!open) return;
+    setReview(null); setError(''); setChoices(Object.create(null)); setDrafts(Object.create(null)); setPath(null); setComparison(null); setShowDiff(false); if (!open) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -77,6 +79,9 @@ export function RuntimeFileReview({ room, environment, onResolved }: { room: str
         <strong>{path}</strong><button className="text-button" onClick={()=>setPath(null)}>Close comparison</button>
         {compareError && <p role="alert">{compareError}</p>}{!comparison && !compareError && <p role="status">Loading file versions...</p>}
         {comparison && (['baseline','editor','runtime'] as const).map(version=><div key={version}><h4>{version === 'baseline' ? 'Original snapshot' : version === 'editor' ? 'Current editor' : 'Captured runtime'}</h4>{version!=='baseline'&&choices[path]==='merged'&&comparison[version]?.kind==='file'&&<button className="text-button" disabled={busy} onClick={()=>setDrafts(current=>Object.assign(Object.create(null),current,{[path]:comparison[version]!.text}))}>Copy {version} to merged draft</button>}<pre aria-label={`${version} version`}>{comparison[version] === null ? '(Path absent)' : comparison[version]!.kind === 'folder' ? '(Folder)' : comparison[version]!.text}</pre></div>)}
+        {comparison&&<><button className="text-button" aria-expanded={showDiff} onClick={()=>setShowDiff(value=>!value)}>{showDiff?'Hide line differences':'Show line differences'}</button>
+          {showDiff&&<><RuntimeLineDiff label="Original to editor differences" before={comparison.baseline} after={comparison.editor}/><RuntimeLineDiff label="Original to runtime differences" before={comparison.baseline} after={comparison.runtime}/></>}
+        </>}
       </section>}
       <p className="library-description">Merged drafts stay in this review only. Refresh, closing Runtime or changing the active editor view discards those drafts. Import finishes this review, including skipped runtime versions. Download the runtime ZIP first to retain them.</p>
       <button className="save-button" disabled={busy || !!unresolved || !!review.error} onClick={() => void act('import')}>Import reviewed changes</button>
