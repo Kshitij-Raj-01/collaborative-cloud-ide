@@ -48,6 +48,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 30. [Command palette, action registry and guarded execution](docs/28-command-palette.md)
 31. [File/folder moves, stable identity and metadata concurrency](docs/29-workspace-moves.md)
 32. [ZIP project import, bounded decoding and atomic state changes](docs/30-workspace-import.md)
+33. [Duplicate lines, selection mapping and collaborative undo](docs/31-duplicate-lines.md)
 
 ## Local checks
 
@@ -135,3 +136,7 @@ Use Move to folder on an explorer row, choose a destination and confirm Move. Fi
 ## Import an existing project
 
 In a local workspace, choose Import ZIP in the explorer, select a text-source ZIP, review the paths and choose a new folder name. Import preserves your current files; Save draft keeps the result after refresh, and Share this workspace makes its shared copy. See the [import guide](docs/30-workspace-import.md) for formats and size limits.
+
+## Duplicate lines
+
+Press Alt+Shift+ArrowUp/ArrowDown in the editor, or choose Duplicate lines above/below in Commands. The current or selected logical lines are copied in one undo step; the selection follows the new copy. See the [duplicate-lines walkthrough](docs/31-duplicate-lines.md) for boundary rules and collaborative undo behavior.

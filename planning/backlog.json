@@ -95,6 +95,19 @@
     "evidence": "Prefix-only batches, indentation/boundary/direction mapping, mixed/blank-line policy, atomic growth rejection, composition guards, native focus and concurrent body edits/undo tested; see docs/27-line-comments.md."
   },
   {
+    "id": "DUPLICATE-LINES-001",
+    "milestone": "M1",
+    "title": "Duplicate logical lines above or below with mapped selection and collaborative selective undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Single-insertion above/below commands, backward/boundary selection mapping, UTF-8 growth rejection, keyboard/palette parity, composition guards, saved-history reset, independent collaborative undo and mobile caret reveal tested; see docs/31-duplicate-lines.md."
+  },
+  {
     "id": "COMMAND-PALETTE-001",
     "milestone": "M1",
     "title": "Discover and invoke context-sensitive editor actions through a keyboard command palette",
