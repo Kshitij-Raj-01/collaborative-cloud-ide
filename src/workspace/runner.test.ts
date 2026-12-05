@@ -143,3 +143,28 @@ it('still removes an active container when writing the stop record fails', async
   await manager.cancel('test-room', run.id); expect((await finished(manager)).status).toBe('cancelled'); expect(engine.removed).toContain(`coderoom-run-${run.id}`);
   expect(manager.status('test-room').recoveryError).toContain('could not be saved'); logs.mockRestore();
 });
+
+it('joins cancellation and completion cleanup while removal is still in progress instead of blocking later runs', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const engine = new FakeDocker(); engine.hold = true; const originalRemove = engine.remove.bind(engine);
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  let removing = false, calls = 0;
+  engine.remove = async name => {
+    calls++;
+    if (removing) throw new Error('Removal is already in progress');
+    removing = true;
+    await originalRemove(name); // Attach completes before the Engine's removal request returns.
+    await gate; removing = false;
+  };
+  const { manager } = setup(engine); const run = manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  await vi.waitFor(() => expect(manager.status('test-room').run?.status).toBe('running'));
+  const cancelled = manager.cancel('test-room', run.id);
+  try {
+    // Drain the completion continuation while Docker removal remains held.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(calls).toBe(1);
+  } finally { release(); await cancelled; }
+  expect((await finished(manager)).status).toBe('cancelled'); expect(manager.status('test-room').recoveryError).toBe('');
+  engine.hold = false; manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => {});
+  expect((await finished(manager)).status).toBe('succeeded');
+});

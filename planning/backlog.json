@@ -19,6 +19,19 @@
     "evidence": "Initial editor shipped with model/browser tests; see docs/07-local-editor.md. Real OS IME and additional desktop-browser checks remain before M1 closure."
   },
   {
+    "id": "INDENT-COLLAB-001",
+    "milestone": "M1",
+    "title": "Use prefix-only indentation batches with mapped selection and offline-safe collaborative undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Prefix-only ranges, mapped/backward/caret selections, atomic growth checks, no-op history, anchored body identity, offline indent/outdent merges, keyboard/palette/mobile actions and isolated full-suite browser shards verified; see docs/34-collaborative-indentation.md."
+  },
+  {
     "id": "REPLACE-001",
     "milestone": "M1",
     "title": "Add literal current-file Find and Replace with atomic batches and selective undo",
@@ -274,6 +287,18 @@
       "FR-14"
     ],
     "evidence": "Fixed runtime/image selection, literal argv, immutable Python snapshots, imports, Unicode/live output, isolation, timeout/output/cancel limits, missing-image behavior, shared permissions and Python crash recovery tested; see docs/32-python-file-runner.md."
+  },
+  {
+    "id": "RUN-CLEANUP-001",
+    "milestone": "M4",
+    "title": "Share in-flight per-job container removal across cancellation, completion and recovery",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "CI exposed overlapping Docker removal after cancellation completed attach. A held-removal regression verifies one shared cleanup and successful subsequent execution; runtime browser and Docker regressions verified. See docs/16-docker-file-runner.md."
   },
   {
     "id": "ENV-LIFECYCLE-001",

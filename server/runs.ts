@@ -9,7 +9,7 @@ import { RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES, runActive, runnableFile, type RunStat
 import { AccessError, type Identity } from './identity';
 
 type Record = RunView & { requestId: string; requestedBy: string; imageId?: string; cleanupPending: boolean };
-type Job = { record: Record; authorize?: () => void; sessionHash?: string; reason?: RunStatus; task?: Promise<void> };
+type Job = { record: Record; authorize?: () => void; sessionHash?: string; reason?: RunStatus; task?: Promise<void>; removal?: Promise<void> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 export class RunManager {
@@ -80,7 +80,7 @@ export class RunManager {
   private async recover() {
     try {
       for (const job of this.jobs.values()) if (job.record.cleanupPending || runActive(job.record.status)) {
-        await this.engine.remove(`coderoom-run-${job.record.id}`, this.instance);
+        await this.remove(job);
         job.record.cleanupPending = false; job.record.status = 'interrupted'; job.record.error = 'The server restarted during execution. Run the file again.'; job.record.finishedAt = new Date().toISOString(); this.persist(job);
       }
     } catch (error) { console.error('Runtime recovery failed', error); this.recoveryError = 'Runtime recovery failed. Start Docker Desktop and restart the server before running code.'; }
@@ -90,7 +90,13 @@ export class RunManager {
     if (!runActive(job.record.status)) return;
     job.reason ??= reason; job.record.status = 'stopping';
     try { this.persist(job); } catch (error) { console.error('Runtime stop status could not be saved', error); this.recoveryError = 'Runtime status could not be saved. Check disk storage and restart the server.'; }
-    if (job.record.cleanupPending) await this.engine.remove(`coderoom-run-${job.record.id}`, this.instance);
+    if (job.record.cleanupPending) await this.remove(job);
+  }
+  private remove(job: Job): Promise<void> {
+    // Cancellation can unblock attach while Docker is still removing the container.
+    // Completion, timeout and revocation must await that same removal, not race it.
+    job.removal ??= this.engine.remove(`coderoom-run-${job.record.id}`, this.instance).finally(() => { job.removal = undefined; });
+    return job.removal;
   }
   async cancel(room: string, id: unknown) {
     const job = typeof id === 'string' ? this.jobs.get(id) : undefined;
@@ -138,7 +144,7 @@ export class RunManager {
     } finally {
       if (timer) clearTimeout(timer);
       record.stdout += decoders.stdout.end(); record.stderr += decoders.stderr.end();
-      if (record.cleanupPending) try { await this.engine.remove(name, this.instance); record.cleanupPending = false; }
+      if (record.cleanupPending) try { await this.remove(job); record.cleanupPending = false; }
       catch (error) { console.error('Runtime cleanup failed', error); this.recoveryError = 'Container cleanup could not be confirmed. Start Docker Desktop and restart the server before running more code.'; record.error = this.recoveryError; }
       record.status = job.reason ?? terminal; record.finishedAt = new Date().toISOString();
       try { this.persist(job); } catch (error) { console.error('Runtime result persistence failed', error); this.recoveryError = 'Runtime result could not be saved. Check disk storage and restart the server.'; }

@@ -109,12 +109,12 @@ describe('document operations and selective history', () => {
 describe('editing commands', () => {
   it('indents/outdents selected lines without including the next line', () => {
     const result = indent('a\nb\nc', { start: 0, end: 4 });
-    expect(result.change).toEqual({ start: 0, end: 3, text: '  a\n  b' });
+    expect(result.changes).toEqual([{ start: 0, end: 0, text: '  ' }, { start: 2, end: 2, text: '  ' }]);
     expect(result.selection).toMatchObject({ start: 2, end: 8 });
-    expect(indent('  a\n  b\nc', { start: 0, end: 8 }, true).change.text).toBe('a\nb');
+    expect(indent('  a\n  b\nc', { start: 0, end: 8 }, true).changes).toEqual([{ start: 0, end: 2, text: '' }, { start: 4, end: 6, text: '' }]);
   });
   it('inserts indentation and preserves it on newline', () => {
-    expect(indent('a', caret(1)).change).toEqual({ start: 1, end: 1, text: '  ' });
+    expect(indent('a', caret(1)).changes).toEqual([{ start: 1, end: 1, text: '  ' }]);
     expect(newline('  hello', caret(7)).change.text).toBe('\n  ');
     expect(newline('\ntext', caret(0)).change).toEqual({ start: 0, end: 0, text: '\n' });
   });

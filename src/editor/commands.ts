@@ -1,25 +1,36 @@
 import type { Replacement, Selection } from './document';
 
-export function indent(text: string, selection: Selection, outdent = false): { change: Replacement; selection: Selection } {
+export function indent(text: string, selection: Selection, outdent = false): { changes: Replacement[]; selection: Selection } {
   const { start, end } = selection;
+  const splitsPair = (at: number) => at > 0 && at < text.length && /[\ud800-\udbff]/.test(text[at - 1]) && /[\udc00-\udfff]/.test(text[at]);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > text.length || splitsPair(start) || splitsPair(end)) throw new RangeError('Invalid indentation selection.');
   if (!outdent && start === end) {
-    return { change: { start, end, text: '  ' }, selection: { start: start + 2, end: start + 2 } };
+    return { changes: [{ start, end, text: '  ' }], selection: { start: start + 2, end: start + 2, direction: selection.direction } };
   }
-  const lineStart = text.slice(0, start).lastIndexOf('\n') + 1;
   // A selection ending just after a newline does not include the next line.
   const blockEnd = end > start && text[end - 1] === '\n' ? end - 1 : end;
-  const source = text.slice(lineStart, blockEnd);
-  const lines = source.split('\n');
-  const changes = lines.map(line => outdent ? -(line.match(/^( {1,2}|\t)/)?.[0].length ?? 0) : 2);
-  const replacement = lines.map((line, i) => outdent ? line.slice(-changes[i]) : '  ' + line).join('\n');
-  return {
-    change: { start: lineStart, end: blockEnd, text: replacement },
-    selection: {
-      start: Math.max(lineStart, start + changes[0]),
-      end: Math.max(lineStart, end + changes.reduce((sum, n) => sum + n, 0)),
-      direction: selection.direction,
-    },
+  const changes: Replacement[] = [];
+  let offset = text.slice(0, start).lastIndexOf('\n') + 1;
+  while (offset <= blockEnd) {
+    const next = text.indexOf('\n', offset);
+    if (outdent) {
+      // Delete only leading whitespace; never replace the unchanged line body.
+      const count = text[offset] === '\t' ? 1 : text[offset] === ' ' ? (text[offset + 1] === ' ' ? 2 : 1) : 0;
+      if (count) changes.push({ start: offset, end: offset + count, text: '' });
+    } else changes.push({ start: offset, end: offset, text: '  ' });
+    if (next < 0) break;
+    offset = next + 1;
+  }
+  const mapped = (position: number) => {
+    let delta = 0;
+    for (const change of changes) {
+      if (position < change.start) break;
+      if (position < change.end) return change.start + delta;
+      delta += change.text.length - (change.end - change.start);
+    }
+    return position + delta;
   };
+  return { changes, selection: { start: mapped(start), end: mapped(end), direction: selection.direction } };
 }
 
 export function newline(text: string, selection: Selection): { change: Replacement; selection: Selection } {
