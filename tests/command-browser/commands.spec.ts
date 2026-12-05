@@ -94,3 +94,28 @@ test('review cannot redirect cancellation and late history responses cannot rest
     expect((await owner.request.post(`${route}/${first.id}`, { headers, data: {} })).status()).toBe(405);
   } finally { release?.(); if (room) await cleanup(owner, room); await owner.close(); }
 });
+
+test('owner supplies private finite command input and lost-response retries retain command, generation and input',async({browser},testInfo)=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';
+  try {
+    await register(owner);const person=await register(member);room=await workspace(owner);const base=`${api}/api/workspaces/${room}`;await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),dialog=await open(page,room);await ready(page);
+    const command=dialog.getByRole('textbox',{name:'Workspace command',exact:true}),input=dialog.getByRole('textbox',{name:'Command standard input',exact:true});
+    await command.fill('cat; printf problem >&2');await input.fill('é'.repeat(1025));await dialog.getByRole('button',{name:'Run command',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('2048 UTF-8 bytes');await expect(input).toBeEnabled();
+    await input.fill('héllo\nworld');const payloads:unknown[]=[];let first=true;
+    await page.route(`${base}/commands`,async route=>{if(route.request().method()!=='POST'){await route.continue();return;}payloads.push(route.request().postDataJSON());const response=await route.fetch();if(first){first=false;await route.abort('failed');}else await route.fulfill({response});});
+    await dialog.getByRole('button',{name:'Run command',exact:true}).click();await expect(dialog.getByRole('button',{name:'Retry command',exact:true})).toBeVisible();await expect(input).toBeDisabled();await expect(command).toBeDisabled();
+    await dialog.getByRole('button',{name:'Retry command',exact:true}).click();await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0',{timeout:15000});expect(payloads).toHaveLength(2);expect(payloads[1]).toEqual(payloads[0]);
+    await expect(dialog.getByLabel('Command standard output',{exact:true})).toHaveText('héllo\nworld');await expect(dialog.getByLabel('Command standard error',{exact:true})).toHaveText('problem');
+    const accepted=await read(owner,room);const state=await(await member.request.get(`${base}/commands`,{headers})).json();expect(state.command).not.toHaveProperty('stdin');for(const item of state.history)expect(item).not.toHaveProperty('stdin');expect((await(await member.request.get(`${base}/commands/${accepted.id}`,{headers})).json()).command).not.toHaveProperty('stdin');
+    const peer=await member.newPage(),peerDialog=await open(peer,room);await expect(peerDialog.getByRole('textbox',{name:'Command standard input',exact:true})).toHaveCount(0);await expect(peerDialog.getByLabel('Command standard output',{exact:true})).toHaveText('héllo\nworld');
+    expect((await member.request.post(`${base}/commands`,{headers,data:{generation:accepted.generation,command:'cat',requestId:crypto.randomUUID(),stdin:'attack'}})).status()).toBe(404);
+    for(const stdin of [null,12,'é'.repeat(1025)])expect((await owner.request.post(`${base}/commands`,{headers,data:{generation:accepted.generation,command:'cat',requestId:crypto.randomUUID(),stdin}})).status()).toBe(400);
+    expect((await owner.request.post(`${base}/commands`,{headers,data:{generation:accepted.generation,command:'cat',requestId:crypto.randomUUID(),stdin:'x'.repeat(33000)}})).status()).toBe(413);
+    // Valid escaped input can use six wire bytes for one decoded input byte.
+    expect((await owner.request.post(`${base}/commands`,{headers,data:{generation:accepted.generation,command:'exit 0',requestId:crypto.randomUUID(),stdin:'\0'.repeat(2048)}})).status()).toBe(202);
+    await expect.poll(async()=>(await read(owner,room)).status).toBe('succeeded');
+    await page.setViewportSize({width:390,height:844});await input.scrollIntoViewIfNeeded();await expect(input).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath('workspace-command-input-mobile.png'),fullPage:true});
+    await page.reload();await page.getByRole('button',{name:'Runtime',exact:true}).click();await expect(dialog.getByRole('textbox',{name:'Command standard input',exact:true})).toHaveValue('');
+  }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
+});

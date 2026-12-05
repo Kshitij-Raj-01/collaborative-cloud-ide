@@ -2,12 +2,13 @@ import { mkdirSync, lstatSync, realpathSync, readdirSync, readFileSync, writeFil
 import { join, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { runInput } from '../src/workspace/run';
 import { CommandDocker, type CommandEngine, type DockerExec } from './command-docker';
 import { EnvironmentManager } from './environments';
 import { AccessError, type Identity } from './identity';
 import { COMMAND_TIMEOUT_MS, COMMAND_OUTPUT_BYTES, commandActive, type CommandStatus, type CommandView, type CommandSummary } from '../src/workspace/command';
 
-type Record = CommandView & { requestId: string; requestedBy: string; sequence: number; stopId: string; cleanupPending: boolean; exec?: DockerExec };
+type Record = CommandView & { stdin?: string; requestId: string; requestedBy: string; sequence: number; stopId: string; cleanupPending: boolean; exec?: DockerExec };
 type Job = { record: Record; actor?: Identity; authorize?: () => void; task?: Promise<void>; reason?: CommandStatus; stopTask?: Promise<void> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const statuses = ['preparing', 'running', 'stopping', 'succeeded', 'failed', 'cancelled', 'timed_out', 'output_limit', 'interrupted'];
@@ -24,6 +25,7 @@ export class CommandManager {
       const id = file.slice(0, -5); const path = this.path(id); if (lstatSync(path).isSymbolicLink() || !lstatSync(path).isFile()) throw new Error('Invalid command record path.');
       const record: Record = JSON.parse(readFileSync(path, 'utf8'));
       if (record.id !== id || typeof record.requestId !== 'string' || typeof record.stopId !== 'string' || typeof record.generation !== 'string' || typeof record.room !== 'string' || typeof record.sourceHash !== 'string' || typeof record.createdAt !== 'string' || (record.finishedAt !== null && typeof record.finishedAt !== 'string') || typeof record.cleanupPending !== 'boolean' || !uuid.test(record.requestId) || !uuid.test(record.stopId) || !uuid.test(record.generation) || !/^[a-z0-9][a-z0-9-]{2,47}$/.test(record.room) || !statuses.includes(record.status) || typeof record.command !== 'string' || !record.command.trim() || record.command.includes('\0') || Buffer.byteLength(record.command) > 2048 || !Number.isSafeInteger(record.sequence) || record.sequence < 1 || typeof record.requestedBy !== 'string' || typeof record.stdout !== 'string' || typeof record.stderr !== 'string' || record.stdout.length + record.stderr.length > COMMAND_OUTPUT_BYTES || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isFinite(Date.parse(record.createdAt)) || (record.finishedAt !== null && !Number.isFinite(Date.parse(record.finishedAt))) || (record.exitCode !== null && (!Number.isInteger(record.exitCode) || record.exitCode < 0 || record.exitCode > 255)) || (record.exec && (typeof record.exec.id !== 'string' || typeof record.exec.containerId !== 'string' || !/^[a-f0-9]{64}$/.test(record.exec.id) || !/^[a-f0-9]{64}$/.test(record.exec.containerId)))) throw new Error('Invalid stored command.');
+      record.stdin = runInput(record.stdin);
       this.jobs.set(id, { record });
     }
     this.recovery = this.recover();
@@ -50,7 +52,7 @@ export class CommandManager {
     if (!job || job.record.room !== room) throw new AccessError('Command not found.', 404);
     return this.view(job);
   }
-  start(room: string, generation: unknown, text: unknown, requestId: unknown, actor: Identity, authorize: () => void) {
+  start(room: string, generation: unknown, text: unknown, requestId: unknown, actor: Identity, authorize: () => void, input: unknown = '') {
     authorize();
     if (typeof generation !== 'string' || !uuid.test(generation) || typeof requestId !== 'string' || !uuid.test(requestId) || typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 2048) throw new AccessError('Provide a command up to 2048 UTF-8 bytes and valid generation/request IDs.', 400);
     const prior = [...this.jobs.values()].find(job => job.record.room === room && job.record.requestId === requestId); if (prior) return this.view(prior);
@@ -58,9 +60,11 @@ export class CommandManager {
     if ([...this.jobs.values()].some(job => job.record.room === room && commandActive(job.record.status))) throw new AccessError('A command is already active in this workspace.', 409);
     if ([...this.jobs.values()].filter(job => commandActive(job.record.status)).length >= 2) throw new AccessError('Two commands are already active. Wait or stop one.', 429);
     if (this.jobs.size >= 64) throw new AccessError('Command history limit reached (64). Clear completed history before running more.', 429);
+    let stdin: string;
+    try { stdin = runInput(input); } catch(error) { throw new AccessError((error as Error).message,400); }
     const target = this.environments.execution(room, generation);
     const sequence = Math.max(0, ...[...this.jobs.values()].filter(job => job.record.room === room).map(job => job.record.sequence)) + 1;
-    const record: Record = { id: randomUUID(), room, generation, sourceHash: target.sourceHash, writable: !!target.writable, command: text, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', requestId, requestedBy: actor.id, stopId: randomUUID(), sequence, cleanupPending: false };
+    const record: Record = { id: randomUUID(), room, generation, sourceHash: target.sourceHash, writable: !!target.writable, command: text, stdin, status: 'preparing', createdAt: new Date().toISOString(), finishedAt: null, exitCode: null, stdout: '', stderr: '', error: '', requestId, requestedBy: actor.id, stopId: randomUUID(), sequence, cleanupPending: false };
     const job: Job = { record, actor, authorize }; this.persist(job); this.jobs.set(record.id, job); job.task = this.execute(job); return this.view(job);
   }
   private stop(job: Job, reason: CommandStatus) {
@@ -94,7 +98,7 @@ export class CommandManager {
     let timer: ReturnType<typeof setTimeout> | undefined; let uncertain = false; let terminal: CommandStatus = 'failed';
     try {
       job.authorize!(); this.environments.bindCommandSession(record.room, record.generation, job.actor!, job.authorize!);
-      record.exec = await this.engine.create(this.environments.execution(record.room, record.generation), record.command); this.persist(job);
+      record.exec = await this.engine.create(this.environments.execution(record.room, record.generation), record.command, record.stdin ?? ''); this.persist(job);
       job.authorize!(); if (job.reason) return;
       record.status = 'running'; record.cleanupPending = true; this.persist(job); uncertain = true;
       timer = setTimeout(() => this.stop(job, 'timed_out'), COMMAND_TIMEOUT_MS);

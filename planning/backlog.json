@@ -348,7 +348,7 @@
       "FR-09",
       "FR-14"
     ],
-    "evidence": "Local Engine IPC, verified exec exits, durable retries, bounded foreground/output, whole-generation cancellation, retained session guards and killed-controller recovery tested; see docs/20-workspace-commands.md. PTY/stdin and mutable source remain open."
+    "evidence": "Local Engine IPC, verified exec exits, durable retries, bounded foreground/output, whole-generation cancellation, retained session guards and killed-controller recovery tested; see docs/20-workspace-commands.md. Finite stdin and stopped writable-text import are now implemented; live PTY input and continuous source synchronization remain open. See docs/43-workspace-command-input.md."
   },
   {
     "id": "COMMAND-HISTORY-001",
@@ -497,6 +497,18 @@
       "FR-15"
     ],
     "evidence": "Owner-only bounded original/editor/runtime comparisons, strict per-path choices, revision/generation guards, structural revalidation, replacement confirmation, refresh/reset and shared publication. See docs/42-runtime-conflict-resolution.md."
+  },
+  {
+    "id": "COMMAND-STDIN-001",
+    "milestone": "M4",
+    "title": "Supply bounded private finite stdin to workspace commands without changing verified exec transport",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Normalized 2-KiB UTF-8 input, immutable command/generation/request capture, private persistence, container-only literal argv staging, EOF and cleanup, owner/member privacy and unchanged process limits. See docs/43-workspace-command-input.md."
   },
   {
     "id": "RELEASE-001",

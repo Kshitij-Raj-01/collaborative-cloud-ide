@@ -13,12 +13,12 @@ export async function commandRequest(request: IncomingMessage, response: ServerR
   if (request.method !== 'POST' || (match[2] && !['cancel', 'clear'].includes(match[2]))) throw new AccessError('Unsupported command request.', 405);
   if (!request.headers['content-type']?.startsWith('application/json')) throw new AccessError('JSON required.', 400);
   const chunks: Buffer[] = []; let size = 0;
-  for await (const chunk of request) { size += chunk.length; if (size > 4096) throw new AccessError('Command request too large.', 413); chunks.push(Buffer.from(chunk)); }
+  for await (const chunk of request) { size += chunk.length; if (size > (!match[2] ? 32768 : 4096)) throw new AccessError('Command request too large.', 413); chunks.push(Buffer.from(chunk)); }
   let body;
   try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AccessError('Invalid JSON.', 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccessError('Invalid command request.', 400);
   const authorize = () => { const current = identities.fromHash(actor.sessionHash); identities.require(room, current.id, true); }; authorize();
   if (match[2] === 'clear') { commands.clear(room); response.end(JSON.stringify({ command: null })); return true; }
-  const command = match[2] === 'cancel' ? commands.cancel(room, body.commandId) : commands.start(room, body.generation, body.command, body.requestId, actor, authorize);
+  const command = match[2] === 'cancel' ? commands.cancel(room, body.commandId) : commands.start(room, body.generation, body.command, body.requestId, actor, authorize, body.stdin);
   response.writeHead(202).end(JSON.stringify({ command })); return true;
 }
