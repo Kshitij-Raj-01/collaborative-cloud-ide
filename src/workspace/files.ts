@@ -3,6 +3,7 @@ export type FileTree = { version: number; entries: Entry[] };
 export type FileOperation =
   | { type: 'create'; parentId: string | null; name: string; kind: 'file' | 'folder' }
   | { type: 'rename'; id: string; name: string }
+  | { type: 'move'; id: string; parentId: string | null }
   | { type: 'delete'; id: string };
 
 export const MAIN_FILE: Entry = { id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false };
@@ -16,6 +17,21 @@ export function validateName(value: unknown): string {
   }
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) throw new Error('That name is reserved by the filesystem.');
   return name;
+}
+
+// Walk IDs, not path strings: moving a folder must never create a parent cycle.
+function validMoveDestination(entries: Entry[], movingId: string, parentId: string | null): boolean {
+  const live = new Map(entries.filter(entry => !entry.deleted).map(entry => [entry.id, entry]));
+  const visited = new Set<string>(); let current = parentId;
+  while (current !== null) {
+    if (current === movingId || visited.has(current)) return false;
+    const folder = live.get(current); if (!folder || folder.kind !== 'folder') return false;
+    visited.add(current); current = folder.parentId;
+  }
+  return true;
+}
+export function moveDestinations(entries: Entry[], movingId: string): Entry[] {
+  return entries.filter(entry => !entry.deleted && entry.kind === 'folder' && validMoveDestination(entries, movingId, entry.id)).sort((a, b) => entryPath(entries, a.id).localeCompare(entryPath(entries, b.id)));
 }
 
 export function applyFileOperation(tree: FileTree, operation: FileOperation, newId: string): FileTree {
@@ -39,6 +55,12 @@ export function applyFileOperation(tree: FileTree, operation: FileOperation, new
       const name = validateName(operation.name);
       unique(name, entry.parentId, entry.id);
       entry.name = name;
+    } else if (operation.type === 'move') {
+      if (operation.parentId !== null && typeof operation.parentId !== 'string') throw new Error('Choose a valid destination folder.');
+      if (!validMoveDestination(entries, entry.id, operation.parentId)) throw new Error('Choose a live destination folder outside this folder and its descendants.');
+      if (entry.parentId === operation.parentId) throw new Error('This entry is already in that folder.');
+      unique(entry.name, operation.parentId, entry.id);
+      entry.parentId = operation.parentId;
     } else if (operation.type === 'delete') {
       if (entry.kind === 'folder' && live.some(child => child.parentId === entry.id)) throw new Error('Remove the folder contents before deleting it.');
       entry.deleted = true;

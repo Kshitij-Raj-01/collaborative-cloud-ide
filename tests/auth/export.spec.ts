@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { unzipSync, strFromU8 } from 'fflate';
-const api = 'http://127.0.0.1:43136'; const headers = { Origin: 'http://127.0.0.1:5176' };
+const api = 'http://127.0.0.1:23136'; const headers = { Origin: 'http://127.0.0.1:5176' };
 async function register(context: BrowserContext) {
   const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email: `export-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` } });
   expect(response.status()).toBe(200); return (await response.json()).user;

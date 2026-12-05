@@ -159,6 +159,12 @@ export async function workspaceRequest(
       chunks.push(Buffer.from(chunk));
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    // The body is asynchronous: access may have ended since the initial check.
+    if (access) {
+      const current = access.identities.fromHash(access.actor.sessionHash);
+      if (room) access.identities.require(room, current.id);
+      if (naming) access.identities.require(naming[1], current.id, true);
+    }
     if (naming) {
       if (!body || !Number.isSafeInteger(body.version) || body.version < 0) throw new Error('Invalid workspace name version.');
       response.end(JSON.stringify(store.rename(naming[1], body.version, body.name)));

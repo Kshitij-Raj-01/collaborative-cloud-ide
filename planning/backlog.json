@@ -166,6 +166,19 @@
     "evidence": "Independent Yjs documents, cached per-file undo, versioned metadata API and recovery downloads. See docs/10-workspace-files.md."
   },
   {
+    "id": "FILE-MOVE-001",
+    "milestone": "M3",
+    "title": "Move files and nonempty folders by stable identity with cycle/collision/version checks",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-09",
+      "FR-15"
+    ],
+    "evidence": "Metadata-only moves, atomic validation/versioning, preserved Yjs bytes and buffers, shared folder paths/undo, mobile forms and member/revocation checks tested; see docs/29-workspace-moves.md."
+  },
+  {
     "id": "FILES-001",
     "milestone": "M3",
     "title": "Add stable file identities, shared-state persistence and explicit external-change conflicts",

@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-const api = 'http://127.0.0.1:43136';
+const api = 'http://127.0.0.1:23136';
 const headers = { Origin: 'http://127.0.0.1:5176' };
 const fresh = () => ({ email: `test-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` });
 async function account(context: BrowserContext) {
@@ -147,4 +147,12 @@ test('command palette closes and disables actions after session logout', async (
   const context = await browser.newContext();
   try { await account(context); const room = await makeRoom(context); const page = await context.newPage(); await page.goto(`/?room=${room}`); await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server'); await page.getByRole('textbox', { name: 'Code editor' }).press('Control+Shift+p'); const palette = page.getByRole('dialog', { name: 'Command palette', exact: true }); await expect(palette).toBeVisible(); expect((await context.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await expect(page.getByTestId('connection-status')).toContainText('rejected'); await expect(palette).not.toBeVisible(); await expect(page.getByRole('button', { name: 'Command palette', exact: true })).toBeDisabled();
   } finally { await context.close(); }
+});
+
+
+test('members can move stable files while outsiders, stale writes and revoked members are rejected', async ({ browser }) => {
+  const owner = await browser.newContext(); const member = await browser.newContext(); const outsider = await browser.newContext();
+  try { await account(owner); const person = await account(member); await account(outsider); const room = await makeRoom(owner, 'unchanged source'); const route = `${api}/api/workspaces/${room}`; expect((await owner.request.post(`${route}/members`, { headers, data: { email: person.email } })).status()).toBe(200); const tree = await (await owner.request.get(`${route}/files`, { headers })).json(); const createdResponse = await owner.request.post(`${route}/files`, { headers, data: { version: tree.version, operation: { type: 'create', kind: 'folder', name: 'src', parentId: null } } }); const created = await createdResponse.json(); const parent = created.entries.find((entry: { name: string }) => entry.name === 'src').id; const request = { version: created.version, operation: { type: 'move', id: 'main', parentId: parent } };
+    expect((await outsider.request.post(`${route}/files`, { headers, data: request })).status()).toBe(404); const moved = await member.request.post(`${route}/files`, { headers, data: request }); expect(moved.status()).toBe(200); const current = await moved.json(); expect(current.entries.find((entry: { id: string }) => entry.id === 'main').parentId).toBe(parent); expect((await owner.request.post(`${route}/files`, { headers, data: request })).status()).toBe(409); expect((await owner.request.post(`${route}/files`, { headers, data: { version: current.version, operation: { type: 'move', id: parent, parentId: parent } } })).status()).toBe(400); expect((await owner.request.post(`${route}/members/remove`, { headers, data: { userId: person.user.id } })).status()).toBe(200); expect((await member.request.post(`${route}/files`, { headers, data: { version: current.version, operation: { type: 'move', id: 'main', parentId: null } } })).status()).toBe(404); const latest = await (await owner.request.get(`${route}/files`, { headers })).json(); expect(latest.version).toBe(current.version); expect(latest.entries.find((entry: { id: string }) => entry.id === 'main').parentId).toBe(parent);
+  } finally { await owner.close(); await member.close(); await outsider.close(); }
 });

@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-const api = 'http://127.0.0.1:43142'; const headers = { Origin: 'http://127.0.0.1:5182' };
+const api = 'http://127.0.0.1:23142'; const headers = { Origin: 'http://127.0.0.1:5182' };
 async function register(context: BrowserContext) {
   const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email: `git-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` } });
   expect(response.status()).toBe(200); return (await response.json()).user;
