@@ -9,6 +9,8 @@ import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } fro
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { GoToLine } from './editor/GoToLine';
 import { revealCaret } from './editor/reveal-caret';
+import { WorkspaceSearch } from './workspace/WorkspaceSearch';
+import { sourceDigest, type SearchMatch, type SearchResults, type SearchReveal } from './workspace/search';
 import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
@@ -20,12 +22,13 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
+  search: (query: string, signal: AbortSignal) => Promise<SearchResults>; searchReveal: SearchReveal | null; onSearchOpen: (match: SearchMatch) => void; onSearchRevealHandled: (id: string) => void;
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
   workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled }: Props) {
   const model = initial.model;
 
   const [roomInput, setRoomInput] = useState('');
@@ -71,6 +74,22 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     beforeInput.current = selectionOf(input);
     setSelection(beforeInput.current);
   };
+
+  useEffect(() => {
+    if (!searchReveal || searchReveal.match.fileId !== file?.id || !ready || composingUI || initial.invalid || connection === 'rejected') return;
+    let active = true; const snapshot = model.value; const request = searchReveal;
+    void sourceDigest(snapshot).then(hash => {
+      if (!active) return;
+      const match = request.match;
+      if (model.value !== snapshot || hash !== match.sourceHash || match.start < 0 || match.end > snapshot.length || match.end <= match.start) setError('This file changed since the search. Search again for current match positions.');
+      else if (textarea.current) {
+        setError(''); model.breakHistory(); textarea.current.focus(); restoreSelection({ start: match.start, end: match.end }); revealCaret(textarea.current, match.start);
+        if (numbers.current) numbers.current.scrollTop = textarea.current.scrollTop;
+      }
+      onSearchRevealHandled(request.requestId);
+    }).catch(() => { if (active) { setError('Could not verify this search result. Search again.'); onSearchRevealHandled(request.requestId); } });
+    return () => { active = false; };
+  }, [searchReveal, model, ready, composingUI, connection]);
 
   const history = (kind: 'undo' | 'redo') => {
     if (composing.current) return;
@@ -286,7 +305,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
         <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
-        {library}
+        {library}<WorkspaceSearch enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
         {accountControls}
       </section>
       {room && <div className="participants" aria-label="Collaborators">
@@ -356,7 +375,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }
                 if (modifier && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
                 if (modifier && event.key.toLowerCase() === 'h') { event.preventDefault(); setReplaceOpen(true); openSearch(); return; }
-                if (modifier && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
+                if (modifier && !event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); return; }
                 if (event.key === 'Escape') { escapeTab.current = true; model.breakHistory(); return; }
                 if (event.key === 'Tab') {
                   if (escapeTab.current) { escapeTab.current = false; return; }
@@ -371,7 +390,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>

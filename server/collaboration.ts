@@ -10,6 +10,7 @@ import { RunManager } from './runs';
 import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
+import { searchRequest } from './search-http';
 import { previewRequest } from './preview-http';
 import { EnvironmentManager } from './environments';
 import { environmentRequest } from './environment-http';
@@ -83,6 +84,7 @@ const server = new Server<Context>({
       if (await environmentRequest(request, response, workspaces, environments, identities)) throw null;
       if (await commandRequest(request, response, commands, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
+      if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
       if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {

@@ -42,6 +42,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 24. [Literal Find and Replace, batch operations and selective undo](docs/22-find-and-replace.md)
 25. [Quick Open, file matching and keyboard navigation](docs/23-quick-open.md)
 26. [Go to Line, column validation and caret scrolling](docs/24-go-to-line.md)
+27. [Workspace text search and verified result navigation](docs/25-workspace-search.md)
 
 ## Local checks
 
@@ -105,3 +106,7 @@ Press Ctrl+P (Command+P on macOS) or choose Quick open file in the toolbar. Sear
 ## Go to a line
 
 Press Ctrl+G (Command+G on macOS), or click the status bar's Ln / Col position. Enter line or line:column, such as 12:5. The editor validates against current text and scrolls to the caret without editing source or creating undo entries. See the [Go to Line walkthrough](docs/24-go-to-line.md).
+
+## Search across files
+
+Choose Search workspace or press Ctrl+Shift+F. Local search includes unsaved buffers; shared search uses server-saved files. Open a result to select its match; changed source requires a refreshed search. See the [workspace-search walkthrough](docs/25-workspace-search.md).
