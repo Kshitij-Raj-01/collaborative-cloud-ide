@@ -433,6 +433,18 @@
     "evidence": "Owner-only normalized 2-KiB UTF-8 input, immutable idempotent capture, private persistence and Docker EOF. Model, Docker and browser coverage; see docs/37-run-standard-input.md."
   },
   {
+    "id": "RUN-HISTORY-001",
+    "milestone": "M4",
+    "title": "Review authorized file-run history without changing editor state or live run controls",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Bounded private-field-free summaries, room-scoped output details, persisted acceptance ordering, legacy checkpoint support, owner/member controls and abort-safe history review; see docs/38-file-run-history.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
