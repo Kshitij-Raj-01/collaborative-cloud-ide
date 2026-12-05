@@ -221,3 +221,7 @@ Choose Download merged draft beside a merged-text field to save a UTF-8 .merged.
 ## Load a saved merged draft
 
 Use Load merged draft beside a merged-text field to bring a UTF-8 draft back into the current review. Existing drafts require replacement confirmation; shared files still change only through explicit guarded import. See the [draft loading guide and walkthrough](docs/50-load-merge-draft.md).
+
+## Format JSON without rewriting values
+
+Open a .json file and run Format JSON from Commands. It changes only whitespace, preserves token text and uses one selective undo step. Invalid or oversized results are rejected. See the [JSON formatting design and walkthrough](docs/51-format-json.md).
