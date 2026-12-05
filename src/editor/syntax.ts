@@ -11,10 +11,11 @@ export function syntaxLanguage(name: string): SyntaxLanguage | null {
   const ext = name.split('.').at(-1)?.toLowerCase();
   return ext === 'js' || ext === 'ts' ? 'script' : ext === 'json' ? 'json' : ext === 'py' ? 'python' : null;
 }
-export function syntaxTokens(text: string, language: SyntaxLanguage): SyntaxToken[] {
+export function syntaxTokens(text: string, language: SyntaxLanguage, tokenLimit = SYNTAX_TOKEN_LIMIT): SyntaxToken[] {
+  const limit = Math.max(1, Math.min(SYNTAX_TEXT_LIMIT, Number.isSafeInteger(tokenLimit) ? tokenLimit : SYNTAX_TOKEN_LIMIT));
   if (!text) return [];
   if (text.length > SYNTAX_TEXT_LIMIT) return [{ start: 0, end: text.length, kind: 'plain' }];
-  if (language === 'python') return pythonSyntaxTokens(text, SYNTAX_TOKEN_LIMIT);
+  if (language === 'python') return pythonSyntaxTokens(text, limit);
   const tokens: SyntaxToken[] = [];
   const add = (start: number, end: number, kind: TokenKind) => {
     const previous = tokens.at(-1);
@@ -23,7 +24,7 @@ export function syntaxTokens(text: string, language: SyntaxLanguage): SyntaxToke
   const point = (at: number) => at < text.length ? String.fromCodePoint(text.codePointAt(at)!) : '';
   let i = 0;
   while (i < text.length) {
-    if (tokens.length >= SYNTAX_TOKEN_LIMIT) { add(i, text.length, 'plain'); break; }
+    if (tokens.length >= limit) { add(i, text.length, 'plain'); break; }
     const start = i; const char = text[i]; let kind: TokenKind = 'plain';
     if (language === 'script' && char === '/' && text[i + 1] === '/') {
       kind = 'comment'; i += 2; while (i < text.length && text[i] !== '\n') i++;

@@ -8,6 +8,7 @@ import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Particip
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
+import { matchingBracket } from './editor/matching-bracket';
 import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
@@ -247,6 +248,17 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
+  const goToBracket = () => {
+    const input=textarea.current,language=file?syntaxLanguage(file.name):null;
+    if(!input||!file||!language||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
+    try{
+      const selection=selectionOf(input),caret=selection.direction==='backward'?selection.start:selection.end;
+      const target=matchingBracket(model.value,caret,language);
+      model.breakHistory();input.focus();restoreSelection({start:target,end:target});revealCaret(input,target);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;setError('');
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+  };
+
   const formatActiveJson = () => {
     const input=textarea.current;
     if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected'||!/\.json$/i.test(file.name))return;
@@ -350,6 +362,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const navigate = (target: 'file' | 'line' | 'workspace') => setNavigationRequest({ target, id: crypto.randomUUID() });
   const editorActions: EditorAction[] = [
     { id: 'navigation.file', label: 'Go to file', keywords: 'quick open filename path', shortcut: 'Ctrl+P', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('file') },
+    { id: 'navigation.bracket', label: 'Go to matching bracket', keywords: 'jump paired parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: goToBracket },
     { id: 'navigation.line', label: 'Go to line', keywords: 'jump position column', shortcut: 'Ctrl+G', enabled: editReady, disabledReason: 'Open a ready file', run: () => navigate('line') },
     { id: 'search.workspace', label: 'Search workspace', keywords: 'find across files project', shortcut: 'Ctrl+Shift+F', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('workspace') },
     { id: 'search.file', label: 'Find in current file', keywords: 'search text literal', shortcut: 'Ctrl+F', enabled: !!file && paletteEnabled, disabledReason: 'Open a file', run: openSearch },

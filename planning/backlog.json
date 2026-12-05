@@ -614,6 +614,19 @@
     "evidence": "Token-preserving formatting, strict syntax/depth/size validation, no-op history, mapped backward selections, retained Yjs identities and offline collaboration coverage. See docs/51-format-json.md."
   },
   {
+    "id": "MATCHING-BRACKET-001",
+    "milestone": "M1",
+    "title": "Navigate typed bracket pairs using a complete bounded lexical scan without changing source or undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Typed pair stack, strings/comment exclusions, complete scan beyond rendering budget, explicit slash ambiguity refusal, mobile/live-source/undo checks. See docs/52-matching-bracket.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
