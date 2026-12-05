@@ -8,6 +8,7 @@ import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Particip
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
+import { validateJson, type JsonValidation } from './editor/json-validation';
 import { matchingBracket } from './editor/matching-bracket';
 import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
@@ -63,6 +64,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [replacement, setReplacement] = useState('');
   const [replaceNotice, setReplaceNotice] = useState('');
   const [composingUI, setComposingUI] = useState(false);
+  const [jsonDiagnostic,setJsonDiagnostic]=useState<{fileId:string;source:string;result:JsonValidation}|null>(null);
   const [, setHistoryRevision] = useState(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const numbers = useRef<HTMLDivElement>(null);
@@ -248,6 +250,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
 
+  const validateActiveJson = () => {
+    if(!file||!textarea.current||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected'||!/\.json$/i.test(file.name))return;
+    setJsonDiagnostic({fileId:file.id,source:model.value,result:validateJson(model.value)});setError('');setNotice('');textarea.current.focus();
+  };
+  const goToJsonError = () => {
+    if(!jsonDiagnostic||jsonDiagnostic.result.valid||jsonDiagnostic.fileId!==file?.id||jsonDiagnostic.source!==model.value||!textarea.current||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected'||!/\.json$/i.test(file.name))return;
+    const at=jsonDiagnostic.result.offset;model.breakHistory();textarea.current.focus();restoreSelection({start:at,end:at});revealCaret(textarea.current,at);
+    if(numbers.current)numbers.current.scrollTop=textarea.current.scrollTop;
+  };
+
   const goToBracket = () => {
     const input=textarea.current,language=file?syntaxLanguage(file.name):null;
     if(!input||!file||!language||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
@@ -373,6 +385,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     { id: 'edit.comment', label: 'Toggle line comment', keywords: 'comment uncomment selected lines', shortcut: 'Ctrl+/', enabled: canComment, disabledReason: !file ? 'Open a file' : !commentPrefix ? 'This file type has no line-comment command' : 'Wait for the editor', run: toggleComment },
     { id: 'edit.duplicateAbove', label: 'Duplicate lines above', keywords: 'copy current selected line block up', shortcut: 'Alt+Shift+↑', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('above') },
     { id: 'edit.duplicateBelow', label: 'Duplicate lines below', keywords: 'copy current selected line block down', shortcut: 'Alt+Shift+↓', enabled: editReady, disabledReason: 'Open a ready file', run: () => duplicate('below') },
+    { id: 'inspect.validateJson', label: 'Validate JSON', keywords: 'check syntax diagnostic error line column current file', enabled: editReady && /\.json$/i.test(file?.name??''), disabledReason: 'Open a ready .json file', run: validateActiveJson },
     { id: 'edit.formatJson', label: 'Format JSON', keywords: 'pretty print indent document current file', enabled: editReady && /\.json$/i.test(file?.name??''), disabledReason: 'Open a ready .json file', run: formatActiveJson },
     { id: 'edit.trimWhitespace', label: 'Trim trailing whitespace', keywords: 'cleanup remove spaces tabs line endings current file', enabled: editReady, disabledReason: 'Open a ready file', run: trimWhitespace },
     { id: 'edit.indent', label: 'Indent', keywords: 'tab spaces selected lines indentation', shortcut: 'Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection() },
@@ -501,6 +514,9 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
           {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ Shift P</kbd> Commands</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Alt Shift ↑ / ↓</kbd> Duplicate lines</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {jsonDiagnostic&&jsonDiagnostic.fileId===file?.id&&jsonDiagnostic.source===text&&/\.json$/i.test(file.name)&&<section className="json-diagnostic" aria-label="JSON validation">
+            {jsonDiagnostic.result.valid?<p role="status">Valid JSON syntax. Schema and duplicate-key checks are not included.</p>:<><p role="alert">{jsonDiagnostic.result.message} Line {jsonDiagnostic.result.line}, column {jsonDiagnostic.result.column}.</p><button className="text-button" disabled={!editReady} onClick={goToJsonError}>Go to JSON error</button></>}
+          </section>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript, TypeScript or Python in Docker.'}</span></div>
         </main>
       </div>
