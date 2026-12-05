@@ -458,6 +458,19 @@
     "evidence": "Whitespace-only deletion batches, retained character identities, mapped selection, no-op history, offline peer edits/undo, composition guards, saved refresh and mobile caret reveal; see docs/39-trim-trailing-whitespace.md."
   },
   {
+    "id": "ENV-PYTHON-001",
+    "milestone": "M4",
+    "title": "Select fixed Node or Python workspace environments with captured profile metadata",
+    "status": "done",
+    "requirements": [
+      "FR-03",
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Strict runtime profiles, durable retries/legacy defaults, active-switch checks, Python health/isolation/imports/commands and crash recovery; owner/member/mobile flows. See docs/40-python-workspace-environments.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

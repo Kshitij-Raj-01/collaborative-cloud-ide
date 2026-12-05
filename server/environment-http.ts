@@ -19,6 +19,6 @@ export async function environmentRequest(request: IncomingMessage, response: Ser
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccessError('Invalid environment request.', 400);
   const authorize = () => { const current = identities.fromHash(actor.sessionHash); identities.require(room, current.id, true); };
   authorize();
-  const environment = match[2] === 'start' ? environments.start(room, store.exportSnapshot(room), body.requestId, actor, authorize) : environments.stop(room, body.generation, body.requestId, actor.id);
+  const environment = match[2] === 'start' ? environments.start(room, store.exportSnapshot(room), body.requestId, actor, authorize, body.runtime) : environments.stop(room, body.generation, body.requestId, actor.id);
   response.writeHead(202).end(JSON.stringify({ environment })); return true;
 }
