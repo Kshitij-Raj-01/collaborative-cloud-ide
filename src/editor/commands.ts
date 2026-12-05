@@ -41,21 +41,33 @@ export function newline(text: string, selection: Selection): { change: Replaceme
   return { change: { start: selection.start, end: selection.end, text: inserted }, selection: { start: caret, end: caret } };
 }
 
-export function matches(text: string, query: string): number[] {
-  if (!query) return [];
-  const found: number[] = [];
-  let offset = 0;
-  while (offset <= text.length - query.length) {
-    const next = text.indexOf(query, offset);
-    if (next === -1) break;
-    found.push(next);
-    offset = next + query.length;
+export type FindOptions = { caseSensitive: boolean; wholeWord: boolean };
+export type TextMatch = { start: number; end: number };
+const defaultFindOptions: FindOptions = { caseSensitive: true, wholeWord: false };
+const wordCharacter = /[$_\u200c\u200d\p{ID_Continue}]/u;
+export function literalMatches(text: string, query: string, options: FindOptions = defaultFindOptions): TextMatch[] {
+  if (!query || query.length > text.length) return [];
+  // Escape every operator: case folding does not turn literal Find into regex Find.
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(escaped, options.caseSensitive ? 'gu' : 'giu');
+  const found: TextMatch[] = [];
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index, end = start + match[0].length;
+    if (options.wholeWord) {
+      const previous = Array.from(text.slice(Math.max(0, start - 2), start)).at(-1) ?? '';
+      const next = end < text.length ? String.fromCodePoint(text.codePointAt(end)!) : '';
+      if (wordCharacter.test(previous) || wordCharacter.test(next)) continue;
+    }
+    found.push({ start, end });
   }
   return found;
 }
+export function matches(text: string, query: string, options: FindOptions = defaultFindOptions): number[] {
+  return literalMatches(text, query, options).map(match => match.start);
+}
 
-// Literal, case-sensitive and non-overlapping, just like Find. Replacements do
+// Literal and non-overlapping, using exactly the same options as Find. Replacements do
 // not interpret regex syntax or JavaScript replacement tokens such as $&.
-export function literalReplacements(text: string, query: string, replacement: string): Replacement[] {
-  return matches(text, query).map(start => ({ start, end: start + query.length, text: replacement }));
+export function literalReplacements(text: string, query: string, replacement: string, options: FindOptions = defaultFindOptions): Replacement[] {
+  return literalMatches(text, query, options).map(match => ({ ...match, text: replacement }));
 }

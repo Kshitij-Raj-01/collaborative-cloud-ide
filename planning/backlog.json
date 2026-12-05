@@ -44,6 +44,19 @@
     "evidence": "Literal next/all, empty deletion, atomic range/UTF-8 validation, one-step batch undo, concurrent text preservation, boundary semantics and composition guards tested; see docs/22-find-and-replace.md."
   },
   {
+    "id": "FIND-OPTIONS-001",
+    "milestone": "M1",
+    "title": "Share literal case and Unicode whole-word matching across current-file Find and Replace",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Literal operator escaping, Unicode folding/identifier boundaries, source-range navigation/replacement parity, atomic growth checks, one-step shared undo, toggle feedback and desktop/mobile controls verified; see docs/35-find-match-options.md."
+  },
+  {
     "id": "QUICK-OPEN-001",
     "milestone": "M1",
     "title": "Find and open current-workspace files by name or path with keyboard navigation",

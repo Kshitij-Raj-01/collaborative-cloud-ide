@@ -6,7 +6,7 @@ Date: 2026-12-02.
 
 Open Find with Ctrl+F or the toolbar search button, then choose **Show replace**. Ctrl+H opens both rows directly. Enter search text and replacement text; choose **Replace next** or **Replace all**. Enter in the replacement field performs Replace next; Escape closes the panel and returns focus to the editor.
 
-Search is literal, case-sensitive, non-overlapping and limited to the current file. Regex syntax and replacement tokens such as $& are ordinary characters. An empty replacement deletes matches; an empty query disables replacement. Newlines are not entered through these single-line controls. Search across files, regex, case-insensitive modes and previewing batches remain future work.
+Search defaults to literal, case-sensitive, non-overlapping matches in the current file. [Case/whole-word options](35-find-match-options.md) now apply consistently to Find navigation and replacement. Regex syntax and replacement tokens such as $& are ordinary characters. An empty replacement deletes matches; an empty query disables replacement. Newlines are not entered through these single-line controls. Workspace search is covered in its [separate guide](25-workspace-search.md); regex and batch previews remain future work.
 
 Replace next uses the exact selected match when present; otherwise it chooses the next match at or after the selection end, wrapping to the first. It leaves the caret after the inserted text, so repeated clicks advance instead of recursively reprocessing that insertion. Replace all applies the current snapshot's matches once, reports the number of changed ranges, moves the caret to the file start and creates one local undo step. Identical replacements create no undo entry. Text is normalized to LF by the model.
 
