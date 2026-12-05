@@ -344,3 +344,8 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .runtime-write-toggle { display: block; font-size: 12px; line-height: 1.6; margin: 12px 0; }
 .runtime-change-list { padding-left: 20px; max-height: 220px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
 .runtime-change-list li { margin: 8px 0; }
+
+.runtime-change-list select { display: block; width: 100%; min-width: 0; margin: 6px 0; padding: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--border); }
+.runtime-change-list label { display: block; margin-top: 6px; }
+.runtime-comparison { margin: 12px 0; overflow-wrap: anywhere; }
+.runtime-comparison pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border: 1px solid var(--border); font-size: 12px; }

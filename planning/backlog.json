@@ -483,7 +483,20 @@
       "FR-12",
       "FR-15"
     ],
-    "evidence": "Opt-in 16-MiB tmpfs, retained stopped/crash captures, three-way conflicts and revision checks, atomic persistence, external-origin Yjs deltas, owner-only review/import/ZIP/discard and source/undo preservation. See docs/41-runtime-file-sync.md; continuous watchers, dependency volumes and per-file resolution remain open."
+    "evidence": "Opt-in 16-MiB tmpfs, retained stopped/crash captures, three-way conflicts and revision checks, atomic persistence, external-origin Yjs deltas, owner-only review/import/ZIP/discard and source/undo preservation. See docs/41-runtime-file-sync.md; continuous watchers and dependency volumes remain open. Per-file resolution is tracked in RUNTIME-CONFLICT-001."
+  },
+  {
+    "id": "RUNTIME-CONFLICT-001",
+    "milestone": "M4",
+    "title": "Compare and explicitly resolve stopped runtime changes per path before atomic import",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-09",
+      "FR-12",
+      "FR-15"
+    ],
+    "evidence": "Owner-only bounded original/editor/runtime comparisons, strict per-path choices, revision/generation guards, structural revalidation, replacement confirmation, refresh/reset and shared publication. See docs/42-runtime-conflict-resolution.md."
   },
   {
     "id": "RELEASE-001",

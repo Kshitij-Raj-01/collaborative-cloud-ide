@@ -185,3 +185,7 @@ In Runtime, choose Node.js 24 or Python 3.14 before Start environment. Python en
 ## Import command-created files
 
 Enable Writable runtime files before starting an environment. After commands finish, stop it and choose Review runtime changes. Import is explicit and blocked on editor conflicts or a changed review revision. Captured text survives restart until imported/discarded; the working copy is limited to 16 MiB. See the [runtime file synchronization guide](docs/41-runtime-file-sync.md).
+
+## Resolve runtime conflicts
+
+Runtime file review now supports Compare plus Keep editor/Use runtime per changed path. Import combines your choices atomically and still rejects stale reviews or inconsistent folder choices. See the [conflict-resolution guide and walkthrough](docs/42-runtime-conflict-resolution.md).

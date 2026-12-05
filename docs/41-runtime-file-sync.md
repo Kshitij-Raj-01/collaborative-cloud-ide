@@ -2,6 +2,8 @@
 
 Date: 2026-12-04. First bounded slice of mutable runtime files and FR-12 reconciliation.
 
+Update: [per-path conflict resolution](42-runtime-conflict-resolution.md) now adds version comparisons and explicit editor/runtime choices before atomic import; the original no-choice behavior below remains the default.
+
 ## Requirements and user flow
 
 In an owned shared workspace, open Runtime, choose Node or Python, enable Writable runtime files, and Start environment. The editor source is copied into a 16-MiB container working filesystem. Commands can create, edit, rename and delete working files; editor documents remain separate until import.

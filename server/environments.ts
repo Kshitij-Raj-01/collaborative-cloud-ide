@@ -7,7 +7,7 @@ import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 import { ENVIRONMENT_LEASE_MS, environmentActive, environmentRuntime, type EnvironmentView } from '../src/workspace/environment';
 import { AccessError, type Identity } from './identity';
 import { runtimeSnapshot } from './runtime-files';
-import { runtimeMerge, type RuntimeReview } from '../src/workspace/runtime-sync';
+import { runtimeMerge, type RuntimeReview, type RuntimeChoice, type RuntimeComparison } from '../src/workspace/runtime-sync';
 import type { CommandTarget } from './command-docker';
 
 type Operation = { id: string; action: 'start' | 'stop'; generation: string; actorId: string; at: string };
@@ -199,14 +199,26 @@ export class EnvironmentManager {
     const plan = job.record.baseline && job.record.captured ? runtimeMerge(job.record.baseline, job.record.captured, current) : null;
     return { generation: job.record.generation, revision: createHash('sha256').update(JSON.stringify(current)).digest('hex'), changes: plan?.changes ?? [], conflicts: plan?.conflicts ?? false, error: job.record.captureError ?? '' };
   }
-  importSnapshot(room: string, generation: unknown, revision: unknown, current: WorkspaceSnapshot) {
+  importSnapshot(room: string, generation: unknown, revision: unknown, current: WorkspaceSnapshot, choices: unknown = []) {
     const review = this.review(room, current); const job = this.jobs.get(room)!;
     if (revision !== review.revision) throw new AccessError('Editor files changed since review. Review again before importing.', 409);
     if (generation !== review.generation) throw new AccessError('Runtime changed. Review again.', 409);
     if (review.error || !job.record.baseline || !job.record.captured) throw new AccessError(review.error || 'No runtime capture is available.', 409);
-    const plan = runtimeMerge(job.record.baseline, job.record.captured, current);
-    if (plan.conflicts) throw new AccessError('Editor and runtime changes conflict. Download the runtime ZIP and resolve them before discarding this capture.', 409);
+    let plan;
+    try { plan = runtimeMerge(job.record.baseline, job.record.captured, current, choices as RuntimeChoice[]); } catch (error) { throw new AccessError((error as Error).message, 400); }
+    if (plan.conflicts) throw new AccessError('Runtime file choices leave unresolved conflicts or an invalid folder/case combination. Review and choose consistent versions.', 409);
     return runtimeSnapshot([...plan.files].map(([path, item]) => ({ path, ...item })), current);
+  }
+  compare(room: string, path: unknown, generation: unknown, revision: unknown, current: WorkspaceSnapshot): RuntimeComparison {
+    const review = this.review(room,current), job = this.jobs.get(room)!;
+    if (generation !== review.generation || revision !== review.revision) throw new AccessError('Files changed. Refresh review before comparing versions.',409);
+    if (typeof path === 'number') path = Number.isInteger(path) && path >= 0 && path < 64 ? review.changes[path]?.path : undefined;
+    if (typeof path !== 'string' || !review.changes.some(item => item.path === path)) throw new AccessError('Choose a changed runtime path.',400);
+    const version = (snapshot?: WorkspaceSnapshot) => {
+      const item = snapshot && workspaceSources(snapshot).find(entry => entry.path === path);
+      return item ? { kind: item.kind, text: item.kind === 'file' ? snapshot!.contents[item.id] : '' } : null;
+    };
+    return { path, revision: review.revision, baseline: version(job.record.baseline), editor: version(current), runtime: version(job.record.captured) };
   }
   captured(room: string) {
     const job = this.jobs.get(room);

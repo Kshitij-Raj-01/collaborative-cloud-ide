@@ -1,9 +1,12 @@
 import type { WorkspaceSnapshot } from './snapshot';
 import { workspaceSources } from './source';
+export type RuntimeChoice = { path: string; version: 'editor' | 'runtime' };
+export type RuntimeFileVersion = { kind: 'file' | 'folder'; text: string } | null;
+export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion };
 export type RuntimeChange = { path: string; action: 'create' | 'modify' | 'delete'; conflict: boolean; reason?: string };
 export type RuntimeReview = { generation: string; revision: string; changes: RuntimeChange[]; conflicts: boolean; error: string };
 // Text/path comparisons are exact. A rename is deliberately treated as delete + create.
-export function runtimeMerge(base: WorkspaceSnapshot, runtime: WorkspaceSnapshot, current: WorkspaceSnapshot) {
+export function runtimeMerge(base: WorkspaceSnapshot, runtime: WorkspaceSnapshot, current: WorkspaceSnapshot, choices: RuntimeChoice[] = []) {
   const map = (snapshot: WorkspaceSnapshot) => new Map(workspaceSources(snapshot).map(item => [item.path, { kind: item.kind, text: item.kind === 'file' ? snapshot.contents[item.id] : '' }]));
   const baseIds = new Map(workspaceSources(base).map(item => [item.path, item.id])), currentIds = new Map(workspaceSources(current).map(item => [item.path,item.id]));
   const original = map(base), incoming = map(runtime), editor = map(current), result = new Map(editor);
@@ -19,6 +22,18 @@ export function runtimeMerge(base: WorkspaceSnapshot, runtime: WorkspaceSnapshot
     if (before && now && oldId !== nowId && !same(after, now)) conflict = true;
     changes.push({ path, action: !before ? 'create' : !after ? 'delete' : 'modify', conflict, ...(conflict ? { reason: 'The editor and runtime both changed this path.' } : {}) });
     if (!conflict) { if (after) result.set(path, after); else result.delete(path); }
+  }
+  const selected = new Map<string, RuntimeChoice['version']>();
+  if (!Array.isArray(choices) || choices.length > 64) throw new Error('Provide at most 64 file choices.');
+  for (const choice of choices) {
+    if (!choice || typeof choice !== 'object' || Object.keys(choice).some(key => !['path','version'].includes(key)) || typeof choice.path !== 'string' || choice.path.length > 4096 || !['editor','runtime'].includes(choice.version) || selected.has(choice.path) || !changes.some(item => item.path === choice.path)) throw new Error('Invalid or duplicate runtime file choice. Refresh review.');
+    selected.set(choice.path,choice.version);
+  }
+  for (const change of changes) {
+    const version = selected.get(change.path); if (!version) continue;
+    const value = (version === 'editor' ? editor : incoming).get(change.path);
+    if (value) result.set(change.path,value); else result.delete(change.path);
+    change.conflict = false; delete change.reason;
   }
   // Deleting or replacing a folder must never silently delete an editor-only child.
   for (const [path] of result) {
