@@ -7,6 +7,8 @@ import { CompositionDraft } from './editor/composition';
 import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Participant } from './collaboration/session';
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
+import { SyntaxLayer } from './editor/SyntaxLayer';
+import { syntaxLanguage } from './editor/syntax';
 import { GoToLine } from './editor/GoToLine';
 import { revealCaret } from './editor/reveal-caret';
 import { WorkspaceSearch } from './workspace/WorkspaceSearch';
@@ -59,6 +61,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const beforeInput = useRef<Selection>({ start: 0, end: 0 });
   const separateInput = useRef(false);
   const escapeTab = useRef(false);
+  const colorLanguage = file ? syntaxLanguage(file.name) : null;
+  const colored = !!colorLanguage && !composingUI;
   const dirty = text !== savedText;
   const hits = matches(text, query);
   const activeHit = hits.indexOf(selection.start);
@@ -335,7 +339,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           {file && <div className="editing-surface">
             <div className="line-numbers" ref={numbers} aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => <div key={i} className={line === i + 1 ? 'current-line' : ''}>{i + 1}</div>)}</div>
             <div className="editor-input-wrap">
-            <textarea id="code-editor" className="code-input" ref={textarea} aria-label="Code editor" aria-describedby="editor-instructions" defaultValue={model.value} readOnly={!ready || initial.invalid || connection === 'rejected'} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={event => { if (!composing.current) commitInput(event.currentTarget); }}
+            <textarea id="code-editor" className={`code-input${colored ? ' syntax-input' : ''}`} ref={textarea} aria-label="Code editor" aria-describedby="editor-instructions" defaultValue={model.value} readOnly={!ready || initial.invalid || connection === 'rejected'} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={event => { if (!composing.current) commitInput(event.currentTarget); }}
               onSelect={event => { const next = selectionOf(event.currentTarget); setSelection(next); if (!composing.current) beforeInput.current = next; }}
               onPointerDown={() => model.breakHistory()}
               onPaste={() => { model.breakHistory(); separateInput.current = true; }}
@@ -385,6 +389,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 if (event.key === 'Enter' && !modifier && !event.altKey) { event.preventDefault(); applyCommand(newline(model.value, selectionOf(event.currentTarget))); return; }
                 if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) model.breakHistory();
               }} />
+            <SyntaxLayer textarea={textarea} text={text} language={colorLanguage} enabled={!composingUI} />
             <PresenceOverlay textarea={textarea} text={text} participants={participants} enabled={!!room && ready && !composingUI && connection !== 'disconnected' && connection !== 'rejected'} />
             </div>
           </div>}

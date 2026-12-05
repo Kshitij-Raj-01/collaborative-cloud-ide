@@ -294,3 +294,27 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .workspace-search-results li { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .workspace-search-results button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
 .workspace-search-results code { display: block; white-space: pre-wrap; margin-top: 6px; color: var(--muted); font-size: 12px; }
+
+/* Native input owns interaction; the noninteractive layer paints token colors. */
+.syntax-layer { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; user-select: none; z-index: 0; }
+.syntax-layer[hidden] { display: none; }
+.syntax-content { margin: 0; border: 0; white-space: pre; color: var(--text); min-width: 100%; box-sizing: border-box; }
+.editor-input-wrap .code-input { position: relative; z-index: 1; }
+.code-input.syntax-input { color: transparent; }
+.code-input.syntax-input::selection { color: var(--text); }
+.presence-overlay { z-index: 2; }
+.syntax-keyword { color: #c7a2ed; }
+.syntax-string { color: #a3d2aa; }
+.syntax-comment { color: #8fa0b0; }
+.syntax-number { color: #e6ba82; }
+.syntax-property { color: #91c9f5; }
+.syntax-literal { color: #f1a5be; }
+@media (prefers-color-scheme: light) {
+  .syntax-keyword { color: #6f238f; } .syntax-string { color: #1f6b3d; }
+  .syntax-comment { color: #526879; } .syntax-number { color: #8a4305; }
+  .syntax-property { color: #205e9e; } .syntax-literal { color: #8c2d4b; }
+}
+@media (forced-colors: active) {
+  .syntax-layer { display: none; }
+  .code-input.syntax-input { color: CanvasText; caret-color: CanvasText; }
+}
