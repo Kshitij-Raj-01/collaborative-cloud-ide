@@ -108,3 +108,7 @@ Run npm run check, npm run build, npm run test:runtime and npm run test:environm
 ## Remaining work
 
 Continuous bidirectional file watching, per-file conflict resolution UI, rename identity detection, durable binary/dependency volumes, arbitrary package installation, live terminals and application-server preview remain future slices. This implementation deliberately imports stopped, bounded text captures through an explicit review step.
+
+## Resume update
+
+[Resume captured runtime](45-resume-runtime-capture.md) now starts a new generation from retained text without importing/discarding it. Ordinary fresh starts still require capture resolution. The original editor baseline is preserved through resumes.

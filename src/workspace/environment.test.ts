@@ -11,6 +11,7 @@ const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'private-
 class FakeEngine implements EnvironmentEngine {
   states = new Map<string, EnvironmentState>(); created: string[] = []; removed: string[] = [];
   health = 'healthy'; failRemove = false; failCreate = false; imageGate?: Promise<string>; release?: () => void;
+  capture?:()=>Promise<WorkspaceSnapshot>;
   imageRuntimes: (EnvironmentRuntime | undefined)[] = []; createRuntimes: (EnvironmentRuntime | undefined)[] = [];
   async image(runtime?: EnvironmentRuntime) { this.imageRuntimes.push(runtime); return this.imageGate ?? `sha256:${'a'.repeat(64)}`; }
   async create(name: string, _image: string, _source: string, _instance: string, runtime?: EnvironmentRuntime) { this.createRuntimes.push(runtime); this.created.push(name); this.states.set(name, { running: false }); if (this.failCreate) throw new Error('create failed after allocation'); }
@@ -124,4 +125,28 @@ it('persists Python runtime across restart and treats a legacy record as Node', 
   const legacy = new EnvironmentManager(directory, engine); fixtures.push({ manager: legacy, engine, directory }); await legacy.whenRecovered();
   expect(legacy.status('test-room').environment?.runtime).toBe('node'); await legacy.shutdown();
   record.runtime = 'arbitrary-image'; writeFileSync(path, JSON.stringify(record)); expect(() => new EnvironmentManager(directory, engine)).toThrow('supported environment');
+});
+
+it('resumes a capture once, keeps its runtime/profile and preserves the original conflict baseline',async()=>{
+  const {manager,engine,directory}=setup();let captured=snapshot('runtime v1');engine.capture=async()=>structuredClone(captured);
+  const first=manager.start('test-room',snapshot('base'),randomUUID(),actor,()=>{},'python',true);await status(manager,'ready');manager.stop('test-room',first.generation,randomUUID(),actor.id);await status(manager,'stopped');
+  const request=randomUUID();const next=manager.resume('test-room',first.generation,request,actor,()=>{});await status(manager,'ready');expect(next.generation).not.toBe(first.generation);expect(next.runtime).toBe('python');expect(next.writable).toBe(true);expect(next.resumedFrom).toBe(first.generation);
+  expect(readFileSync(join(directory,'_environments/test-room/source/main.ts'),'utf8')).toBe('runtime v1');expect(manager.status('test-room').environment?.pendingChanges).toBe(false);
+  expect(manager.resume('test-room',first.generation,request,actor,()=>{}).generation).toBe(next.generation);expect(engine.created).toHaveLength(2);expect(()=>manager.resume('test-room',first.generation,randomUUID(),actor,()=>{})).toThrow('current generation');expect(()=>manager.start('test-room',snapshot(),request,actor,()=>{})).toThrow('another action');
+  captured=snapshot('runtime v2');manager.stop('test-room',next.generation,randomUUID(),actor.id);await status(manager,'stopped');
+  const review=manager.review('test-room',snapshot('editor v2'));expect(review.conflicts).toBe(true);const compare=manager.compare('test-room','main.ts',review.generation,review.revision,snapshot('editor v2'));expect(compare.baseline?.text).toBe('base');expect(compare.runtime?.text).toBe('runtime v2');
+});
+it('retains the previous capture when resumed preparation fails and can resume it after restart',async()=>{
+  const {manager,engine,directory}=setup();engine.capture=async()=>snapshot('retained');const first=manager.start('test-room',snapshot('base'),randomUUID(),actor,()=>{},'node',true);await status(manager,'ready');manager.stop('test-room',first.generation,randomUUID(),actor.id);await status(manager,'stopped');
+  const image=engine.image.bind(engine);engine.image=async()=>{throw new Error('missing image');};const failed=manager.resume('test-room',first.generation,randomUUID(),actor,()=>{});await status(manager,'failed');expect(manager.captured('test-room').contents.main).toBe('retained');expect(manager.status('test-room').environment?.pendingChanges).toBe(true);await manager.shutdown();
+  engine.image=image;const restored=new EnvironmentManager(directory,engine);fixtures.push({manager:restored,engine,directory});await restored.whenRecovered();const next=restored.resume('test-room',failed.generation,randomUUID(),actor,()=>{});await status(restored,'ready');expect(next.generation).not.toBe(failed.generation);expect(readFileSync(join(directory,'_environments/test-room/source/main.ts'),'utf8')).toBe('retained');
+});
+it('rejects unauthorized, read-only, stale and discarded capture resumes before creating containers',async()=>{
+  const {manager,engine}=setup();expect(()=>manager.resume('test-room',randomUUID(),randomUUID(),actor,()=>{throw new Error('denied');})).toThrow('denied');expect(()=>manager.resume('test-room',randomUUID(),randomUUID(),actor,()=>{})).toThrow('current generation');
+  const first=manager.start('test-room',snapshot(),randomUUID(),actor,()=>{});await status(manager,'ready');manager.stop('test-room',first.generation,randomUUID(),actor.id);await status(manager,'stopped');expect(()=>manager.resume('test-room',first.generation,randomUUID(),actor,()=>{})).toThrow('safely captured');expect(engine.created).toHaveLength(1);
+});
+
+it('keeps captured files after interrupted resume preparation without publishing editor changes',async()=>{
+  const {manager,engine}=setup();engine.capture=async()=>snapshot('captured');const first=manager.start('test-room',snapshot('base'),randomUUID(),actor,()=>{},'node',true);await status(manager,'ready');manager.stop('test-room',first.generation,randomUUID(),actor.id);await status(manager,'stopped');
+  engine.imageGate=new Promise(resolve=>{engine.release=()=>resolve(`sha256:${'a'.repeat(64)}`);});const next=manager.resume('test-room',first.generation,randomUUID(),actor,()=>{});manager.stop('test-room',next.generation,randomUUID(),actor.id);engine.release!();await status(manager,'stopped');expect(manager.captured('test-room').contents.main).toBe('captured');expect(manager.review('test-room',snapshot('peer edit')).conflicts).toBe(true);
 });
