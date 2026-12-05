@@ -66,7 +66,7 @@ export class RunManager {
     let sources;
     try { sources = workspaceSources(snapshot); } catch (error) { throw new AccessError(error instanceof Error ? error.message : 'Invalid source snapshot.', 400); }
     const entry = sources.find(source => source.id === fileId && source.kind === 'file');
-    if (!entry || !runnableFile(entry.path)) throw new AccessError('Select a JavaScript or TypeScript file (.js, .mjs, .cjs, .ts, .mts, .cts).', 400);
+    if (!entry || !runnableFile(entry.path)) throw new AccessError('Select a JavaScript, TypeScript or Python file (.js, .mjs, .cjs, .ts, .mts, .cts, .py).', 400);
     const id = randomUUID(); const directory = this.directory(id); mkdirSync(directory, { mode: 0o755 });
     const sourceDirectory = join(directory, 'source'); mkdirSync(sourceDirectory, { mode: 0o755 });
     for (const folder of sources.filter(item => item.kind === 'folder').sort((a, b) => a.path.length - b.path.length)) mkdirSync(join(sourceDirectory, ...folder.path.split('/')), { mode: 0o755 });
@@ -118,7 +118,7 @@ export class RunManager {
     let terminal: RunStatus = 'failed';
     const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') }; let remaining = RUN_OUTPUT_BYTES; let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const image = await this.engine.image(); record.imageId = image; job.authorize?.(); if (job.reason) return;
+      const image = await this.engine.image(record.path); record.imageId = image; job.authorize?.(); if (job.reason) return;
       record.cleanupPending = true; this.persist(job);
       await this.engine.create(name, image, join(this.directory(record.id), 'source'), record.path, this.instance);
       job.authorize?.(); if (job.reason) return;

@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RunManager } from '../../server/runs';
 import { dockerCreateArgs, type RuntimeEngine, type ContainerState } from '../../server/docker';
-import { runActive, RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES } from './run';
+import { fileRuntime, runnableFile, PYTHON_RUNTIME_IMAGE, RUNTIME_IMAGE, runActive, RUN_TIMEOUT_MS, RUN_OUTPUT_BYTES } from './run';
 import { initialTree } from './files';
 
 class FakeDocker implements RuntimeEngine {
   created: string[] = []; removed: string[] = []; hold = false; flood = false; chunks: Buffer[] = [Buffer.from('Hello Docker\n')];
   private containers = new Map<string, ContainerState>(); private attached = new Map<string, () => void>();
-  async image() { return `sha256:${'a'.repeat(64)}`; }
+  imagePaths: (string | undefined)[] = [];
+  async image(path?: string) { this.imagePaths.push(path); return `sha256:${'a'.repeat(64)}`; }
   async create(name: string, _image: string, directory: string, path: string) { expect(readFileSync(join(directory, path), 'utf8')).toContain('console'); this.created.push(name); this.containers.set(name, { running: false, exitCode: 0 }); }
   async attach(name: string, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) {
     this.containers.get(name)!.running = true;
@@ -69,7 +70,7 @@ it('enforces wall time and output caps and preserves split UTF-8 output', async 
 it('rejects unsupported/traversing sources and access failures before creating source directories', () => {
   const { manager, directory } = setup(); const source = snapshot(); source.entries[0].name = '../escape.ts';
   expect(() => manager.start('test-room', 'main', randomUUID(), source, actor, () => {})).toThrow();
-  source.entries[0].name = 'main.py'; expect(() => manager.start('test-room', 'main', randomUUID(), source, actor, () => {})).toThrow('JavaScript');
+  source.entries[0].name = 'main.txt'; expect(() => manager.start('test-room', 'main', randomUUID(), source, actor, () => {})).toThrow('JavaScript');
   expect(() => manager.start('test-room', 'main', randomUUID(), snapshot(), actor, () => { throw new Error('Access denied'); })).toThrow('Access denied');
   expect(readdirSync(join(directory, '_runs'))).toHaveLength(0);
 });
@@ -79,6 +80,36 @@ it('uses a fixed restricted Docker policy and passes source paths as literal arg
   expect(args).toContain('--read-only'); expect(args[args.indexOf('--network') + 1]).toBe('none'); expect(args[args.indexOf('--user') + 1]).toBe('1000:1000');
   expect(args[args.indexOf('--memory') + 1]).toBe('128m'); expect(args[args.indexOf('--pids-limit') + 1]).toBe('64'); expect(args[args.indexOf('--mount') + 1]).toBe('type=bind,source=/safe/source,target=/workspace,readonly');
   expect(args.slice(-3)).toEqual(['node', '--', '/workspace/hello; echo x.ts']);
+});
+
+it('selects only fixed Node/Python profiles and retains the same Docker isolation for Python arguments', () => {
+  for (const path of ['a.js', 'a.MTS', 'a.cjs', 'src/a.ts']) expect(fileRuntime(path)?.image).toBe(RUNTIME_IMAGE);
+  for (const path of ['a.py', 'src/A.PY']) expect(fileRuntime(path)?.image).toBe(PYTHON_RUNTIME_IMAGE);
+  for (const path of ['a.py.txt', 'a.py/child', 'x.tsx', 'x.jsx', 'x.sh', 'Dockerfile', 'python:latest']) expect(runnableFile(path)).toBe(false);
+  const name = `coderoom-run-${randomUUID()}`, image = `sha256:${'a'.repeat(64)}`;
+  const python = dockerCreateArgs(name, image, '/safe/source', 'src/hello; echo x.py', 'instance');
+  const node = dockerCreateArgs(name, image, '/safe/source', 'main.ts', 'instance');
+  expect(python.slice(0, python.indexOf(image) + 1)).toEqual(node.slice(0, node.indexOf(image) + 1));
+  expect(python.slice(-7)).toEqual(['python', '-E', '-s', '-B', '-u', '--', '/workspace/src/hello; echo x.py']);
+  expect(() => dockerCreateArgs(name, image, '/safe/source', 'main.sh', 'instance')).toThrow('Unsupported');
+});
+
+it('chooses the image from the captured Python path and retries the same completed request without reinterpreting renamed source', async () => {
+  const { manager, engine, directory } = setup(); const source = snapshot(); source.entries[0].name = 'script.py'; source.contents.main = 'print("console test")';
+  const request = randomUUID(); const run = manager.start('test-room', 'main', request, source, actor, () => {});
+  source.entries[0].name = 'script.ts'; source.contents.main = 'console.log("later");';
+  expect((await finished(manager)).path).toBe('script.py'); expect(engine.imagePaths).toEqual(['script.py']);
+  expect(readFileSync(join(directory, '_runs', run.id, 'source/script.py'), 'utf8')).toBe('print("console test")');
+  expect(manager.start('test-room', 'main', request, source, actor, () => {}).id).toBe(run.id); expect(engine.created).toHaveLength(1);
+  const restarted = new RunManager(directory, engine); managers.push(restarted); expect(restarted.status('test-room').run?.path).toBe('script.py');
+});
+
+it('does not fall back to a different runtime if the selected Python image is unavailable', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { manager, engine } = setup(); const source = snapshot(); source.entries[0].name = 'main.py';
+  engine.image = async path => { expect(path).toBe('main.py'); throw new Error(`Docker or the runtime image is unavailable. Run npm run runtime:setup (${PYTHON_RUNTIME_IMAGE}).`); };
+  manager.start('test-room', 'main', randomUUID(), source, actor, () => {});
+  const result = await finished(manager); expect(result.status).toBe('failed'); expect(result.error).toContain(PYTHON_RUNTIME_IMAGE); expect(engine.created).toHaveLength(0);
 });
 
 it('caps concurrent jobs and never creates a container cancelled during preparation', async () => {

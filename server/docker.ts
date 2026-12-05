@@ -1,10 +1,10 @@
 import { proxyEnvironmentArgs } from './container-policy';
 import { execFile, spawn } from 'node:child_process';
-import { RUNTIME_IMAGE } from '../src/workspace/run';
+import { RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
 
 export type ContainerState = { running: boolean; exitCode: number };
 export interface RuntimeEngine {
-  image(): Promise<string>;
+  image(path?: string): Promise<string>;
   create(name: string, image: string, directory: string, path: string, instance: string): Promise<void>;
   attach(name: string, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void): Promise<void>;
   inspect(name: string, instance: string): Promise<ContainerState | null>;
@@ -17,15 +17,19 @@ function command(args: string[]): Promise<string> {
   }));
 }
 export function dockerCreateArgs(name: string, image: string, directory: string, path: string, instance: string): string[] {
-  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, 'node', '--', `/workspace/${path}`];
+  const runtime = fileRuntime(path);
+  if (!runtime) throw new Error('Unsupported file runtime.');
+  return ['create', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, ...runtime.command, `/workspace/${path}`];
 }
 export class DockerEngine implements RuntimeEngine {
-  async image() {
+  async image(path?: string) {
+    const tag = path === undefined ? RUNTIME_IMAGE : fileRuntime(path)?.image;
+    if (!tag) throw new Error('Unsupported file runtime.');
     try {
-      const id = await command(['image', 'inspect', '--format', '{{.Id}}', RUNTIME_IMAGE]);
+      const id = await command(['image', 'inspect', '--format', '{{.Id}}', tag]);
       if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('Invalid image ID');
       return id;
-    } catch { throw new Error(`Docker or the runtime image is unavailable. Start Docker Desktop and run npm run runtime:setup (${RUNTIME_IMAGE}).`); }
+    } catch { throw new Error(`Docker or the runtime image is unavailable. Start Docker Desktop and run npm run runtime:setup (${tag}).`); }
   }
   async create(name: string, image: string, directory: string, path: string, instance: string) {
     if (!/^coderoom-run-[a-f0-9-]{36}$/.test(name) || !/^sha256:[a-f0-9]{64}$/.test(image) || directory.includes(',')) throw new Error('Invalid runtime configuration.');

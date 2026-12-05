@@ -251,6 +251,18 @@
     "evidence": "Owner-only execution, member output, limits/stop, immutable source, idempotency and crash recovery tested with real Docker and browser flows; see docs/16-docker-file-runner.md."
   },
   {
+    "id": "RUN-PYTHON-001",
+    "milestone": "M4",
+    "title": "Run Python source snapshots through fixed isolated runtime profiles with shared output",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Fixed runtime/image selection, literal argv, immutable Python snapshots, imports, Unicode/live output, isolation, timeout/output/cancel limits, missing-image behavior, shared permissions and Python crash recovery tested; see docs/32-python-file-runner.md."
+  },
+  {
     "id": "ENV-LIFECYCLE-001",
     "milestone": "M4",
     "title": "Start and stop bounded Node environments with health, generation-safe retries and retained source",

@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop and shared owner-run workspace commands implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -49,6 +49,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 31. [File/folder moves, stable identity and metadata concurrency](docs/29-workspace-moves.md)
 32. [ZIP project import, bounded decoding and atomic state changes](docs/30-workspace-import.md)
 33. [Duplicate lines, selection mapping and collaborative undo](docs/31-duplicate-lines.md)
+34. [Python file execution and fixed multi-language runtime profiles](docs/32-python-file-runner.md)
 
 ## Local checks
 
@@ -83,7 +84,7 @@ Supporting libraries, including Yjs, retain their own licenses and notices. Our 
 
 ## Run code locally
 
-Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
+Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript/Python file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
 
 ## Preview HTML locally
 
@@ -140,3 +141,7 @@ In a local workspace, choose Import ZIP in the explorer, select a text-source ZI
 ## Duplicate lines
 
 Press Alt+Shift+ArrowUp/ArrowDown in the editor, or choose Duplicate lines above/below in Commands. The current or selected logical lines are copied in one undo step; the selection follows the new copy. See the [duplicate-lines walkthrough](docs/31-duplicate-lines.md) for boundary rules and collaborative undo behavior.
+
+## Run Python
+
+Run npm run runtime:setup to prepare the Python image, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.

@@ -1,30 +1,30 @@
 # Docker file execution and immutable source snapshots
 
-Date: 2026-12-01. First M4 execution slice. This is a bounded Node file runner; persistent development environments, terminals, dependency installation and browser previews remain future work.
+Date: 2026-12-01. First M4 execution slice. This guide describes the initial Node file runner; [Python file execution](32-python-file-runner.md) was added afterward. Persistent Node environments and static previews were added in later guides; interactive terminals and dependency installation remain future work.
 
 ## Try it
 
-Start Docker Desktop, then prepare the official runtime image once:
+Start Docker Desktop, then prepare the official runtime images:
 
 ```sh
 npm run runtime:setup
 npm run dev
 ```
 
-Sign in, share a local workspace or open an existing owned workspace, and select a .js, .mjs, .cjs, .ts, .mts or .cts file. Once its editor is synchronized, click **Run file** in the panel beneath the editor. The panel opens to show standard output, standard error, status, exit code and the source-snapshot hash. Owners can stop a run; members can view output but cannot start/stop execution in this first slice.
+Sign in, share a local workspace or open an existing owned workspace, and select a .js, .mjs, .cjs, .ts, .mts, .cts or .py file. Once its editor is synchronized, click **Run file** in the panel beneath the editor. The panel opens to show standard output, standard error, status, exit code and the source-snapshot hash. Owners can stop a run; members can view output but cannot start/stop execution in this first slice.
 
 ```ts
 const message: string = 'Hello from Docker';
 console.log(message);
 ```
 
-Imports of other source files are supported, for example ./lib/helper.ts when that file is in the workspace. Node 24 uses its built-in [TypeScript type stripping](https://nodejs.org/docs/latest-v24.x/api/typescript.html); it does not type-check, transform TSX, implement tsconfig paths or install dependencies. Syntax errors and nonzero exits appear in stderr/exit status. A server-only Docker image/setup failure appears as a failed run with setup guidance; there is no execution fallback on the host.
+Imports of other source files are supported, for example ./lib/helper.ts when that file is in the workspace. Node 24 uses its built-in [TypeScript type stripping](https://nodejs.org/docs/latest-v24.x/api/typescript.html); it does not type-check, transform TSX, implement tsconfig paths or install dependencies. Syntax errors and nonzero exits appear in stderr/exit status. Python behavior is covered in the [Python guide](32-python-file-runner.md). A server-only Docker image/setup failure appears as a failed run with setup guidance; there is no execution fallback on the host.
 
 ## What runs
 
 The server captures its current saved Yjs state and tree before starting work. Every live source file is materialized under data/workspaces/_runs/RUN_ID/source, including unopened files and empty folders. Runtime records live beside that source directory in run.json, not inside the mounted project. The validator is shared with ZIP export and rejects unsafe names, invalid parents/cycles, duplicate identities/paths, missing text and source payloads over 8 MiB. There are at most 64 logical entries.
 
-Each run receives a new source directory. Edits, renames or deletions made while it executes affect a later run. The source is mounted read-only and is never written back into the editor. The snapshot hash includes sorted paths, entry kinds and hashes of UTF-8 bytes. An image ID resolved from the locally installed node:24-alpine image is retained in the run record and used for that execution.
+Each run receives a new source directory. Edits, renames or deletions made while it executes affect a later run. The source is mounted read-only and is never written back into the editor. The snapshot hash includes sorted paths, entry kinds and hashes of UTF-8 bytes. An image ID resolved from the locally installed node:24-alpine or python:3.14-alpine image selected from the saved file path is retained in the run record and used for that execution.
 
 This implements one-way materialization into immutable execution checkpoints. It does not implement a mutable filesystem bridge or external-tool conflict reconciliation. FILES-001 and the full persistent workspace lifecycle remain open.
 
@@ -32,7 +32,7 @@ This implements one-way materialization into immutable execution checkpoints. It
 
 | Boundary | Fixed policy |
 | --- | --- |
-| Runtime | Official node:24-alpine image, resolved to its local image ID before create |
+| Runtime | Official node:24-alpine / python:3.14-alpine image selected by file type, resolved to its local image ID before create |
 | Process | node -- /workspace/VALIDATED_PATH; argument array, shell disabled |
 | User | 1000:1000 |
 | Filesystem | Read-only container root and read-only source bind mount |
@@ -89,7 +89,7 @@ All routes retain cookie/session, exact Origin, JSON and request-body bounds. Ru
 ## Code walkthrough and verification
 
 1. [source.ts](../src/workspace/source.ts) builds validated source entries shared by export and execution. [runs.ts](../server/runs.ts) materializes them, records jobs and controls lifecycle/cleanup.
-2. [docker.ts](../server/docker.ts) owns fixed Docker arguments, image inspection, attach and ownership-checked removal. Project code is only executed by the container's Node process.
+2. [docker.ts](../server/docker.ts) owns fixed Docker arguments, image inspection, attach and ownership-checked removal. Project code is only executed by the container's fixed Node/Python interpreter.
 3. [run-http.ts](../server/run-http.ts) verifies owner/member permissions before touching runtime state. [collaboration.ts](../server/collaboration.ts) connects session revocation, expiry checks and graceful shutdown.
 4. [RunPanel.tsx](../src/workspace/RunPanel.tsx) polls status, shares output, guards overlapping requests and reuses a start request ID after an uncertain network error. Source and output are rendered as text, not HTML.
 
