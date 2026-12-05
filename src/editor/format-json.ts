@@ -1,3 +1,4 @@
+import { validateJson } from './json-validation';
 import { MAX_BYTES, type Replacement, type Selection } from './document';
 
 // Only rewrite whitespace between validated tokens. Never stringify parsed data:
@@ -7,7 +8,7 @@ export function formatJson(text:string, selection:Selection):{changes:Replacemen
   const splitsPair=(at:number)=>at>0&&at<text.length&&/[\ud800-\udbff]/.test(text[at-1])&&/[\udc00-\udfff]/.test(text[at]);
   if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>text.length||splitsPair(start)||splitsPair(end))throw new Error('Invalid JSON formatting selection.');
   if(text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw new Error('JSON formatting supports files up to 100 KiB.');
-  try{JSON.parse(text);}catch{throw new Error('Invalid JSON. Fix the syntax before formatting; the file is unchanged.');}
+  const validation=validateJson(text);if(!validation.valid)throw new Error(`Invalid JSON: ${validation.message} Line ${validation.line}, column ${validation.column}. The file is unchanged.`);
   const changes:Replacement[]=[],pieces:string[]=[];let offset=0,depth=0,previous='',length=0;
   const append=(value:string)=>{length+=value.length;if(length>MAX_BYTES)throw new Error('Formatted JSON exceeds 100 KiB. The file is unchanged.');pieces.push(value);};
   for(const match of text.matchAll(/"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:]+/g)){

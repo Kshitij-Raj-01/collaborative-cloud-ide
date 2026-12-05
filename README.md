@@ -229,3 +229,7 @@ Open a .json file and run Format JSON from Commands. It changes only whitespace,
 ## Jump between paired brackets
 
 In JS/TS/JSON/Python, place the caret beside a bracket and run Go to matching bracket from Commands. Strings/comments are skipped; unbalanced or ambiguous script slash syntax reports an error. See the [navigation design and walkthrough](docs/52-matching-bracket.md).
+
+## Check JSON syntax
+
+Run Validate JSON from Commands in a .json file to see the first syntax issue with line/column and Go to JSON error. Diagnostics clear when local or peer edits change the source. See the [JSON validation design and walkthrough](docs/53-json-validation.md).

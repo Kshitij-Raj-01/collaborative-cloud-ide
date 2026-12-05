@@ -627,6 +627,19 @@
     "evidence": "Typed pair stack, strings/comment exclusions, complete scan beyond rendering budget, explicit slash ambiguity refusal, mobile/live-source/undo checks. See docs/52-matching-bracket.md."
   },
   {
+    "id": "JSON-VALIDATION-001",
+    "milestone": "M1",
+    "title": "Validate JSON syntax with stable first-error positions and current-source navigation",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Bounded syntax-only parser shared with formatting, deterministic UTF-16 diagnostics, exact-source/file guards and mobile/live-peer/no-undo coverage. See docs/53-json-validation.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

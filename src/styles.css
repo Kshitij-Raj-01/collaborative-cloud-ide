@@ -372,3 +372,6 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .merge-draft-loader { min-width: 0; }
 .merge-draft-loader input[type="file"] { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; }
+
+.json-diagnostic { padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px; overflow-wrap: anywhere; }
+.json-diagnostic p { margin: 4px 0; }
