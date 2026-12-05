@@ -16,6 +16,7 @@ import { RuntimeControl } from './RuntimeControl';
 import { searchWorkspace, type SearchReveal } from './search';
 import { PreviewPanel } from './PreviewPanel';
 import { ImportProject } from './ImportProject';
+import type { FindOptions } from '../editor/commands';
 import { planProjectImport, type ProjectEntry } from './import';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
@@ -150,14 +151,14 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   }, []);
 
   const open = (id: string) => { setTabs(current => current.includes(id) ? current : [...current, id]); setActive(id); };
-  const search = async (query: string, signal: AbortSignal) => {
+  const search = async (query: string, signal: AbortSignal, options?: FindOptions) => {
     if (room) {
-      const response = await fetch(`${apiBase}/api/workspaces/${room}/search`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }), signal, cache: 'no-store' });
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/search`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, options }), signal, cache: 'no-store' });
       const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Workspace search failed.'); return result;
     }
     const entries = treeRef.current.entries.filter(entry => !entry.deleted).map(entry => ({ ...entry }));
     const contents = Object.fromEntries(entries.filter(entry => entry.kind === 'file').map(entry => [entry.id, buffers.current.get(entry.id)?.model.value ?? initial.contents[entry.id] ?? '']));
-    return searchWorkspace({ entries, contents }, query);
+    return searchWorkspace({ entries, contents }, query, options);
   };
   const close = (id: string) => {
     const remaining = tabs.filter(tab => tab !== id);

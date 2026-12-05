@@ -95,6 +95,19 @@
     "evidence": "Bounded snapshots/results, local closed-buffer search, authorized saved-source search, exact-range fingerprints, stale/late-response guards, text rendering and revocation tested; see docs/25-workspace-search.md."
   },
   {
+    "id": "WORKSPACE-SEARCH-OPTIONS-001",
+    "milestone": "M3",
+    "title": "Add bounded case and whole-word workspace search with validated and echoed matching semantics",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-10",
+      "FR-15"
+    ],
+    "evidence": "Shared incremental matching, accepted-result bounds, captured/echoed options, strict validation, local/shared stale navigation, option-change cancellation, incompatible-server behavior, member/outsider access and mobile layouts verified; see docs/36-workspace-search-options.md."
+  },
+  {
     "id": "SYNTAX-001",
     "milestone": "M1",
     "title": "Render bounded lexical syntax colors for JS/TS/JSON over native input",

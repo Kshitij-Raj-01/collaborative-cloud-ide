@@ -53,6 +53,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 35. [Python syntax colors, lexical rules and native-input rendering](docs/33-python-syntax.md)
 36. [Collaboration-safe indentation, minimal batches and offline undo](docs/34-collaborative-indentation.md)
 37. [Find matching options, Unicode boundaries and replacement parity](docs/35-find-match-options.md)
+38. [Workspace search options, bounded matching and request semantics](docs/36-workspace-search-options.md)
 
 ## Local checks
 
@@ -160,3 +161,7 @@ Use Tab/Shift+Tab in the editor or choose Indent/Outdent in Commands, including 
 ## Find matching options
 
 In Find/Replace, toggle Aa for case sensitivity and Whole word for identifier-boundary matches. Navigation and replacement use the same options; Replace all stays one undo step. See the [matching-options walkthrough](docs/35-find-match-options.md) for Unicode rules and code details.
+
+## Workspace search options
+
+Search workspace supports Aa and Whole word too. Choose options, then Search; changing an option clears old results. Local search includes current buffers, while shared search uses saved source with membership checks. See the [workspace options walkthrough](docs/36-workspace-search-options.md).
