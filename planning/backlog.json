@@ -82,6 +82,19 @@
     "evidence": "Lossless bounded scanner, native selection/IME/forced-color fallbacks, font/scroll alignment, source-safe rendering, filename-mode changes and remote edits/undo tested; see docs/26-syntax-highlighting.md. Grammar-complete parsing remains deferred."
   },
   {
+    "id": "LINE-COMMENTS-001",
+    "milestone": "M1",
+    "title": "Toggle script/Python line comments with mapped selections and one selective undo item",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Prefix-only batches, indentation/boundary/direction mapping, mixed/blank-line policy, atomic growth rejection, composition guards, native focus and concurrent body edits/undo tested; see docs/27-line-comments.md."
+  },
+  {
     "id": "COLLAB-001",
     "milestone": "M2",
     "title": "Bind custom editor to Yjs transport, relative selections and independent undo",
