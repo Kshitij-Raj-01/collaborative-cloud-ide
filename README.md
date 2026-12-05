@@ -173,3 +173,7 @@ In an owned shared workspace, enter Standard input before choosing Run file. Pyt
 ## Review file runs
 
 Choose Show output and select an earlier Run history entry to inspect its original Node/Python output. Latest run (live) returns to current output; Stop run always targets the current job. See the [run-history guide and code walkthrough](docs/38-file-run-history.md).
+
+## Clean line endings
+
+Choose Trim trailing whitespace in Commands to remove line-end spaces and tabs from the active file in one undoable action. Cleanup is explicit; Save draft does not trim automatically. See the [cleanup guide and code walkthrough](docs/39-trim-trailing-whitespace.md).
