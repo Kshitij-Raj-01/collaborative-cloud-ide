@@ -119,3 +119,50 @@ test('owner supplies private finite command input and lost-response retries reta
     await page.reload();await page.getByRole('button',{name:'Runtime',exact:true}).click();await expect(dialog.getByRole('textbox',{name:'Command standard input',exact:true})).toHaveValue('');
   }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();}
 });
+
+test('interactive Python terminal supports live input, retry-safe keystrokes, read-only peers, resize and EOF',async({browser},testInfo)=>{
+  const owner=await browser.newContext(),member=await browser.newContext(),observer=await browser.newContext();let room='';
+  try{
+    const account=await register(owner),person=await register(member);await observer.request.post(`${api}/api/auth/login`,{headers,data:{email:account.email,password:account.password}});room=await workspace(owner);const base=`${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),dialog=await open(page,room);await dialog.getByRole('combobox',{name:'Environment runtime',exact:true}).selectOption('python');await ready(page);
+    await dialog.getByRole('textbox',{name:'Workspace command',exact:true}).fill(`python -I -u -c 'import sys; print("READY",flush=True); print("NAME:"+input()); print("TAIL:"+sys.stdin.read())'`);
+    await dialog.getByRole('checkbox',{name:'Interactive terminal mode',exact:true}).check();await dialog.getByRole('button',{name:'Run command',exact:true}).click();
+    await expect(dialog.getByTestId('terminal-input-status')).toContainText('Input connected',{timeout:15000});await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('READY');
+    const job=await read(owner,room);expect(job.interactive).toBe(true);
+    expect((await member.request.post(`${base}/commands/input`,{headers,data:{commandId:job.id,messageId:crypto.randomUUID(),data:'bad'}})).status()).toBe(404);
+    expect((await observer.request.post(`${base}/commands/input`,{headers,data:{commandId:job.id,messageId:crypto.randomUUID(),data:'bad'}})).status()).toBe(403);
+    expect((await observer.request.post(`${base}/commands/resize`,{headers,data:{commandId:job.id,columns:100,rows:30}})).status()).toBe(403);
+    const peer=await member.newPage(),peerDialog=await open(peer,room);await expect(peerDialog.getByTestId('terminal-input-status')).toContainText('Read-only');
+    const receipts:unknown[]=[];let lose=true;
+    await page.route(`${base}/commands/input`,async route=>{receipts.push(route.request().postDataJSON());const response=await route.fetch();if(lose){lose=false;await route.abort('failed');}else await route.fulfill({response});});
+    const input=dialog.getByRole('textbox',{name:'Terminal input',exact:true});await input.click();await input.pressSequentially('héllo');await input.press('Enter');
+    await expect(dialog.getByRole('button',{name:'Retry terminal input',exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Retry terminal input',exact:true}).click();
+    await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('NAME:héllo');expect(receipts.length).toBeGreaterThanOrEqual(2);expect(receipts[1]).toEqual(receipts[0]);
+    await expect(peerDialog.getByLabel('Command standard output',{exact:true})).toContainText('NAME:héllo');
+    await page.setViewportSize({width:390,height:844});await input.scrollIntoViewIfNeeded();await expect(input).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await expect.poll(async()=>(await read(owner,room)).columns).toBeLessThan(80);
+    await page.screenshot({path:testInfo.outputPath('interactive-terminal-mobile.png'),fullPage:true});
+    await dialog.getByRole('button',{name:'Send EOF (Ctrl+D)',exact:true}).click();await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0',{timeout:15000});await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('TAIL:');
+    expect((await owner.request.get(`${base}/commands`,{headers}).then(r=>r.json())).inputReady).toBe(false);expect((await read(owner,room))).not.toHaveProperty('inputs');
+  }finally{if(room)await cleanup(owner,room);await owner.close();await member.close();await observer.close();}
+});
+test('interactive shell retains its working directory and Ctrl+C interrupts a foreground process without ending the shell',async({context,page})=>{
+  await register(context);const room=await workspace(context);try{
+    const dialog=await open(page,room);await ready(page);await dialog.getByRole('textbox',{name:'Workspace command',exact:true}).fill('/bin/sh -i');await dialog.getByRole('checkbox',{name:'Interactive terminal mode',exact:true}).check();await dialog.getByRole('button',{name:'Run command',exact:true}).click();
+    await expect(dialog.getByTestId('terminal-input-status')).toContainText('Input connected',{timeout:15000});const input=dialog.getByRole('textbox',{name:'Terminal input',exact:true});await input.click();await input.pressSequentially('cd /tmp; pwd');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('/tmp');
+    await input.pressSequentially('sleep 30');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('sleep 30');await dialog.getByRole('button',{name:'Interrupt (Ctrl+C)',exact:true}).click();
+    await input.click();await input.pressSequentially('printf SHELL_ALIVE');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('SHELL_ALIVE');await expect(dialog.getByTestId('command-status')).toHaveText('running');
+    await input.pressSequentially('exit');await input.press('Enter');await expect(dialog.getByTestId('command-status')).toContainText('Exit',{timeout:15000});await expect(dialog.getByTestId('environment-status')).toHaveText('ready');
+  }finally{await cleanup(context,room);}
+});
+
+test('logout revokes live terminal control and stops the generation for remaining members',async({browser})=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';try{
+    await register(owner);const person=await register(member);room=await workspace(owner);const base=`${api}/api/workspaces/${room}`;await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),dialog=await open(page,room);await ready(page);await dialog.getByRole('textbox',{name:'Workspace command',exact:true}).fill('cat');await dialog.getByRole('checkbox',{name:'Interactive terminal mode',exact:true}).check();await dialog.getByRole('button',{name:'Run command',exact:true}).click();await expect(dialog.getByTestId('terminal-input-status')).toContainText('Input connected',{timeout:15000});const job=await read(owner,room);
+    expect((await owner.request.post(`${api}/api/auth/logout`,{headers,data:{}})).status()).toBe(200);
+    expect((await owner.request.post(`${base}/commands/input`,{headers,data:{commandId:job.id,messageId:crypto.randomUUID(),data:'after logout'}})).status()).toBe(401);
+    await expect.poll(async()=>(await read(member,room)).status,{timeout:15000}).toBe('cancelled');expect((await member.request.get(`${base}/commands`,{headers}).then(r=>r.json())).inputReady).toBe(false);
+  }finally{if(room)await cleanup(member,room);await owner.close();await member.close();}
+});

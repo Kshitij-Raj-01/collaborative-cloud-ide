@@ -2,6 +2,8 @@
 
 Date: 2026-12-04.
 
+Update: [interactive terminal mode](44-interactive-terminal.md) now provides a separate bounded live PTY option. This document describes finite input mode.
+
 ## Requirements and user flow
 
 Open Runtime in an owned shared workspace, start a Node or Python environment and wait for ready. Enter a command, then optionally enter Command standard input before Run command. For example, `cat` prints the supplied input; Python commands using input() and Node commands reading file descriptor zero can consume it too. Shell read works with newline-terminated input.

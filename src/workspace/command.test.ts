@@ -5,14 +5,18 @@ import { randomUUID } from 'node:crypto';
 import { EnvironmentManager } from '../../server/environments';
 import type { EnvironmentEngine } from '../../server/environment-docker';
 import { CommandManager } from '../../server/commands';
+import { terminalChunk } from './terminal-input';
 import { DockerOutput, commandArguments, type CommandEngine, type CommandTarget, type DockerExec } from '../../server/command-docker';
-import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, commandActive } from './command';
+import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, TERMINAL_TIMEOUT_MS, commandActive } from './command';
 const root = resolve('work/command-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'session-a', legacyOwner: false };
 class ExecEngine implements CommandEngine {
   count = 0; hold = false; code = 0; chunks: { stream: 'stdout' | 'stderr'; data: Buffer }[] = [{ stream: 'stdout', data: Buffer.from('hello') }];
   targets = new Map<string, string>(); waiting = new Map<string, () => void>();
-  inputs: string[] = [];
+  inputs: string[] = []; liveInputs:string[]=[];sizes:number[][]=[];
+  inputReady(){return this.hold;}
+  async input(_exec:DockerExec,text:string){this.liveInputs.push(text);}
+  async resize(_exec:DockerExec,columns:number,rows:number){this.sizes.push([columns,rows]);}
   async create(target: CommandTarget, _command: string, stdin = '') { this.inputs.push(stdin); const id = (++this.count).toString(16).padStart(64, '0'); this.targets.set(id, target.name); return { id, containerId: 'a'.repeat(64) }; }
   async start(exec: DockerExec, output: (stream: 'stdout' | 'stderr', bytes: Buffer) => void) { const wait = this.hold ? new Promise<void>(resolve => this.waiting.set(exec.id, resolve)) : Promise.resolve(); for (const chunk of this.chunks) output(chunk.stream, chunk.data); await wait; }
   async inspect() { return { running: false, exitCode: this.code }; }
@@ -122,4 +126,42 @@ it('keeps command and input in separate literal argv fields and preserves the em
   expect(commandArguments('cat')).toEqual(['/bin/sh','-c','cat']);
   const text='$(touch /workspace/unwanted); \"héllo\"\n';const command='cat; exit 7',args=commandArguments(command,text);
   expect(args.at(-1)).toBe(command);expect(Buffer.from(args.at(-2)!,'base64').toString('utf8')).toBe(text);expect(args[2]).not.toContain(text);expect(args[2]).not.toContain(command);expect(args[2]).toContain('umask "$mask"');expect(args[2]).toContain('trap');
+});
+
+it('sends terminal input once per receipt, restricts control to the starting session and validates resize/bounds',async()=>{
+  const {commands,engine,generation}=await setup();engine.hold=true;
+  const first=commands.start('test-room',generation,'/bin/sh -i',randomUUID(),actor,()=>{},'',true);
+  await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true));
+  expect(commands.status('test-room','other-session').inputReady).toBe(false);
+  const key=randomUUID();const receipt=await commands.input('test-room',first.id,key,'héllo\r',actor);expect(receipt.totalBytes).toBe(7);
+  await commands.input('test-room',first.id,key,'héllo\r',actor);expect(engine.liveInputs).toEqual(['héllo\r']);
+  await expect(commands.input('test-room',first.id,key,'changed',actor)).rejects.toThrow('different data');
+  await expect(commands.input('test-room',first.id,randomUUID(),'x',{...actor,sessionHash:'other'})).rejects.toThrow('starting session');
+  await expect(commands.input('other-room',first.id,randomUUID(),'x',actor)).rejects.toThrow('not found');
+  await expect(commands.input('test-room',first.id,randomUUID(),'é'.repeat(1025),actor)).rejects.toThrow('2048');
+  await commands.resize('test-room',first.id,100,30,actor);expect(engine.sizes).toEqual([[100,30]]);
+  await expect(commands.resize('test-room',first.id,0,10,actor)).rejects.toThrow('size');
+  await expect(commands.resize('test-room',first.id,101,30,actor)).rejects.toThrow('rate limit');
+  for(let i=0;i<3;i++)await commands.input('test-room',first.id,randomUUID(),'x'.repeat(2048),actor);
+  await expect(commands.input('test-room',first.id,randomUUID(),'x'.repeat(2048),actor)).rejects.toThrow('limit reached');
+  expect(commands.result('test-room',first.id)).not.toHaveProperty('inputs');
+  expect(commands.status('test-room').history[0]).not.toHaveProperty('inputs');
+  commands.cancel('test-room',first.id);await finished(commands);
+  await commands.input('test-room',first.id,key,'héllo\r',actor);expect(engine.liveInputs).toHaveLength(4);
+});
+it('deduplicates in-flight terminal input and stops after uncertain delivery without replaying bytes',async()=>{
+  const {commands,engine,generation}=await setup();engine.hold=true;
+  const first=commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true));
+  let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);engine.input=async(_exec,text)=>{engine.liveInputs.push(text);await gate;};
+  const key=randomUUID(),a=commands.input('test-room',first.id,key,'once',actor),b=commands.input('test-room',first.id,key,'once',actor);
+  release();await Promise.all([a,b]);expect(engine.liveInputs).toEqual(['once']);
+  engine.input=async()=>{throw new Error('broken transport');};const failedId=randomUUID();await expect(commands.input('test-room',first.id,failedId,'uncertain',actor)).rejects.toThrow('could not be confirmed');
+  await finished(commands);await expect(commands.input('test-room',first.id,failedId,'uncertain',actor)).rejects.toThrow('uncertain');
+});
+it('uses a 60-second budget only for interactive commands and preserves UTF-8 input chunk boundaries',async()=>{
+  const {commands,engine,generation}=await setup();engine.hold=true;vi.useFakeTimers();
+  commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);await vi.waitFor(()=>expect(commands.status('test-room').command?.status).toBe('running'));
+  await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS+100);expect(commands.status('test-room').command?.status).toBe('running');
+  await vi.advanceTimersByTimeAsync(TERMINAL_TIMEOUT_MS);expect((await finished(commands)).status).toBe('timed_out');vi.useRealTimers();
+  const chunk=terminalChunk('x'.repeat(2047)+'🌍z');expect(chunk.data.length).toBe(2047);expect(chunk.rest).toBe('🌍z');expect(terminalChunk(chunk.rest).data).toBe('🌍z');
 });

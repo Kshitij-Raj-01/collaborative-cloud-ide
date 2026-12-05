@@ -371,7 +371,7 @@
       "FR-03",
       "FR-09"
     ],
-    "evidence": "Node/Python lifecycle, bounded commands and opt-in writable text captures with explicit import implemented. Interactive PTY, continuous synchronization, dependency persistence and app serving remain open; see docs/41-runtime-file-sync.md."
+    "evidence": "Node/Python lifecycle, bounded commands, finite input, explicit writable text imports and bounded live PTY sessions implemented. Continuous synchronization, durable dependencies, long-lived terminals and app serving remain open; see docs/44-interactive-terminal.md."
   },
   {
     "id": "PREVIEW-STATIC-001",
@@ -509,6 +509,20 @@
       "FR-14"
     ],
     "evidence": "Normalized 2-KiB UTF-8 input, immutable command/generation/request capture, private persistence, container-only literal argv staging, EOF and cleanup, owner/member privacy and unchanged process limits. See docs/43-workspace-command-input.md."
+  },
+  {
+    "id": "TERMINAL-PTY-001",
+    "milestone": "M4",
+    "title": "Provide bounded live Docker PTY sessions with terminal display and session-bound input",
+    "status": "done",
+    "requirements": [
+      "FR-01",
+      "FR-03",
+      "FR-07",
+      "FR-09",
+      "FR-14"
+    ],
+    "evidence": "Lazy xterm/Fit display, verified local Engine upgrade, session-bound receipt-deduplicated input, resize, Ctrl+C/EOF, 60-second and input/output limits, read-only peers, logout/crash cleanup. See docs/44-interactive-terminal.md. Long-lived/resumable sessions remain open."
   },
   {
     "id": "RELEASE-001",
