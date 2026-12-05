@@ -2,7 +2,7 @@ import { RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE } from './run';
 
 export const ENVIRONMENT_LEASE_MS = 15 * 60 * 1000;
 export type EnvironmentStatus = 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed';
-export type EnvironmentView = { runtime?: EnvironmentRuntime; room: string; generation: string; status: EnvironmentStatus; createdAt: string; updatedAt: string; expiresAt: string; sourceHash: string; fileCount: number; error: string };
+export type EnvironmentView = { runtime?: EnvironmentRuntime; writable?: boolean; pendingChanges?: boolean; captureError?: string; room: string; generation: string; status: EnvironmentStatus; createdAt: string; updatedAt: string; expiresAt: string; sourceHash: string; fileCount: number; error: string };
 export const environmentActive = (status: EnvironmentStatus) => ['starting', 'ready', 'stopping'].includes(status);
 
 export type EnvironmentRuntime = 'node' | 'python';

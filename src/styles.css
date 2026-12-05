@@ -340,3 +340,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .run-input { display: grid; gap: 6px; padding: 8px 12px; font-size: 12px; }
 .run-input textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px; font: inherit; }
 .run-input span { overflow-wrap: anywhere; opacity: .8; }
+
+.runtime-write-toggle { display: block; font-size: 12px; line-height: 1.6; margin: 12px 0; }
+.runtime-change-list { padding-left: 20px; max-height: 220px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
+.runtime-change-list li { margin: 8px 0; }

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { request } from 'node:http';
 import { PROXY_VARIABLES } from './container-policy';
 
-export type CommandTarget = { name: string; instance: string; generation: string; sourceHash: string };
+export type CommandTarget = { name: string; instance: string; generation: string; sourceHash: string; writable?: boolean };
 export type DockerExec = { id: string; containerId: string };
 export interface CommandEngine {
   create(target: CommandTarget, command: string): Promise<DockerExec>;

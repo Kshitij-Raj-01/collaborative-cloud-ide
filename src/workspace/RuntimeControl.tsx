@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
 import { environmentActive, environmentProfile, type EnvironmentRuntime, type EnvironmentView } from './environment';
+import { RuntimeFileReview } from './RuntimeFileReview';
 import { CommandPanel } from './CommandPanel';
 
 type State = { environment: EnvironmentView | null; owner: boolean; recovering: boolean; recoveryError: string };
-type Operation = { action: 'start' | 'stop'; requestId: string; generation?: string; runtime?: EnvironmentRuntime };
+type Operation = { action: 'start' | 'stop'; requestId: string; generation?: string; runtime?: EnvironmentRuntime; writable?: boolean };
 function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
   const [state, setState] = useState<State | null>(null); const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState('');
+  const [writable, setWritable] = useState(false);
   const [runtime, setRuntime] = useState<EnvironmentRuntime>('node');
   const [busy, setBusy] = useState(false); const [pending, setPending] = useState<Operation | null>(null);
   const controller = useRef<AbortController | null>(null); const mutating = useRef(false); const generation = useRef(0);
@@ -31,7 +33,7 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
   const submit = async (operation: Operation) => {
     if (mutating.current) return; mutating.current = true; ++generation.current; setBusy(true); setPending(operation); setError('');
     try {
-      const response = await fetch(`${endpoint}/${operation.action}`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: operation.requestId, ...(operation.action === 'start' ? { runtime: operation.runtime } : {}), ...(operation.generation ? { generation: operation.generation } : {}) }), signal: AbortSignal.any([controller.current!.signal, AbortSignal.timeout(15000)]) });
+      const response = await fetch(`${endpoint}/${operation.action}`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: operation.requestId, ...(operation.action === 'start' ? { runtime: operation.runtime, writable: operation.writable } : {}), ...(operation.generation ? { generation: operation.generation } : {}) }), signal: AbortSignal.any([controller.current!.signal, AbortSignal.timeout(15000)]) });
       const result = await response.json(); if (!response.ok) { if (response.status < 500) setPending(null); throw new Error(result.error ?? 'Runtime request failed.'); }
       if (!controller.current?.signal.aborted) { setState(current => current ? { ...current, environment: result.environment } : current); setPending(null); }
     } catch (reason) { if (!controller.current?.signal.aborted) setError(reason instanceof Error ? reason.message : 'The runtime result is uncertain. Retry uses the same request.'); }
@@ -39,24 +41,26 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
   };
   const environment = state?.environment; const active = environment && environmentActive(environment.status);
   return <>
-    <p className="library-description">Start to run commands against saved shared files. Stop and start again to include later edits.</p>
+    <p className="library-description">Start to run commands against saved shared files. Stop to capture writable files for review. Start again after resolving the capture to include later editor edits.</p>
     <p role="status" data-testid="environment-status">{state?.recovering ? 'recovering' : environment?.status ?? (state ? 'stopped' : 'connecting')}</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {state?.owner && <label className="command-history">Environment runtime
-      <select aria-label="Environment runtime" value={active ? environment.runtime ?? 'node' : runtime} disabled={!enabled || !!active || busy || !!pending || state.recovering || !!state.recoveryError} onChange={event => setRuntime(event.target.value as EnvironmentRuntime)}>
+      <select aria-label="Environment runtime" value={active ? environment.runtime ?? 'node' : runtime} disabled={!enabled || !!active || busy || !!pending || !!environment?.pendingChanges || state.recovering || !!state.recoveryError} onChange={event => setRuntime(event.target.value as EnvironmentRuntime)}>
         <option value="node">Node.js 24</option><option value="python">Python 3.14</option>
       </select>
     </label>}
+    {state?.owner && <label className="runtime-write-toggle"><input type="checkbox" aria-label="Writable runtime files" checked={active ? !!environment.writable : writable} disabled={!enabled || !!active || busy || !!pending || !!environment?.pendingChanges || state.recovering || !!state.recoveryError} onChange={event => setWritable(event.target.checked)} /> Writable runtime files (16 MiB; finish commands, then stop to review/import text changes)</label>}
+    {state?.owner && environment?.pendingChanges && !active && <RuntimeFileReview room={room} environment={environment} onResolved={value => setState(current => current ? { ...current, environment: value } : current)} />}
     {state?.owner ? <div className="runtime-controls">
-      <button className="save-button" disabled={!enabled || !!active || busy || !!pending || state.recovering || !!state.recoveryError} onClick={() => void submit({ action: 'start', requestId: crypto.randomUUID(), runtime })}>Start environment</button>
+      <button className="save-button" disabled={!enabled || !!active || busy || !!pending || !!environment?.pendingChanges || state.recovering || !!state.recoveryError} onClick={() => void submit({ action: 'start', requestId: crypto.randomUUID(), runtime, writable })}>Start environment</button>
       <button className="text-button" disabled={!active || busy || state.recovering} onClick={() => void submit({ action: 'stop', requestId: crypto.randomUUID(), generation: environment!.generation })}>Stop environment</button>
       {pending && !busy && <button className="text-button" onClick={() => void submit(pending)}>Retry runtime request</button>}
     </div> : state && <p>Only the owner can start or stop the environment.</p>}
     {environment?.error && <p role="status">{environment.error}</p>}
     {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} />}
     <details className="runtime-metadata"><summary>Environment details and limits</summary>
-      {environment && <dl className="runtime-details"><dt>Runtime</dt><dd>{environmentProfile(environment.runtime).label}</dd><dt>Saved files</dt><dd>{environment.fileCount}</dd><dt>Source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
-      <p className="library-description">{environmentProfile(environment?.runtime ?? runtime).label} · no network · read-only source · 128 MiB RAM · one CPU. Pending/offline edits are excluded. Sessions stop after 15 minutes or when a starting or command session ends. Run file uses separate jobs. Interactive terminal and app-server access remain open.</p>
+      {environment && <dl className="runtime-details"><dt>Runtime</dt><dd>{environmentProfile(environment.runtime).label}</dd><dt>Saved files</dt><dd>{environment.fileCount}</dd><dt>Base source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
+      <p className="library-description">{environmentProfile(environment?.runtime ?? runtime).label} · no network · {environment?.writable ? '16 MiB writable working copy; editor source stays separate' : 'read-only source'} · 128 MiB RAM · one CPU. Pending/offline edits are excluded. Sessions stop after 15 minutes or when a starting or command session ends. Run file uses separate jobs. Interactive terminal and app-server access remain open.</p>
     </details>
   </>;
 }

@@ -81,7 +81,7 @@ const server = new Server<Context>({
         throw null;
       }
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
-      if (await environmentRequest(request, response, workspaces, environments, identities)) throw null;
+      if (await environmentRequest(request, response, workspaces, environments, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (await commandRequest(request, response, commands, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;

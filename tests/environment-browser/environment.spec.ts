@@ -106,3 +106,60 @@ test('owner selects Python, retries retain its profile, members review commands 
     expect((await owner.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await finished(member, room, 'stopped');
   } finally { if (room) await cleanup(member, room); await owner.close(); await member.close(); }
 });
+
+async function runtimeCommand(context: BrowserContext, room: string, command: string) {
+  const environment = await read(context,room); const base = `${api}/api/workspaces/${room}/commands`;
+  const response = await context.request.post(base,{headers,data:{generation:environment.generation,requestId:crypto.randomUUID(),command}}); expect(response.status()).toBe(202);
+  await expect.poll(async()=> (await (await context.request.get(base,{headers})).json()).command?.status,{timeout:15000}).toBe('succeeded');
+}
+test('writable commands import reviewed files into both editors and preserve local undo and later starts', async ({browser},testInfo)=>{
+  const owner=await browser.newContext(), member=await browser.newContext(); let room='';
+  try {
+    await register(owner); const person=await register(member); room=await workspace(owner); const base=`${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(), peer=await member.newPage(); await Promise.all([page.goto(`/?room=${room}`),peer.goto(`/?room=${room}`)]);
+    const editor=page.getByRole('textbox',{name:'Code editor',exact:true}), peerEditor=peer.getByRole('textbox',{name:'Code editor',exact:true});
+    await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server'); await editor.fill('alpha\nbeta'); await expect(peerEditor).toHaveValue('alpha\nbeta');
+    await page.getByRole('button',{name:'Save draft',exact:true}).click(); await page.reload(); await expect(editor).toHaveValue('alpha\nbeta');
+    await editor.evaluate((el:HTMLTextAreaElement)=>{el.focus();el.setSelectionRange(0,1);}); await editor.pressSequentially('A'); await expect(peerEditor).toHaveValue('Alpha\nbeta');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click(); const dialog=page.getByRole('dialog',{name:'Workspace runtime'});
+    await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check(); await dialog.getByRole('button',{name:'Start environment',exact:true}).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,`printf 'Alpha\\nbeta!' > main.ts; mkdir generated; printf 'new file 🌍' > generated/new.txt`);
+    await expect(peerEditor).toHaveValue('Alpha\nbeta');
+    await dialog.getByRole('button',{name:'Stop environment',exact:true}).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});
+    await expect(dialog.getByRole('button',{name:'Start environment',exact:true})).toBeDisabled();
+    await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click(); await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toContainText('generated/new.txt');
+    expect((await (await owner.request.get(`${base}/commands`,{headers})).json()).command.writable).toBe(true);
+    await page.setViewportSize({width:390,height:844}); await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).scrollIntoViewIfNeeded(); await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeInViewport(); await page.screenshot({path:testInfo.outputPath('runtime-review-mobile.png'),fullPage:true}); expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true); await page.setViewportSize({width:1280,height:900});
+    for(const path of ['changes','download']) expect((await member.request.get(`${base}/environment/${path}`,{headers})).status()).toBe(404);
+    expect((await member.request.post(`${base}/environment/import`,{headers,data:{}})).status()).toBe(404);
+    await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click(); await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);
+    await expect(peerEditor).toHaveValue('Alpha\nbeta!'); await dialog.getByRole('button',{name:'Close runtime',exact:true}).click(); await expect(editor).toHaveValue('Alpha\nbeta!');
+    await page.getByRole('button',{name:'Undo',exact:true}).click(); await expect(peerEditor).toHaveValue('alpha\nbeta!'); await page.getByRole('button',{name:'Redo',exact:true}).click(); await expect(peerEditor).toHaveValue('Alpha\nbeta!');
+    await page.getByRole('button',{name:'Command palette',exact:true}).click(); const palette=page.getByRole('dialog',{name:'Command palette',exact:true}); await palette.getByRole('combobox',{name:'Find a command'}).fill('Go to file'); await palette.getByRole('option',{name:'Go to file',exact:true}).click();
+    const quick=page.getByRole('dialog',{name:'Quick open file',exact:true}); await quick.getByRole('combobox',{name:'File name or path'}).fill('new.txt'); await quick.getByRole('option').first().click(); await expect(editor).toHaveValue('new file 🌍');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click(); await dialog.getByRole('button',{name:'Start environment',exact:true}).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,'cat generated/new.txt');
+    await page.setViewportSize({width:390,height:844}); await page.screenshot({path:testInfo.outputPath('writable-runtime-mobile.png'),fullPage:true}); expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  } finally {if(room) await cleanup(owner,room);await owner.close();await member.close();}
+});
+test('stale review and same-file peer edits block import while runtime ZIP and editor text remain available',async({browser})=>{
+  const owner=await browser.newContext(),member=await browser.newContext();let room='';
+  try {
+    await register(owner);const person=await register(member);room=await workspace(owner);const base=`${api}/api/workspaces/${room}`;
+    await owner.request.post(`${base}/members`,{headers,data:{email:person.email}});
+    const page=await owner.newPage(),peer=await member.newPage();await Promise.all([page.goto(`/?room=${room}`),peer.goto(`/?room=${room}`)]);
+    const editor=peer.getByRole('textbox',{name:'Code editor',exact:true}); await expect(peer.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button',{name:'Runtime',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Workspace runtime'});
+    await dialog.getByRole('checkbox',{name:'Writable runtime files',exact:true}).check();await dialog.getByRole('button',{name:'Start environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('ready',{timeout:25000});
+    await runtimeCommand(owner,room,`printf 'runtime version' > main.ts`);await dialog.getByRole('button',{name:'Stop environment',exact:true}).click();await expect(dialog.getByTestId('environment-status')).toHaveText('stopped',{timeout:15000});
+    await dialog.getByRole('button',{name:'Review runtime changes',exact:true}).click(); await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeEnabled();
+    await editor.fill('peer version');await expect(peer.getByTestId('connection-status')).toHaveText('Synced to local server');
+    const response=page.waitForResponse(`${base}/environment/import`);await dialog.getByRole('button',{name:'Import reviewed changes',exact:true}).click();expect((await response).status()).toBe(409);
+    await expect(editor).toHaveValue('peer version');await expect(dialog.getByRole('alert')).toContainText('changed since review');
+    await dialog.getByRole('button',{name:'Refresh file review',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toContainText('Conflict:');await expect(dialog.getByRole('button',{name:'Import reviewed changes',exact:true})).toBeDisabled();
+    const download=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download runtime ZIP',exact:true}).click();expect((await download).suggestedFilename()).toBe('runtime-workspace.zip');
+    const generation=(await read(owner,room)).generation; const review=await(await owner.request.get(`${base}/environment/changes`,{headers})).json();expect((await owner.request.post(`${base}/environment/import`,{headers,data:{generation,revision:review.revision}})).status()).toBe(409);
+    page.once('dialog',d=>void d.accept());await dialog.getByRole('button',{name:'Discard runtime changes',exact:true}).click();await expect(dialog.getByRole('region',{name:'Runtime file changes'})).toHaveCount(0);await expect(editor).toHaveValue('peer version');
+  } finally {if(room)await cleanup(owner,room);await owner.close();await member.close();}
+});

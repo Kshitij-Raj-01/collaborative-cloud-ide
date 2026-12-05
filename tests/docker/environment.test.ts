@@ -35,16 +35,18 @@ it('health-checks real Node, freezes source, confirms isolation and preserves/re
   expect(execFileSync(executable, ['exec', `coderoom-env-${next.generation}`, 'node', '-p', `require('node:fs').readFileSync('/workspace/main.ts','utf8')`], { encoding: 'utf8', windowsHide: true })).toContain('second');
   await manager.shutdown(); await state(manager, 'stopped'); expect(await engine.inspect(`coderoom-env-${next.generation}`, manager.instance)).toBeNull();
 }, 60000);
-it.each(['node', 'python'])('recovers an owned %s environment after an abrupt control-process crash without losing source', async runtime => {
+it.each([['node', false], ['python', false], ['node', true], ['python', true]])('recovers an owned %s environment (writable=%s) after an abrupt control-process crash without losing source', async (runtime, writable) => {
   const { directory, manager: old } = setup(); let child: ChildProcess | undefined;
   try {
-    child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/environment-recovery-child.ts', directory, runtime], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '', error = '';
+    child = spawn(process.execPath, ['--import', 'tsx', 'tests/docker/environment-recovery-child.ts', directory, String(runtime), writable ? 'writable' : 'readonly'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '', error = '';
     child.stdout?.on('data', bytes => { output += bytes; }); child.stderr?.on('data', bytes => { error += bytes; });
     await vi.waitFor(() => { if (child?.exitCode !== null) throw new Error(error); expect(output).toContain('"generation"'); }, { timeout: 25000 });
     const generation = JSON.parse(output.trim().split('\n')[0]).generation; const engine = new EnvironmentDocker(); expect((await engine.inspect(`coderoom-env-${generation}`, old.instance))?.health).toBe('healthy');
+    if (writable) execFileSync(executable, ['exec', `coderoom-env-${generation}`, 'sh', '-c', 'printf recovered > /workspace/main.ts'], { windowsHide: true });
     const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;
     const recovered = new EnvironmentManager(directory); managers.push(recovered); await state(recovered, 'stopped', 'recovery-room');
     expect(await engine.inspect(`coderoom-env-${generation}`, recovered.instance)).toBeNull(); expect(readFileSync(join(directory, '_environments/recovery-room/source/main.ts'), 'utf8')).toContain('saved source');
+    if (writable) { const capture = recovered.captured('recovery-room'); expect(capture.contents.main).toBe('recovered'); expect(recovered.status('recovery-room').environment?.pendingChanges).toBe(true); }
     expect(recovered.status('recovery-room').environment?.error).toContain('restarted'); expect(recovered.status('recovery-room').environment?.runtime).toBe(runtime);
   } finally { if (child && child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited; } }
 }, 60000);
@@ -67,4 +69,38 @@ it('health-checks Python with fixed isolation, local imports and retained source
   expect(readFileSync(join(directory, '_environments/test-room/source/main.py'), 'utf8')).toBe(source.contents.main);
   const node = manager.start('test-room', source, randomUUID(), actor, () => {}, 'node'); await state(manager, 'ready'); expect(node.runtime).toBe('node'); expect(node.generation).not.toBe(first.generation);
   expect(execFileSync(executable, ['exec', `coderoom-env-${node.generation}`, 'node', '-p', 'process.versions.node.split(".")[0]'], { encoding: 'utf8', windowsHide: true }).trim()).toBe('24');
+}, 60000);
+
+it.each(['node', 'python'] as const)('captures bounded writable %s text on stop without changing the immutable editor source', async runtime => {
+  const { manager, directory } = setup(); const original = snapshot(); const folder = randomUUID(), helper = randomUUID();
+  const source: WorkspaceSnapshot = { entries: original.entries.map(item => ({ ...item, id: item.id === 'folder' ? folder : item.id === 'helper' ? helper : item.id, parentId: item.parentId === 'folder' ? folder : item.parentId })), contents: { main: original.contents.main, [helper]: original.contents.helper } };
+  const first = manager.start('test-room', source, randomUUID(), actor, () => {}, runtime, true); await state(manager, 'ready');
+  const name = `coderoom-env-${first.generation}`;
+  const info = JSON.parse(execFileSync(executable, ['inspect', name], { encoding: 'utf8', windowsHide: true }))[0];
+  expect(info.HostConfig.Tmpfs['/workspace']).toContain('size=16m'); expect(info.HostConfig.ReadonlyRootfs).toBe(true); expect(info.HostConfig.NetworkMode).toBe('none');
+  expect(info.Mounts.find((item: { Destination: string }) => item.Destination === '/source').RW).toBe(false);
+  execFileSync(executable, ['exec', name, 'sh', '-c', 'printf "changed\\n" > main.ts; mkdir generated; printf "hello 🌍" > generated/new.txt; rm lib/value.ts'], { windowsHide: true });
+  manager.stop('test-room', first.generation, randomUUID(), actor.id); await state(manager, 'stopped');
+  const result = manager.status('test-room').environment!; expect(result.pendingChanges).toBe(true); expect(result.captureError).toBe('');
+  const captured = manager.captured('test-room'); const file = captured.entries.find(item => item.name === 'main.ts')!; expect(captured.contents[file.id]).toBe('changed\n');
+  expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toBe(source.contents.main);
+  const review = manager.review('test-room', source); expect(review.conflicts).toBe(false); expect(review.changes.map(item => [item.path,item.action])).toContainEqual(['generated/new.txt','create']); expect(review.changes.map(item => [item.path,item.action])).toContainEqual(['lib/value.ts','delete']);
+  expect(() => manager.start('test-room', source, randomUUID(), actor, () => {}, runtime, true)).toThrow('Review or discard');
+  expect(() => manager.importSnapshot('test-room', first.generation, 'stale', source)).toThrow('changed since review');
+  const imported = manager.importSnapshot('test-room', first.generation, review.revision, source); manager.discard('test-room', first.generation);
+  const next = manager.start('test-room', imported, randomUUID(), actor, () => {}, runtime, true); await state(manager, 'ready');
+  expect(execFileSync(executable, ['exec', `coderoom-env-${next.generation}`, 'cat', 'generated/new.txt'], { encoding: 'utf8', windowsHide: true })).toBe('hello 🌍');
+}, 60000);
+
+
+it.each(['node','python'] as const)('rejects unsafe %s captures while still cleaning the container', async runtime => {
+  const { manager } = setup();
+  for (const command of ['ln -s /etc/passwd /workspace/link.txt', 'ln /workspace/main.ts /workspace/hardlink.txt', 'printf "\\000" > /workspace/binary.txt', 'dd if=/dev/zero of=/workspace/large.txt bs=1024 count=101 2>/dev/null']) {
+    const first = manager.start('test-room', snapshot(), randomUUID(), actor, () => {}, runtime, true); await state(manager, 'ready');
+    execFileSync(executable, ['exec', `coderoom-env-${first.generation}`, 'sh', '-c', command], { windowsHide: true });
+    manager.stop('test-room', first.generation, randomUUID(), actor.id); await state(manager, 'stopped');
+    expect(manager.status('test-room').environment?.captureError).toContain('could not be safely captured');
+    expect(await new EnvironmentDocker().inspect(`coderoom-env-${first.generation}`, manager.instance)).toBeNull();
+    manager.discard('test-room', first.generation); expect(manager.status('test-room').environment?.pendingChanges).toBe(false);
+  }
 }, 60000);
