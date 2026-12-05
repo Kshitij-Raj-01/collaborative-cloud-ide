@@ -85,10 +85,14 @@ test('owners add collaborators and removal cuts off established editing connecti
     await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('collaborator edit');
     expect((await collaborator.request.post(`${api}/api/workspaces/${room}/name`, { headers, data: { version: 0, name: 'not owner' } })).status()).toBe(404);
     expect((await collaborator.request.post(`${api}/api/workspaces/${room}/members/remove`, { headers, data: { userId: person.user.id } })).status()).toBe(404);
+    await b.getByRole('button', { name: 'Quick open file', exact: true }).click();
+    await expect(b.getByRole('dialog', { name: 'Quick open file' }).getByRole('option')).toContainText('main.ts');
     await dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true }).click();
     await expect(b.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
     expect((await collaborator.request.get(`${api}/api/workspaces/${room}/files`, { headers })).status()).toBe(404);
     await expect(b.getByRole('textbox', { name: 'Code editor' })).not.toBeEditable();
+    await expect(b.getByRole('dialog', { name: 'Quick open file' })).not.toBeVisible();
+    await expect(b.getByRole('button', { name: 'Quick open file', exact: true })).toBeDisabled();
   } finally { await owner.close(); await collaborator.close(); }
 });
 
@@ -98,10 +102,14 @@ test('logout revokes the same session in an already connected tab', async ({ bro
     await account(context); const room = await makeRoom(context);
     const page = await context.newPage(); await page.goto(`/?room=${room}`);
     await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button', { name: 'Go to line', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Go to line' })).toBeVisible();
     const response = await context.request.post(`${api}/api/auth/logout`, { headers, data: {} });
     expect(response.status()).toBe(200);
     await expect(page.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
     expect((await context.request.get(`${api}/api/workspaces`, { headers })).status()).toBe(401);
+    await expect(page.getByRole('dialog', { name: 'Go to line' })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go to line', exact: true })).toBeDisabled();
   } finally { await context.close(); }
 });
 
