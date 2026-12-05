@@ -59,3 +59,7 @@ CI advertises only checks that exist. Initial CI checks planning/documents; runt
 ## Original contribution
 
 Our input binding, editing commands, document adapter, IDE shell, filesystem bridge, orchestration and access integration are original work. Yjs supplies the CRDT and selective history mechanism; browser APIs supply native input/rendering initially. Attribute those boundaries accurately in the report.
+
+## Current environment lifecycle slice
+
+Owner-controlled Node startup, real health readiness, stop, retained source, bounded operation IDs, session leases and recovery are implemented and tested; see [runtime lifecycle](19-workspace-runtime-lifecycle.md). The container is currently an idle Node environment. Terminal/app processes, mutable filesystem integration and protected app-server routing still gate complete M4 delivery.

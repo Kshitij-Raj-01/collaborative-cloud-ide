@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview and local workspace Git status/comparison/commits implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
+**Status:** custom editor, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node environment start/stop implemented. Production database, mutable runtime filesystems, terminals and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -35,6 +35,8 @@ A browser development environment for small teams to edit, run, and preview a pr
 17. [Workspace ZIP export and code walkthrough](docs/15-workspace-export.md)
 18. [Docker file runner, filesystem checkpoints and code walkthrough](docs/16-docker-file-runner.md)
 19. [Static HTML/CSS preview and browser isolation walkthrough](docs/17-static-workspace-preview.md)
+20. [Local workspace Git workflow](docs/18-workspace-source-control.md)
+21. [Workspace runtime lifecycle and recovery](docs/19-workspace-runtime-lifecycle.md)
 
 ## Local checks
 
@@ -78,3 +80,7 @@ Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links
 ## Workspace source control
 
 With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. History stays on this server. See the [source-control walkthrough](docs/18-workspace-source-control.md). Run npm run test:git for isolated browser verification.
+
+## Start a workspace environment
+
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node environment; members see status. Source snapshots survive stop/start. This is the lifecycle foundation; terminal/app-server access remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md).

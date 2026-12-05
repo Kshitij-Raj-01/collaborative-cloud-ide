@@ -1,0 +1,99 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
+import { resolve, relative, isAbsolute, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { EnvironmentManager } from '../../server/environments';
+import { environmentCreateArgs, type EnvironmentEngine, type EnvironmentState } from '../../server/environment-docker';
+import { ENVIRONMENT_LEASE_MS } from './environment';
+import type { WorkspaceSnapshot } from './snapshot';
+const root = resolve('work/environment-models'); mkdirSync(root, { recursive: true });
+const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'private-session', legacyOwner: false };
+class FakeEngine implements EnvironmentEngine {
+  states = new Map<string, EnvironmentState>(); created: string[] = []; removed: string[] = [];
+  health = 'healthy'; failRemove = false; failCreate = false; imageGate?: Promise<string>; release?: () => void;
+  async image() { return this.imageGate ?? `sha256:${'a'.repeat(64)}`; }
+  async create(name: string) { this.created.push(name); this.states.set(name, { running: false }); if (this.failCreate) throw new Error('create failed after allocation'); }
+  async start(name: string) { this.states.set(name, { running: true }); }
+  async inspect(name: string) { const state = this.states.get(name); return state ? { ...state, health: this.health } : null; }
+  async remove(name: string) { this.removed.push(name); if (this.failRemove) throw new Error('cleanup unavailable'); this.states.delete(name); }
+}
+const fixtures: { directory: string; manager: EnvironmentManager; engine: FakeEngine }[] = [];
+function setup(engine = new FakeEngine()) { const directory = mkdtempSync(join(root, 'test-')); const manager = new EnvironmentManager(directory, engine); const fixture = { directory, manager, engine }; fixtures.push(fixture); return fixture; }
+const snapshot = (text = 'console.log("Hello");'): WorkspaceSnapshot => ({ entries: [{ id: 'main', name: 'main.ts', kind: 'file', parentId: null, deleted: false }], contents: { main: text } });
+async function status(manager: EnvironmentManager, expected: string, room = 'test-room') { await vi.waitFor(() => expect(manager.status(room).environment?.status).toBe(expected)); return manager.status(room).environment!; }
+afterEach(async () => {
+  vi.useRealTimers();
+  const all = fixtures.splice(0);
+  for (const fixture of all) { fixture.engine.failRemove = false; fixture.engine.release?.(); }
+  await Promise.all(all.map(fixture => fixture.manager.shutdown()));
+  for (const directory of new Set(all.map(fixture => fixture.directory))) {
+    const rel = relative(root, resolve(directory)); if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('Unsafe environment test cleanup'); rmSync(directory, { recursive: true, force: true });
+  }
+  vi.restoreAllMocks();
+});
+it('starts one health-checked generation, freezes its source and keeps retries from restarting or stopping a later generation', async () => {
+  const { manager, engine, directory } = setup(); const source = snapshot(); const firstId = randomUUID();
+  const first = manager.start('test-room', source, firstId, actor, () => {}); source.contents.main = 'Updated source';
+  await status(manager, 'ready'); expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toBe('console.log("Hello");');
+  expect(manager.start('test-room', source, firstId, actor, () => {}).generation).toBe(first.generation);
+  expect(manager.start('test-room', source, randomUUID(), actor, () => {}).generation).toBe(first.generation); expect(engine.created).toHaveLength(1);
+  expect(() => manager.stop('test-room', randomUUID(), randomUUID(), actor.id)).toThrow('Environment changed');
+  const stopId = randomUUID(); manager.stop('test-room', first.generation, stopId, actor.id); await status(manager, 'stopped');
+  expect(manager.start('test-room', source, firstId, actor, () => {}).status).toBe('stopped');
+  const next = manager.start('test-room', source, randomUUID(), actor, () => {}); await status(manager, 'ready'); expect(next.generation).not.toBe(first.generation); expect(next.sourceHash).not.toBe(first.sourceHash);
+  expect(manager.stop('test-room', first.generation, stopId, actor.id).generation).toBe(next.generation); expect(manager.status('test-room').environment?.status).toBe('ready');
+  expect(() => manager.stop('test-room', first.generation, randomUUID(), actor.id)).toThrow('Environment changed');
+  expect(JSON.stringify(manager.status('test-room'))).not.toContain(actor.sessionHash);
+});
+it('cancels preparation before container creation, prevents start during stop and caps active environments', async () => {
+  const engine = new FakeEngine(); engine.imageGate = new Promise(resolve => { engine.release = () => resolve(`sha256:${'a'.repeat(64)}`); }); const { manager } = setup(engine);
+  const first = manager.start('test-room', snapshot(), randomUUID(), actor, () => {});
+  manager.start('other-room', snapshot(), randomUUID(), actor, () => {});
+  expect(() => manager.start('third-room', snapshot(), randomUUID(), actor, () => {})).toThrow('Two environments');
+  manager.stop('test-room', first.generation, randomUUID(), actor.id);
+  expect(() => manager.start('test-room', snapshot(), randomUUID(), actor, () => {})).toThrow('Wait for');
+  engine.release!(); await status(manager, 'stopped'); await status(manager, 'ready', 'other-room'); expect(engine.created).toHaveLength(1);
+});
+it('cleans partial startup failures and blocks new work when cleanup cannot be confirmed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {}); const engine = new FakeEngine(); engine.failCreate = true; const { manager } = setup(engine);
+  manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); await status(manager, 'failed'); expect(engine.removed).toHaveLength(1); expect(engine.states.size).toBe(0);
+  expect(manager.status('test-room').recoveryError).toContain('creation could not be confirmed');
+  expect(() => manager.start('other-room', snapshot(), randomUUID(), actor, () => {})).toThrow('creation could not be confirmed');
+  const second = setup(); second.engine.health = 'unhealthy'; second.engine.failRemove = true;
+  second.manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); await status(second.manager, 'failed'); expect(second.manager.status('test-room').recoveryError).toContain('cleanup');
+  expect(() => second.manager.start('other-room', snapshot(), randomUUID(), actor, () => {})).toThrow('cleanup');
+});
+it('expires a lease and revokes only environments owned by the matching starting session', async () => {
+  const { manager } = setup(); const first = manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); await status(manager, 'ready');
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse(first.createdAt) + ENVIRONMENT_LEASE_MS + 1); await manager.reconcile(); await status(manager, 'stopped'); vi.useRealTimers();
+  manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); manager.start('other-room', snapshot(), randomUUID(), { ...actor, sessionHash: 'other-session' }, () => {});
+  await status(manager, 'ready'); await status(manager, 'ready', 'other-room'); manager.revoke({ sessionHash: actor.sessionHash }); await status(manager, 'stopped'); expect(manager.status('other-room').environment?.status).toBe('ready');
+});
+it('still removes a ready container when the stop record cannot be written', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {}); const { manager, engine, directory } = setup();
+  const run = manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); await status(manager, 'ready'); mkdirSync(join(directory, '_environments/test-room/environment.json.tmp'));
+  manager.stop('test-room', run.generation, randomUUID(), actor.id); await status(manager, 'stopped'); expect(engine.states.size).toBe(0); expect(manager.status('test-room').recoveryError).toContain('saved');
+});
+it('validates source, authorization and the fixed Docker policy before allocating a runtime', () => {
+  const { manager, engine } = setup(); const source = snapshot(); source.entries[0].name = '../escape';
+  expect(() => manager.start('test-room', source, randomUUID(), actor, () => {})).toThrow();
+  expect(() => manager.start('test-room', snapshot(), randomUUID(), actor, () => { throw new Error('Denied'); })).toThrow('Denied'); expect(engine.created).toHaveLength(0);
+  const args = environmentCreateArgs(`coderoom-env-${randomUUID()}`, `sha256:${'a'.repeat(64)}`, '/safe/source', 'instance');
+  expect(args[args.indexOf('--network') + 1]).toBe('none'); expect(args).toContain('--read-only'); expect(args[args.indexOf('--user') + 1]).toBe('1000:1000'); expect(args[args.indexOf('--memory') + 1]).toBe('128m'); expect(args[args.indexOf('--health-cmd') + 1]).toBe('node -e "process.exit(0)"'); expect(args[args.indexOf('--mount') + 1]).toBe('type=bind,source=/safe/source,target=/workspace,readonly');
+});
+it('drains cancelled preparation on shutdown and preserves the stopped source snapshot after restart', async () => {
+  const engine = new FakeEngine(); engine.imageGate = new Promise(resolve => { engine.release = () => resolve(`sha256:${'a'.repeat(64)}`); }); const { manager, directory } = setup(engine);
+  manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); const stopping = manager.shutdown();
+  expect(() => manager.start('other-room', snapshot(), randomUUID(), actor, () => {})).toThrow('recovering'); engine.release!(); await stopping; expect(engine.created).toHaveLength(0);
+  const recovered = new EnvironmentManager(directory, engine); fixtures.push({ directory, manager: recovered, engine });
+  expect(recovered.status('test-room').environment?.status).toBe('stopped'); expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toContain('Hello');
+});
+
+it('never acknowledges a new start request when its idempotency record cannot be saved', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {}); const { manager, directory, engine } = setup();
+  manager.start('test-room', snapshot(), randomUUID(), actor, () => {}); await status(manager, 'ready');
+  const target = join(directory, '_environments/test-room/environment.json'); mkdirSync(`${target}.tmp`); const requestId = randomUUID();
+  expect(() => manager.start('test-room', snapshot(), requestId, actor, () => {})).toThrow('could not be saved'); expect(engine.created).toHaveLength(1);
+  rmdirSync(`${target}.tmp`); await manager.shutdown();
+  expect(JSON.parse(readFileSync(target, 'utf8')).operations.some((op: { id: string }) => op.id === requestId)).toBe(false);
+});

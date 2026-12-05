@@ -22,3 +22,4 @@ jobs:
       - run: npm run runtime:setup
       - run: npm run test:runtime
       - run: npm run test:runtime:browser
+      - run: npm run test:environment

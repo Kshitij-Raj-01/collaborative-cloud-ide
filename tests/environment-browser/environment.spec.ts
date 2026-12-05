@@ -1,0 +1,71 @@
+import { test, expect, type BrowserContext } from '@playwright/test';
+const api = 'http://127.0.0.1:1244'; const headers = { Origin: 'http://127.0.0.1:5184' };
+async function register(context: BrowserContext) { const email = `environment-${crypto.randomUUID()}@example.test`, password = `Test-only-${crypto.randomUUID()}`; const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email, password } }); expect(response.status()).toBe(200); return { ...(await response.json()).user, password }; }
+async function workspace(context: BrowserContext, empty = false) { const response = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: empty ? [] : [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }], contents: empty ? {} : { main: 'console.log("first");' } } }); expect(response.status()).toBe(201); return (await response.json()).room as string; }
+async function read(context: BrowserContext, room: string) { return (await (await context.request.get(`${api}/api/workspaces/${room}/environment`, { headers })).json()).environment; }
+async function finished(context: BrowserContext, room: string, status: string) { await expect.poll(async () => (await read(context, room))?.status, { timeout: 25000 }).toBe(status); return read(context, room); }
+async function cleanup(context: BrowserContext, room: string) { try { const value = await read(context, room); if (value && ['starting', 'ready', 'stopping'].includes(value.status)) { await context.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation: value.generation, requestId: crypto.randomUUID() } }); await finished(context, room, 'stopped'); } } catch { /* Server shutdown also reconciles owned environments. */ } }
+
+test('owner starts and stops a healthy environment, members see status, and restarting captures saved edits', async ({ browser }, testInfo) => {
+  const owner = await browser.newContext(); const member = await browser.newContext(); const outsider = await browser.newContext(); const anonymous = await browser.newContext(); let room = '';
+  try {
+    await register(owner); const person = await register(member); await register(outsider); room = await workspace(owner); const route = `${api}/api/workspaces/${room}`;
+    expect((await owner.request.post(`${route}/members`, { headers, data: { email: person.email } })).status()).toBe(200);
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`); await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await expect(dialog.getByTestId('environment-status')).toHaveText('stopped'); await dialog.getByRole('button', { name: 'Start environment', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 }); const first = await read(owner, room);
+    await page.screenshot({ path: testInfo.outputPath('environment-desktop.png'), fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: testInfo.outputPath('environment-mobile.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const other = await member.newPage(); await other.goto(`/?room=${room}`); await other.getByRole('button', { name: 'Runtime', exact: true }).click(); const view = other.getByRole('dialog', { name: 'Workspace runtime' });
+    await expect(view.getByTestId('environment-status')).toHaveText('ready'); await expect(view.getByRole('button', { name: 'Start environment', exact: true })).toHaveCount(0);
+    expect((await member.request.post(`${route}/environment/start`, { headers, data: { requestId: crypto.randomUUID() } })).status()).toBe(404);
+    expect((await member.request.post(`${route}/environment/stop`, { headers, data: { generation: first.generation, requestId: crypto.randomUUID() } })).status()).toBe(404);
+    expect((await outsider.request.get(`${route}/environment`, { headers })).status()).toBe(404); expect((await anonymous.request.get(`${route}/environment`, { headers })).status()).toBe(401);
+    expect((await owner.request.get(`${route}/environment`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
+    await dialog.getByRole('button', { name: 'Close runtime', exact: true }).click(); await page.getByRole('textbox', { name: 'Code editor' }).fill('console.log("second");'); await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    expect((await read(owner, room)).sourceHash).toBe(first.sourceHash);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click(); await dialog.getByRole('button', { name: 'Stop environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped', { timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Start environment', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 }); expect((await read(owner, room)).sourceHash).not.toBe(first.sourceHash);
+    await dialog.getByRole('button', { name: 'Stop environment', exact: true }).click(); await expect(view.getByTestId('environment-status')).toHaveText('stopped', { timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Close runtime', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('console.log("second");'); await page.reload();
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click(); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped');
+  } finally { if (room) await cleanup(owner, room); await owner.close(); await member.close(); await outsider.close(); await anonymous.close(); }
+});
+
+test('an empty workspace supports idempotent starts and stale stop retries cannot stop a new generation', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '';
+  try {
+    await register(owner); room = await workspace(owner, true); const route = `${api}/api/workspaces/${room}/environment`; const requestId = crypto.randomUUID();
+    const results = await Promise.all([owner.request.post(`${route}/start`, { headers, data: { requestId } }), owner.request.post(`${route}/start`, { headers, data: { requestId } })]);
+    expect(results.map(result => result.status())).toEqual([202, 202]); const first = (await results[0].json()).environment; expect((await results[1].json()).environment.generation).toBe(first.generation); await finished(owner, room, 'ready');
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`); await expect(page.getByRole('heading', { name: 'No file open' })).toBeVisible(); await page.getByRole('button', { name: 'Runtime', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Workspace runtime' }); await expect(dialog.getByTestId('environment-status')).toHaveText('ready'); expect(first.fileCount).toBe(0);
+    const stopId = crypto.randomUUID(); expect((await owner.request.post(`${route}/stop`, { headers, data: { requestId: stopId, generation: first.generation } })).status()).toBe(202); await finished(owner, room, 'stopped');
+    expect((await owner.request.post(`${route}/start`, { headers, data: { requestId } })).status()).toBe(202); expect((await read(owner, room)).status).toBe('stopped');
+    const second = (await (await owner.request.post(`${route}/start`, { headers, data: { requestId: crypto.randomUUID() } })).json()).environment; await finished(owner, room, 'ready'); expect(second.generation).not.toBe(first.generation);
+    expect((await owner.request.post(`${route}/stop`, { headers, data: { requestId: stopId, generation: first.generation } })).status()).toBe(202);
+    expect((await owner.request.post(`${route}/stop`, { headers, data: { requestId: crypto.randomUUID(), generation: first.generation } })).status()).toBe(409); expect((await read(owner, room)).status).toBe('ready');
+    expect((await owner.request.post(route, { headers, data: {} })).status()).toBe(405); expect((await owner.request.post(`${route}/start`, { headers, data: { requestId: 'bad' } })).status()).toBe(400);
+  } finally { if (room) await cleanup(owner, room); await owner.close(); }
+});
+
+test('failed requests retry their ID, connection recovery restores controls, member removal blocks status and logout stops the environment', async ({ browser }) => {
+  const owner = await browser.newContext(); const member = await browser.newContext(); const observer = await browser.newContext(); let room = '';
+  try {
+    const account = await register(owner); expect((await observer.request.post(`${api}/api/auth/login`, { headers, data: { email: account.email, password: account.password } })).status()).toBe(200); const person = await register(member); room = await workspace(owner); const route = `${api}/api/workspaces/${room}`; expect((await owner.request.post(`${route}/members`, { headers, data: { email: person.email } })).status()).toBe(200);
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`); await page.getByRole('button', { name: 'Runtime', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Workspace runtime' }); await expect(dialog.getByTestId('environment-status')).toHaveText('stopped');
+    const ids: string[] = []; let first = true;
+    await page.route('**/environment/start', async route => { ids.push(route.request().postDataJSON().requestId); if (first) { first = false; await route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': 'http://127.0.0.1:5184', 'Access-Control-Allow-Credentials': 'true', 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'Temporary runtime setup failure' }) }); } else await route.continue(); });
+    await dialog.getByRole('button', { name: 'Start environment', exact: true }).click(); await expect(dialog.getByRole('alert')).toContainText('Temporary runtime setup failure'); await dialog.getByRole('button', { name: 'Retry runtime request', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 25000 }); expect(ids).toHaveLength(2); expect(ids[0]).toBe(ids[1]);
+    await page.route('**/environment', route => route.abort('failed')); await expect(dialog.getByTestId('environment-status')).toHaveText('connecting'); await expect(dialog.getByRole('button', { name: 'Start environment', exact: true })).toHaveCount(0);
+    await page.unroute('**/environment'); await expect(dialog.getByTestId('environment-status')).toHaveText('ready');
+    const memberPage = await member.newPage(); await memberPage.goto(`/?room=${room}`); await memberPage.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const memberDialog = memberPage.getByRole('dialog', { name: 'Workspace runtime' }); await expect(memberDialog.getByTestId('environment-status')).toHaveText('ready');
+    expect((await owner.request.post(`${route}/members/remove`, { headers, data: { userId: person.id } })).status()).toBe(200); expect((await member.request.get(`${route}/environment`, { headers })).status()).toBe(404);
+    await expect(memberDialog.locator('dl')).toHaveCount(0); await expect(memberDialog.getByRole('alert')).toContainText('access denied');
+    expect((await owner.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await expect(dialog.getByRole('button', { name: 'Start environment', exact: true })).toHaveCount(0);
+    expect((await owner.request.get(`${route}/environment`, { headers })).status()).toBe(401);
+    await finished(observer, room, 'stopped');
+    const raw = await page.context().cookies(); expect(raw.filter(cookie => cookie.name === 'coderoom_session')).toHaveLength(0);
+  } finally { if (room) await cleanup(observer, room); await owner.close(); await member.close(); await observer.close(); }
+});

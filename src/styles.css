@@ -252,3 +252,9 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .main-panel { overflow-y: auto; }
 .editing-surface { min-height: 180px; flex-shrink: 0; }
 .editor-bottom, .message-strip { flex-shrink: 0; }
+
+.runtime-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0; }
+.runtime-controls .save-button { margin-left: 0; }
+.runtime-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: 12px; }
+.runtime-details dt { color: var(--muted); }
+.runtime-details dd { margin: 0; overflow-wrap: anywhere; }
