@@ -366,3 +366,6 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .diff-added { background: rgba(30,160,80,.12); }
 .diff-removed { background: rgba(220,65,65,.12); }
 .diff-gap { opacity: .7; }
+
+.diff-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.diff-navigation [role="status"] { overflow-wrap: anywhere; }

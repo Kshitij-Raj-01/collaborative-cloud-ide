@@ -209,3 +209,7 @@ In runtime file review, choose Use merged text to combine changes yourself. Comp
 ## Compare runtime changes by line
 
 In runtime file review, choose Compare, then Show line differences to see numbered additions and deletions from the original to each version. Large comparisons show explicit bounds and retain the full versions. See the [line comparison design and walkthrough](docs/47-runtime-line-differences.md).
+
+## Review every difference row
+
+Line comparisons now offer Show all unchanged lines and previous/next pages for large results. Every page stays bounded to 400 rows; file changes reset navigation. See the [comparison navigation guide and walkthrough](docs/48-runtime-diff-navigation.md).

@@ -48,3 +48,21 @@ it('rejects oversized inputs before allocating line tables, including UTF-8 grow
   expect(()=>lineDiff('','🌍'.repeat(25601))).toThrow('100 KiB');
   const diff=lineDiff('x'.repeat(102400),'x'.repeat(102400));expect(diff.lines).toHaveLength(1);expect(diff.approximate).toBe(false);
 });
+
+it('pages through every replacement row exactly once and clamps invalid page requests',()=>{
+  const diff=lineDiff(Array.from({length:601},(_,i)=>`old ${i}`).join('\n'),Array.from({length:601},(_,i)=>`new ${i}`).join('\n'));
+  const first=diffExcerpt(diff.lines);expect(first.pages).toBe(4);expect(first.total).toBe(1202);
+  const rows=Array.from({length:first.pages},(_,page)=>diffExcerpt(diff.lines,page).rows).flat();expect(rows).toEqual(diff.lines);
+  expect(diffExcerpt(diff.lines,999).page).toBe(3);expect(diffExcerpt(diff.lines,-1).page).toBe(0);
+  for(const page of [NaN,Infinity,1.5])expect(diffExcerpt(diff.lines,page).page).toBe(0);
+  expect(diffExcerpt([],99)).toMatchObject({page:0,pages:1,total:0,rows:[]});
+});
+it('expands every hidden context line with original numbering while retaining the render budget',()=>{
+  const original=Array.from({length:1000},(_,i)=>`line ${i}`),changed=[...original];changed[500]='changed';
+  const diff=lineDiff(original.join('\n'),changed.join('\n'));
+  const collapsed=diffExcerpt(diff.lines);expect(collapsed.rows.some(row=>row.kind==='gap')).toBe(true);
+  const expanded=diffExcerpt(diff.lines,0,true);expect(expanded.pages).toBe(3);expect(expanded.total).toBe(1001);
+  const rows=Array.from({length:expanded.pages},(_,page)=>{const part=diffExcerpt(diff.lines,page,true);expect(part.rows.length).toBeLessThanOrEqual(DIFF_ROW_LIMIT);return part.rows;}).flat();
+  expect(rows).toEqual(diff.lines);expect(rows.some(row=>row.kind==='gap')).toBe(false);
+  expect(diffExcerpt(diff.lines,2,false).page).toBe(0);
+});
