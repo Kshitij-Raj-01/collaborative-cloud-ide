@@ -45,6 +45,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 27. [Workspace text search and verified result navigation](docs/25-workspace-search.md)
 28. [Syntax highlighting, lexical scanning and native input layers](docs/26-syntax-highlighting.md)
 29. [Line comments, selection mapping and collaborative undo](docs/27-line-comments.md)
+30. [Command palette, action registry and guarded execution](docs/28-command-palette.md)
 
 ## Local checks
 
@@ -120,3 +121,7 @@ JavaScript, TypeScript and JSON files now have lexical syntax colors. Native tex
 ## Toggle line comments
 
 Use Ctrl+/ (Command+/ on macOS), or the toolbar comment button, to toggle the current/selected lines. Script files use // and Python uses #; JSON and unsupported formats remain unchanged. The batch is one undo step and preserves indentation. See the [line-comment walkthrough](docs/27-line-comments.md).
+
+## Command palette
+
+Press Ctrl+Shift+P (Command+Shift+P on macOS), or choose Commands, to search editor actions. Arrow keys skip unavailable commands; Enter runs the selected action through its existing handler. Ctrl+P still opens files. See the [command-palette walkthrough](docs/28-command-palette.md).

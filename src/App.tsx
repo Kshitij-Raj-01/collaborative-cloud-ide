@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
 import * as Y from 'yjs';
 import { PresenceOverlay } from './editor/PresenceOverlay';
@@ -8,6 +8,8 @@ import { CollaborationSession, ROOM_PATTERN, type ConnectionState, type Particip
 import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } from './editor/document';
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
+import { CommandPalette } from './editor/CommandPalette';
+import type { EditorAction } from './editor/palette';
 import { SyntaxLayer } from './editor/SyntaxLayer';
 import { syntaxLanguage } from './editor/syntax';
 import { GoToLine } from './editor/GoToLine';
@@ -47,8 +49,10 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [error, setError] = useState('');
   const [selection, setSelection] = useState<Selection>(initial.selection ?? { start: 0, end: 0 });
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 760);
+  const [navigationRequest, setNavigationRequest] = useState<{ target: 'file' | 'line' | 'workspace'; id: string } | null>(null);
   const [help, setHelp] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [findFocusRequest, setFindFocusRequest] = useState(0);
   const [query, setQuery] = useState('');
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [replacement, setReplacement] = useState('');
@@ -119,9 +123,11 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   };
 
   const openSearch = () => {
-    setSearchOpen(true);
-    requestAnimationFrame(() => findInput.current?.focus());
+    setSearchOpen(true); setFindFocusRequest(request => request + 1);
   };
+  // Palette actions may run outside a discrete input event. Wait for the Find
+  // row to commit instead of assuming a frame callback will see its input ref.
+  useLayoutEffect(() => { if (searchOpen) findInput.current?.focus(); }, [searchOpen, findFocusRequest]);
 
   useEffect(() => {
     if (!room || initial.invalid || !file) return;
@@ -290,6 +296,22 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     location.assign(`/?room=${encodeURIComponent(normalized)}`);
   };
 
+  const paletteEnabled = !initial.invalid && !sharing && !composingUI && connection !== 'rejected';
+  const editReady = !!file && ready && paletteEnabled;
+  const navigate = (target: 'file' | 'line' | 'workspace') => setNavigationRequest({ target, id: crypto.randomUUID() });
+  const editorActions: EditorAction[] = [
+    { id: 'navigation.file', label: 'Go to file', keywords: 'quick open filename path', shortcut: 'Ctrl+P', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('file') },
+    { id: 'navigation.line', label: 'Go to line', keywords: 'jump position column', shortcut: 'Ctrl+G', enabled: editReady, disabledReason: 'Open a ready file', run: () => navigate('line') },
+    { id: 'search.workspace', label: 'Search workspace', keywords: 'find across files project', shortcut: 'Ctrl+Shift+F', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('workspace') },
+    { id: 'search.file', label: 'Find in current file', keywords: 'search text literal', shortcut: 'Ctrl+F', enabled: !!file && paletteEnabled, disabledReason: 'Open a file', run: openSearch },
+    { id: 'search.replace', label: 'Find and replace', keywords: 'replace text matches', shortcut: 'Ctrl+H', enabled: !!file && paletteEnabled, disabledReason: 'Open a file', run: () => { setReplaceOpen(true); openSearch(); } },
+    { id: 'file.save', label: 'Save draft', keywords: 'browser snapshot save', shortcut: 'Ctrl+S', enabled: ready && paletteEnabled, disabledReason: 'Wait for this view to initialize', run: save },
+    { id: 'edit.undo', label: 'Undo', keywords: 'reverse local edits history', shortcut: 'Ctrl+Z', enabled: editReady && model.canUndo, disabledReason: !editReady ? 'Open a ready file' : 'Nothing to undo', run: () => history('undo') },
+    { id: 'edit.redo', label: 'Redo', keywords: 'restore undone edits history', shortcut: 'Ctrl+Shift+Z', enabled: editReady && model.canRedo, disabledReason: !editReady ? 'Open a ready file' : 'Nothing to redo', run: () => history('redo') },
+    { id: 'edit.comment', label: 'Toggle line comment', keywords: 'comment uncomment selected lines', shortcut: 'Ctrl+/', enabled: canComment, disabledReason: !file ? 'Open a file' : !commentPrefix ? 'This file type has no line-comment command' : 'Wait for the editor', run: toggleComment },
+    { id: 'view.shortcuts', label: 'Show keyboard shortcuts', keywords: 'help keys controls', enabled: paletteEnabled, run: () => setHelp(true) },
+  ];
+
   const connectionLabel = initial.invalid ? 'Invalid room' : !file ? 'No file open' : !room ? 'Single-user session'
     : connection === 'synced' ? 'Synced to local server'
     : connection === 'syncing' ? 'Synchronizing...'
@@ -322,7 +344,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
         <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
-        {library}<WorkspaceSearch enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
+        {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
         {accountControls}
       </section>
       {room && <div className="participants" aria-label="Collaborators">
@@ -339,7 +361,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         <main className="main-panel">
           <div className="editor-topline">
             <div className="tab-group"><button className="icon-button explorer-toggle" aria-label={sidebar ? 'Hide explorer' : 'Show explorer'} onClick={() => setSidebar(value => !value)}>{sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}</button>{tabs}</div>
-            <div className="editor-actions"><QuickOpen entries={entries} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} onOpen={onOpenFile} /><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><button className="icon-button comment-action" aria-label="Toggle line comment" title={commentPrefix ? 'Toggle line comment (Ctrl+/)' : 'Line comments are unavailable for this file type'} disabled={!canComment} onMouseDown={event => event.preventDefault()} onClick={toggleComment}><span aria-hidden="true">{commentPrefix ?? '//'}</span></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI || initial.invalid || !file}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI || !ready || initial.invalid}><Save size={14} />Save draft</button></div>
+            <div className="editor-actions"><QuickOpen request={navigationRequest?.target === 'file' ? navigationRequest.id : undefined} entries={entries} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} onOpen={onOpenFile} /><button className="icon-button" aria-label="Find text" title="Find text (Ctrl+F)" onClick={openSearch}><Search size={17} /></button><button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!model.canUndo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('undo')}><Undo2 size={17} /></button><button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!model.canRedo || composingUI || !ready || initial.invalid || !file} onMouseDown={event => event.preventDefault()} onClick={() => history('redo')}><Redo2 size={17} /></button><button className="icon-button comment-action" aria-label="Toggle line comment" title={commentPrefix ? 'Toggle line comment (Ctrl+/)' : 'Line comments are unavailable for this file type'} disabled={!canComment} onMouseDown={event => event.preventDefault()} onClick={toggleComment}><span aria-hidden="true">{commentPrefix ?? '//'}</span></button><span className="action-divider" /><button className="text-button download-action" onClick={download} disabled={composingUI || initial.invalid || !file}><Download size={15} />Download</button><button className="save-button" onClick={save} disabled={composingUI || !ready || initial.invalid}><Save size={14} />Save draft</button></div>
           </div>
           <div className="file-path"><span>Getting started</span><ChevronRight size={13} /><FileCode2 size={13} /><span>{path || 'No open file'}</span><span className="engine-label">Our editor · Native input + Yjs</span></div>
 
@@ -409,11 +431,11 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}
           <div className="editor-bottom"><span id="editor-instructions">Tab to indent <span>·</span> Escape then Tab to leave the editor</span><button className="text-button" onClick={() => setHelp(value => !value)} aria-expanded={help}><Keyboard size={15} />Shortcuts</button></div>
-          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
+          {help && <div className="shortcut-panel"><span><kbd>Ctrl / ⌘ Z</kbd> Undo</span><span><kbd>Ctrl / ⌘ Shift Z</kbd> Redo</span><span><kbd>Ctrl / ⌘ Shift P</kbd> Commands</span><span><kbd>Ctrl / ⌘ P</kbd> Go to file</span><span><kbd>Ctrl / ⌘ G</kbd> Go to line</span><span><kbd>Ctrl / ⌘ F</kbd> Find</span><span><kbd>Ctrl / ⌘ Shift F</kbd> Workspace search</span><span><kbd>Ctrl / ⌘ H</kbd> Replace</span><span><kbd>Ctrl / ⌘ S</kbd> Save draft</span><span><kbd>Ctrl / ⌘ /</kbd> Toggle line comment</span><span><kbd>Shift Tab</kbd> Outdent</span></div>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript or TypeScript in Docker.'}</span></div>
         </main>
       </div>
-      <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><GoToLine enabled={!!file && ready && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} line={line} column={column} getText={() => model.value} onGo={position => {
+      <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><GoToLine request={navigationRequest?.target === 'line' ? navigationRequest.id : undefined} enabled={!!file && ready && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} line={line} column={column} getText={() => model.value} onGo={position => {
         if (composing.current || !textarea.current) return;
         model.breakHistory(); textarea.current.focus(); restoreSelection({ start: position.offset, end: position.offset }); revealCaret(textarea.current, position.offset);
         if (numbers.current) numbers.current.scrollTop = textarea.current.scrollTop;
