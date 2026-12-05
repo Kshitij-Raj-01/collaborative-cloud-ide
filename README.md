@@ -237,3 +237,7 @@ Run Validate JSON from Commands in a .json file to see the first syntax issue wi
 ## Select a paired block interior
 
 Place the caret beside a code bracket and run Select bracket contents from Commands to select its interior without changing text. See the [selection design and walkthrough](docs/54-select-bracket-contents.md).
+
+## Expand selection outward
+
+Place the caret inside a code bracket pair and run Expand selection to brackets from Commands. Each repeat grows the selection to the next outer pair, including delimiters. See the [expansion design and walkthrough](docs/55-expand-bracket-selection.md).

@@ -3,8 +3,7 @@ import { syntaxTokens, SYNTAX_TEXT_LIMIT, type SyntaxLanguage } from './syntax';
 
 // Complete lexical scan: unlike rendering, navigation must not interpret the
 // uncolored tail after the 4000-token display budget as ordinary code.
-function bracketPair(text:string,caret:number,language:SyntaxLanguage):[number,number]{
-  if(!Number.isInteger(caret)||caret<0||caret>text.length)throw new Error('Invalid bracket navigation position.');
+function bracketPairs(text:string,language:SyntaxLanguage):Map<number,number>{
   if(text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw new Error('Bracket navigation supports files up to 100 KiB.');
   const opening='([{',closing=')]}',stack:{char:string;at:number}[]=[],pairs=new Map<number,number>();
   for(const token of syntaxTokens(text,language,SYNTAX_TEXT_LIMIT)){
@@ -22,6 +21,12 @@ function bracketPair(text:string,caret:number,language:SyntaxLanguage):[number,n
     }
   }
   if(stack.length)throw new Error('Unclosed brackets. Check the active file.');
+  return pairs;
+}
+
+function bracketPair(text:string,caret:number,language:SyntaxLanguage):[number,number]{
+  if(!Number.isInteger(caret)||caret<0||caret>text.length)throw new Error('Invalid bracket navigation position.');
+  const pairs=bracketPairs(text,language);
   const at=pairs.has(caret)?caret:caret>0&&pairs.has(caret-1)?caret-1:null;
   if(at===null)throw new Error('Place the caret immediately before or after a code bracket.');
   return [at,pairs.get(at)!];
@@ -36,4 +41,19 @@ export function matchingBracket(text:string,caret:number,language:SyntaxLanguage
 export function bracketContents(text:string,caret:number,language:SyntaxLanguage):Selection{
   const [at,other]=bracketPair(text,caret,language);
   return {start:Math.min(at,other)+1,end:Math.max(at,other),direction:at<other?'forward':'backward'};
+}
+
+// Find the smallest pair that strictly grows the current range. A second
+// invocation therefore moves to its parent without changing any source text.
+export function expandBracketSelection(text:string,selection:Selection,language:SyntaxLanguage):Selection{
+  const {start,end}=selection;
+  if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>text.length)throw new Error('Invalid bracket selection range.');
+  const pairs=bracketPairs(text,language);
+  let best:{start:number;end:number}|null=null;
+  for(const [open,close] of pairs){
+    if(open>=close||open>start||close+1<end||open===start&&close+1===end)continue;
+    if(!best||close+1-open<best.end-best.start)best={start:open,end:close+1};
+  }
+  if(!best)throw new Error('No enclosing bracket pair can expand this selection.');
+  return {...best,direction:selection.direction==='backward'?'backward':'forward'};
 }
