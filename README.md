@@ -245,3 +245,5 @@ Place the caret inside a code bracket pair and run Expand selection to brackets 
 ## Wrap selected text
 
 Run Wrap selection in parentheses, brackets or braces from Commands. It keeps selected text inside the new pair; with just a caret, it inserts an empty pair. See the [wrapping design and walkthrough](docs/56-wrap-selection.md).
+
+With text selected, typing `(`, `[` or `{` also wraps the selection. At a caret, typing remains native. See the [keyboard wrapping walkthrough](docs/57-type-to-wrap-selection.md).

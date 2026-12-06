@@ -519,6 +519,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
                 const modifier = event.ctrlKey || event.metaKey;
+                const typedPair:WrapPair|null=event.key==='('?'()':event.key==='['?'[]':event.key==='{'?'{}':null;
+                if(typedPair&&!modifier&&!event.altKey&&!event.currentTarget.readOnly){const current=selectionOf(event.currentTarget);if(current.start!==current.end){event.preventDefault();wrapInPair(typedPair);return;}}
                 if (!modifier && event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); duplicate(event.key === 'ArrowUp' ? 'above' : 'below'); return; }
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }

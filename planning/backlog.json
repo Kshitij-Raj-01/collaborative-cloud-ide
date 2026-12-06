@@ -679,6 +679,19 @@
     "evidence": "Delimiter-only insertions retain body identities, map directional and collapsed selections, bound growth and preserve peer edits/undo. See docs/56-wrap-selection.md."
   },
   {
+    "id": "TYPE-WRAP-001",
+    "milestone": "M1",
+    "title": "Wrap selected text when an opening bracket character is typed without changing plain-caret input",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Keyboard-event character matching, composition/modified/read-only guards, shared delimiter-only wrapping, Unicode/backward selection and independent peer undo verified. See docs/57-type-to-wrap-selection.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
