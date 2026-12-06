@@ -241,3 +241,7 @@ Place the caret beside a code bracket and run Select bracket contents from Comma
 ## Expand selection outward
 
 Place the caret inside a code bracket pair and run Expand selection to brackets from Commands. Each repeat grows the selection to the next outer pair, including delimiters. See the [expansion design and walkthrough](docs/55-expand-bracket-selection.md).
+
+## Wrap selected text
+
+Run Wrap selection in parentheses, brackets or braces from Commands. It keeps selected text inside the new pair; with just a caret, it inserts an empty pair. See the [wrapping design and walkthrough](docs/56-wrap-selection.md).

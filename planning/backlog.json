@@ -666,6 +666,19 @@
     "evidence": "Shared complete bracket scan, strictly growing nearest pair, repeated/backward/mobile selection, current peer source, guard and undo checks. See docs/55-expand-bracket-selection.md."
   },
   {
+    "id": "WRAP-SELECTION-001",
+    "milestone": "M1",
+    "title": "Wrap selected text or a caret in paired delimiters with selective collaborative undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Delimiter-only insertions retain body identities, map directional and collapsed selections, bound growth and preserve peer edits/undo. See docs/56-wrap-selection.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
