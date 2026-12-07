@@ -212,7 +212,7 @@ export class EnvironmentManager {
   private async boot(job: Job, sources: SourceEntry[]) {
     try {
       const source = this.materialize(job, sources); const image = await this.engine.image(job.record.runtime); job.authorize?.(); if (job.reason) return;
-      const dependencyVolume = job.dependencies ? await this.dependencyDocker.prepare(job.dependencies, this.directory(job.record.room)) : undefined;
+      const dependencyVolume = job.dependencies ? await this.dependencyDocker.prepare(job.dependencies) : undefined;
       job.authorize?.(); if (job.reason) return;
       job.record.imageId = image; job.record.cleanupPending = true; this.persist(job);
       try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime, job.record.writable, dependencyVolume); } catch (error) { job.uncertainCreate = true; throw error; }
