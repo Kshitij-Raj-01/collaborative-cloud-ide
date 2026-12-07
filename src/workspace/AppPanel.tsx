@@ -77,7 +77,7 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
   const previewUrl = ready ? `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder and start a read-only React or Node environment. Declared npm packages are prepared when the environment starts. Saved code edits reload the preview; use Restart with saved edits after package, config or file-tree changes.</p>
+    <p className="library-description">Choose a project folder and start a read-only React or Node environment. Declared npm packages are prepared when the environment starts. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
     {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}

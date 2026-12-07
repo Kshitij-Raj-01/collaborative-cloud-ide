@@ -10,6 +10,13 @@ async function register(context: BrowserContext) {
   const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email, password: `Test-only-${crypto.randomUUID()}` } });
   expect(response.status()).toBe(200); return (await response.json()).user;
 }
+async function createProjectFile(page: import('@playwright/test').Page, name: string, parent: string) {
+  await page.getByRole('button', { name: 'New file', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Entry name' }).fill(name);
+  await page.getByLabel('Parent folder').selectOption({ label: parent });
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Entry name' })).toHaveCount(0);
+}
 async function waitForPackageApp(context: BrowserContext, base: string, label: string) {
   let app: { status: string; url?: string; error?: string; generation?: string } = { status: 'starting' };
   await expect.poll(async () => {
@@ -70,6 +77,15 @@ test('owner runs a React starter and members see an isolated preview until acces
     await page.getByRole('button', { name: 'Runtime', exact: true }).click();
     await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Live collaborative edit!' })).toBeVisible({ timeout: 30000 });
     await expect(peer.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Live collaborative edit!' })).toBeVisible({ timeout: 30000 });
+    await dialog.getByRole('button', { name: 'Close runtime' }).click();
+    await createProjectFile(page, 'NewMessage.tsx', 'react-demo/src');
+    await page.getByRole('button', { name: 'Open react-demo/src/NewMessage.tsx', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill('export default function NewMessage() { return <h1>New shared component!</h1>; }\n');
+    await page.getByRole('button', { name: 'Open react-demo/src/App.tsx', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill('import NewMessage from "./NewMessage";\nexport default function App() { return <NewMessage />; }\n');
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'New shared component!' })).toBeVisible({ timeout: 30000 });
+    await expect(peer.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'New shared component!' })).toBeVisible({ timeout: 30000 });
     expect((await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation).toBe(generation);
     expect((await member.request.post(`${base}/app/start`, { headers, data: { generation, projectId: project.folderId } })).status()).toBe(404);
     expect((await owner.request.post(`${base}/members/remove`, { headers, data: { userId: teammate.id } })).status()).toBe(200);
@@ -123,6 +139,15 @@ test('Node HTTP starter runs from a direct entry script and keeps its preview pr
     await expect.poll(async () => (await (await owner.request.get(`${base}/app`, { headers })).json()).app.revision, { timeout: 15000 }).not.toBe(initialRevision);
     await page.getByRole('button', { name: 'Runtime', exact: true }).click();
     await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Live Node edit!' })).toBeVisible({ timeout: 30000 });
+    await dialog.getByRole('button', { name: 'Close runtime' }).click();
+    await createProjectFile(page, 'message.js', 'node-demo/src');
+    await page.getByRole('button', { name: 'Open node-demo/src/message.js', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill('export const message = "New Node module!";\n');
+    await page.getByRole('button', { name: 'Open node-demo/src/server.js', exact: true }).click();
+    const withModule = originalServer.replace('import { createServer }', 'import { message } from "./message.js";\nimport { createServer }').replace('Hello from CodeRoom Node!', '${message}').replace('response.end("<!doctype html>', 'response.end(`<!doctype html>').replace('</html>");', '</html>`);');
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(withModule);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'New Node module!' })).toBeVisible({ timeout: 30000 });
     await dialog.getByRole('button', { name: 'Close runtime' }).click();
     await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(originalServer.replace('Hello from CodeRoom Node!', 'Hello from saved edits!'));
     await page.getByRole('button', { name: 'Runtime', exact: true }).click();

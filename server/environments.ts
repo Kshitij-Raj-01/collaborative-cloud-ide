@@ -1,5 +1,5 @@
-import { mkdirSync, lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync, unlinkSync } from 'node:fs';
-import { join, relative, isAbsolute } from 'node:path';
+import { mkdirSync, lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync, unlinkSync, rmdirSync } from 'node:fs';
+import { join, relative, isAbsolute, dirname, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { EnvironmentDocker, type EnvironmentEngine } from './environment-docker';
 import { workspaceSources, type SourceEntry } from '../src/workspace/source';
@@ -83,21 +83,56 @@ export class EnvironmentManager {
     const next = workspaceSources(snapshot);
     const old = [...job.sourceEntries].sort((a, b) => a.path.localeCompare(b.path));
     const current = [...next].sort((a, b) => a.path.localeCompare(b.path));
-    if (old.length !== current.length || old.some((item, index) => item.path !== current[index].path || item.kind !== current[index].kind)) throw new AccessError('Files or folders changed. Use Restart with saved edits to rebuild the environment.', 409);
-    const changed = current.filter((item, index) => item.kind === 'file' && !Buffer.from(item.data).equals(Buffer.from(old[index].data)));
-    if (!changed.length) return job.record.sourceHash;
-    if (changed.some(item => /(?:^|\/)(?:package\.json|vite\.config\.[cm]?[jt]s)$/.test(item.path))) throw new AccessError('Package or Vite configuration changed. Use Restart with saved edits to prepare dependencies.', 409);
+    const before = new Map(old.map(item => [item.path, item]));
+    const after = new Map(current.map(item => [item.path, item]));
+    const affected = new Set<string>();
+    for (const item of old) {
+      const newer = after.get(item.path);
+      if (newer && newer.kind !== item.kind) throw new AccessError('Replacing a file with a folder requires Restart with saved edits.', 409);
+      if (!newer || (item.kind === 'file' && !Buffer.from(item.data).equals(Buffer.from(newer.data)))) affected.add(item.path);
+    }
+    for (const item of current) if (!before.has(item.path)) affected.add(item.path);
+    if (!affected.size) return job.record.sourceHash;
+    if ([...affected].some(path => /(?:^|\/)(?:package\.json|vite\.config\.[cm]?[jt]s)$/.test(path))) throw new AccessError('Package or Vite configuration changed. Use Restart with saved edits to prepare dependencies.', 409);
+    if (job.dependencies && current.some(item => item.path === 'node_modules' || item.path.startsWith('node_modules/'))) throw new AccessError('A top-level node_modules folder is reserved for prepared packages.', 409);
     const source = join(this.directory(room), 'source');
     if (!existsSync(source) || lstatSync(source).isSymbolicLink() || !lstatSync(source).isDirectory()) throw new AccessError('Live source directory is unavailable.', 503);
+    const pathFor = (path: string) => join(source, ...path.split('/'));
+    const outside = (rel: string) => rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+    const safeParent = (path: string) => {
+      const parent = dirname(pathFor(path));
+      const resolved = realpathSync(parent);
+      const rel = relative(source, resolved);
+      if (outside(rel)) throw new Error('Unsafe live source parent.');
+      let cursor = source;
+      for (const segment of path.split('/').slice(0, -1)) {
+        cursor = join(cursor, segment);
+        const stat = lstatSync(cursor);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Unsafe live source parent.');
+      }
+    };
+    const safeExisting = (path: string, kind: 'file' | 'folder') => {
+      safeParent(path);
+      const target = pathFor(path), stat = lstatSync(target), rel = relative(source, realpathSync(target));
+      if (!rel || outside(rel) || stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() : !stat.isDirectory())) throw new Error('Unsafe live source path.');
+      return target;
+    };
     try {
-      for (const item of changed) {
-        const path = join(source, ...item.path.split('/'));
-        const rel = relative(source, realpathSync(path));
-        if (!rel || rel.startsWith('..') || isAbsolute(rel) || lstatSync(path).isSymbolicLink() || !lstatSync(path).isFile()) throw new Error('Unsafe live source path.');
+      for (const item of current.filter(item => item.kind === 'folder' && !before.has(item.path)).sort((a, b) => a.path.length - b.path.length)) {
+        safeParent(item.path);
+        mkdirSync(pathFor(item.path), { mode: 0o755 });
+      }
+      for (const item of current.filter(item => item.kind === 'file' && affected.has(item.path))) {
+        safeParent(item.path);
+        const path = pathFor(item.path);
+        if (before.has(item.path)) safeExisting(item.path, 'file');
+        else if (existsSync(path)) throw new Error('Unexpected live source path.');
         const temporary = `${path}.coderoom-${randomUUID()}.tmp`;
         try { writeFileSync(temporary, item.data, { flag: 'wx', mode: 0o644 }); renameSync(temporary, path); }
         finally { if (existsSync(temporary)) unlinkSync(temporary); }
       }
+      for (const item of old.filter(item => item.kind === 'file' && !after.has(item.path))) unlinkSync(safeExisting(item.path, 'file'));
+      for (const item of old.filter(item => item.kind === 'folder' && !after.has(item.path)).sort((a, b) => b.path.length - a.path.length)) rmdirSync(safeExisting(item.path, 'folder'));
       const hash = createHash('sha256');
       for (const item of current) hash.update(JSON.stringify([item.path, item.kind, createHash('sha256').update(item.data).digest('hex')]));
       job.record.sourceHash = hash.digest('hex'); job.sourceEntries = next; this.persist(job);

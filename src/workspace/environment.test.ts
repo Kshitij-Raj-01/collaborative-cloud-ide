@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, relative, isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EnvironmentManager } from '../../server/environments';
@@ -131,18 +131,31 @@ it('selects the fixed React image with stronger bounded resources and no network
   expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', true, `coderoom-deps-${'a'.repeat(40)}`)).toThrow('read-only app environment');
   expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, '../escape')).toThrow('Invalid dependency volume');
 });
-it('syncs saved code into a read-only app generation but requires restart for structural or dependency changes', async () => {
+it('syncs added, renamed and removed source paths but requires restart for package changes', async () => {
   const { manager, directory } = setup();
   const first = manager.start('test-room', snapshot('first'), randomUUID(), actor, () => {}, 'node'); await status(manager, 'ready');
   const revision = manager.syncAppSource('test-room', first.generation, snapshot('second'));
   expect(revision).not.toBe(first.sourceHash);
   expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toBe('second');
   const renamed = snapshot('second'); renamed.entries[0].name = 'other.ts';
-  expect(() => manager.syncAppSource('test-room', first.generation, renamed)).toThrow('Files or folders changed');
+  expect(manager.syncAppSource('test-room', first.generation, renamed)).not.toBe(revision);
+  expect(existsSync(join(directory, '_environments/test-room/source/main.ts'))).toBe(false);
+  expect(readFileSync(join(directory, '_environments/test-room/source/other.ts'), 'utf8')).toBe('second');
+  renamed.entries.push({ id: 'folder', name: 'lib', kind: 'folder', parentId: null, deleted: false }, { id: 'helper', name: 'helper.ts', kind: 'file', parentId: 'folder', deleted: false });
+  renamed.contents.helper = 'export const value = 42;';
+  manager.syncAppSource('test-room', first.generation, renamed);
+  expect(readFileSync(join(directory, '_environments/test-room/source/lib/helper.ts'), 'utf8')).toBe('export const value = 42;');
+  const removed = snapshot('third');
+  manager.syncAppSource('test-room', first.generation, removed);
+  expect(existsSync(join(directory, '_environments/test-room/source/lib'))).toBe(false);
+  expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toBe('third');
   const project: WorkspaceSnapshot = { entries: [{ id: 'folder', name: 'app', kind: 'folder', parentId: null, deleted: false }, { id: 'package', name: 'package.json', kind: 'file', parentId: 'folder', deleted: false }], contents: { package: '{"name":"app"}' } };
   manager.stop('test-room', first.generation, randomUUID(), actor.id); await status(manager, 'stopped');
   const next = manager.start('test-room', project, randomUUID(), actor, () => {}, 'node'); await status(manager, 'ready');
   expect(() => manager.syncAppSource('test-room', next.generation, { ...project, contents: { package: '{"name":"changed"}' } })).toThrow('Package or Vite configuration changed');
+  const added = structuredClone(project);
+  added.entries.push({ id: 'config', name: 'vite.config.ts', kind: 'file', parentId: 'folder', deleted: false }); added.contents.config = 'export default {}';
+  expect(() => manager.syncAppSource('test-room', next.generation, added)).toThrow('Package or Vite configuration changed');
 });
 it('persists Python runtime across restart and treats a legacy record as Node', async () => {
   const { manager, engine, directory } = setup(); const key = randomUUID();

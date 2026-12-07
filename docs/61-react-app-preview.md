@@ -49,4 +49,4 @@ Assets are fetched by a fixed Node program over Docker exec from Vite's containe
 
 ## Remaining limits
 
-Only a top-level folder with the fixed pinned React/Vite core versions is supported. Extra npm registry packages now use a separate cached volume, and existing code files live reload. Next.js, custom backend services, state-preserving HMR, new file-tree changes within a running generation and remote deployment require separate work. The image or dependency setup needs network access, while the running project remains network-isolated. The preview is a local development feature, not an Internet-facing service.
+Only a top-level folder with the fixed pinned React/Vite core versions is supported. Extra npm registry packages now use a separate cached volume, and saved code and file-tree changes live reload. Next.js, custom backend services, state-preserving HMR and remote deployment require separate work. The image or dependency setup needs network access, while the running project remains network-isolated. The preview is a local development feature, not an Internet-facing service.
