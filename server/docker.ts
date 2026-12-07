@@ -1,6 +1,6 @@
 import { proxyEnvironmentArgs } from './container-policy';
 import { execFile, spawn } from 'node:child_process';
-import { RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
+import { RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE, REACT_RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
 
 export type ContainerState = { running: boolean; exitCode: number };
 export interface RuntimeEngine {
@@ -25,12 +25,16 @@ export class DockerEngine implements RuntimeEngine {
   async image(path?: string) {
     const tag = path === undefined ? RUNTIME_IMAGE : fileRuntime(path)?.image;
     if (!tag) throw new Error('Unsupported file runtime.');
+    return this.imageTag(tag);
+  }
+  async imageTag(tag: string) {
+    if (![RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE, REACT_RUNTIME_IMAGE].includes(tag)) throw new Error('Unsupported runtime image.');
     try {
       const id = await command(['image', 'inspect', '--format', '{{.Id}}', tag]);
       if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('Invalid image ID');
       return id;
     } catch {
-      const setup = tag === PYTHON_RUNTIME_IMAGE ? 'npm run runtime:setup -- --python' : 'npm run runtime:setup';
+      const setup = tag === PYTHON_RUNTIME_IMAGE ? 'npm run runtime:setup -- --python' : tag === REACT_RUNTIME_IMAGE ? 'npm run runtime:setup -- --react' : 'npm run runtime:setup';
       throw new Error(`Docker or the runtime image is unavailable. Start Docker Desktop and run ${setup} (${tag}).`);
     }
   }

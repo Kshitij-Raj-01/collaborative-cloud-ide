@@ -25,7 +25,8 @@
     "test:git": "playwright test --config playwright.git.config.ts",
     "test:preview": "playwright test --config playwright.preview.config.ts",
     "test:environment": "playwright test --config playwright.environment.config.ts",
-    "test:commands": "playwright test --config playwright.commands.config.ts"
+    "test:commands": "playwright test --config playwright.commands.config.ts",
+    "test:app": "playwright test --config playwright.app.config.ts"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.9.0",

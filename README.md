@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, long-lived resumable terminal sessions and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, a fixed React/Vite runtime with protected live app preview, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, arbitrary dependency volumes, HMR, long-lived resumable terminal sessions and generic application previews remain future work.
 
 ## Confirmed direction
 
@@ -57,7 +57,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 
 ## Local checks
 
-To create a starter without typing scaffolding commands, choose **New project** in the local explorer and select React + TypeScript or Node.js. It creates project files under a new folder; save the draft or share it with collaborators. Dependency installation and live app preview inside CodeRoom are still in development. See the [starter workflow and one-week scope](docs/60-project-starters-and-week-scope.md).
+To create a starter without typing scaffolding commands, choose **New project** in the local explorer and select React + TypeScript or Node.js. It creates project files under a new folder; save the draft or share it with collaborators. To run the fixed React starter, prepare its cached image with `npm run runtime:setup -- --react`, then choose React + Vite in Runtime and **Run React app**. See the [starter workflow](docs/60-project-starters-and-week-scope.md) and [protected app preview guide](docs/61-react-app-preview.md).
 
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 
@@ -102,7 +102,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Start a workspace environment
 
-With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node environment; members see status. Source snapshots survive stop/start. Non-interactive commands run in this environment; interactive terminal/app-server access remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md).
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Source snapshots survive stop/start. Bounded commands and terminal sessions run in the environment. The React starter has a protected app preview; generic app hosting remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md) and [React app guide](docs/61-react-app-preview.md).
 
 ## Run workspace commands
 
@@ -182,7 +182,7 @@ Choose Trim trailing whitespace in Commands to remove line-end spaces and tabs f
 
 ## Choose a workspace runtime
 
-In Runtime, choose Node.js 24 or Python 3.14 before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide and code walkthrough](docs/40-python-workspace-environments.md).
+In Runtime, choose Node.js 24, Python 3.14 or React + Vite before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide](docs/40-python-workspace-environments.md) and [React app guide](docs/61-react-app-preview.md).
 
 ## Import command-created files
 

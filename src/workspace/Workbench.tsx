@@ -322,7 +322,8 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
-  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} /><RuntimeControl room={room} enabled={treeReady && !connectionError} /></>}<button className="text-button" onClick={() => {
+  const projects = live.filter(entry => entry.kind === 'folder' && entry.parentId === null && live.some(child => child.parentId === entry.id && child.kind === 'file' && child.name === 'package.json')).map(entry => ({ id: entry.id, name: entry.name }));
+  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} /></>}<button className="text-button" onClick={() => {
     try {
       if (!room) save();
       else localStorage.setItem(`coderoom.signout.${account.id}.${room}`, JSON.stringify({ tree: treeRef.current, buffers: Object.fromEntries([...buffers.current].map(([id, item]) => [id, { text: item.model.value, recoveryText: item.recoveryText }])) }));

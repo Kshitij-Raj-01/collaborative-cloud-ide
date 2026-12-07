@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { EnvironmentManager } from '../../server/environments';
 import { environmentCreateArgs, type EnvironmentEngine, type EnvironmentState } from '../../server/environment-docker';
 import { ENVIRONMENT_LEASE_MS, environmentRuntime, environmentProfile, type EnvironmentRuntime } from './environment';
+import { REACT_RUNTIME_IMAGE } from './run';
 import type { WorkspaceSnapshot } from './snapshot';
 const root = resolve('work/environment-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'private-session', legacyOwner: false };
@@ -114,6 +115,17 @@ it('selects only fixed profiles and retains accepted runtime on idempotent retri
   const args = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'python');
   expect(args[args.indexOf('--health-cmd') + 1]).toBe('python -E -s -B -c "pass"'); expect(args.slice(-7)).toEqual(['python', '-E', '-s', '-B', '-u', '-c', 'import time; time.sleep(86400)']);
   expect(args[args.indexOf('--network') + 1]).toBe('none'); expect(args).toContain('--read-only');
+});
+it('selects the fixed React image with stronger bounded resources and no network', () => {
+  expect(environmentRuntime('react')).toBe('react');
+  expect(environmentProfile('react').image).toBe(REACT_RUNTIME_IMAGE);
+  const args = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react');
+  expect(args[args.indexOf('--network') + 1]).toBe('none');
+  expect(args[args.indexOf('--memory') + 1]).toBe('384m');
+  expect(args[args.indexOf('--memory-swap') + 1]).toBe('384m');
+  expect(args[args.indexOf('--tmpfs') + 1]).toContain('size=64m');
+  expect(args).toContain('--read-only');
+  expect(args).toContain('--cap-drop');
 });
 it('persists Python runtime across restart and treats a legacy record as Node', async () => {
   const { manager, engine, directory } = setup(); const key = randomUUID();

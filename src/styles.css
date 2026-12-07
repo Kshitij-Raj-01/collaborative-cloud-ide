@@ -375,3 +375,4 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .json-diagnostic { padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px; overflow-wrap: anywhere; }
 .json-diagnostic p { margin: 4px 0; }
+.app-preview-frame { display: block; width: 100%; height: min(55vh, 500px); border: 1px solid var(--border, #38465c); margin-top: 12px; background: #fff; }

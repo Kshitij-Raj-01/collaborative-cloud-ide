@@ -16,6 +16,8 @@ import { EnvironmentManager } from './environments';
 import { environmentRequest } from './environment-http';
 import { CommandManager } from './commands';
 import { commandRequest } from './command-http';
+import { AppManager } from './app-manager';
+import { appRequest } from './app-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -35,6 +37,7 @@ const runs = new RunManager(storage.directory);
 const workspaceGit = new WorkspaceGit(storage.directory);
 const environments = new EnvironmentManager(storage.directory);
 const commands = new CommandManager(storage.directory, environments);
+const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
@@ -83,6 +86,7 @@ const server = new Server<Context>({
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
       if (await environmentRequest(request, response, workspaces, environments, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (await commandRequest(request, response, commands, identities)) throw null;
+      if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
@@ -136,5 +140,5 @@ const expiry = setInterval(() => {
 expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { void commands.shutdown().then(() => Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { apps?.shutdown(); void commands.shutdown().then(() => Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
 }

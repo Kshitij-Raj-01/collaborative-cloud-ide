@@ -3,10 +3,11 @@ import { apiBase } from '../account/client';
 import { environmentActive, environmentProfile, type EnvironmentRuntime, type EnvironmentView } from './environment';
 import { RuntimeFileReview } from './RuntimeFileReview';
 import { CommandPanel } from './CommandPanel';
+import { AppPanel } from './AppPanel';
 
 type State = { environment: EnvironmentView | null; owner: boolean; recovering: boolean; recoveryError: string };
 type Operation = { action: 'start' | 'stop' | 'resume'; requestId: string; generation?: string; runtime?: EnvironmentRuntime; writable?: boolean };
-function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
+function RuntimeView({ room, enabled, projects }: { room: string; enabled: boolean; projects: { id: string; name: string }[] }) {
   const [state, setState] = useState<State | null>(null); const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState('');
   const [writable, setWritable] = useState(false);
   const [runtime, setRuntime] = useState<EnvironmentRuntime>('node');
@@ -46,7 +47,7 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {state?.owner && <label className="command-history">Environment runtime
       <select aria-label="Environment runtime" value={active || environment?.pendingChanges ? environment!.runtime ?? 'node' : runtime} disabled={!enabled || !!active || busy || !!pending || !!environment?.pendingChanges || state.recovering || !!state.recoveryError} onChange={event => setRuntime(event.target.value as EnvironmentRuntime)}>
-        <option value="node">Node.js 24</option><option value="python">Python 3.14</option>
+        <option value="node">Node.js 24</option><option value="python">Python 3.14</option><option value="react">React + Vite</option>
       </select>
     </label>}
     {state?.owner && <label className="runtime-write-toggle"><input type="checkbox" aria-label="Writable runtime files" checked={active || environment?.pendingChanges ? !!environment?.writable : writable} disabled={!enabled || !!active || busy || !!pending || !!environment?.pendingChanges || state.recovering || !!state.recoveryError} onChange={event => setWritable(event.target.checked)} /> Writable runtime files (16 MiB; finish commands, then stop to review/import text changes)</label>}
@@ -59,18 +60,19 @@ function RuntimeView({ room, enabled }: { room: string; enabled: boolean }) {
     </div> : state && <p>Only the owner can start or stop the environment.</p>}
     {environment?.error && <p role="status">{environment.error}</p>}
     {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} />}
+    {state && <AppPanel room={room} environment={environment ?? null} projects={projects} />}
     <details className="runtime-metadata"><summary>Environment details and limits</summary>
       {environment && <dl className="runtime-details"><dt>Runtime</dt><dd>{environmentProfile(environment.runtime).label}</dd><dt>Saved files</dt><dd>{environment.fileCount}</dd>{environment.resumedFrom&&<><dt>Resumed from</dt><dd><code>{environment.resumedFrom}</code></dd></>}<dt>Base source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
-      <p className="library-description">{environmentProfile(environment?.runtime ?? runtime).label} · no network · {environment?.writable ? '16 MiB writable working copy; editor source stays separate' : 'read-only source'} · 128 MiB RAM · one CPU. Pending/offline edits are excluded. Sessions stop after 15 minutes or when a starting or command session ends. Run file uses separate jobs. Interactive terminal sessions are bounded to 60 seconds. App-server access remains open.</p>
+      <p className="library-description">{environmentProfile(environment?.runtime ?? runtime).label} · no network · {environment?.writable ? '16 MiB writable working copy; editor source stays separate' : 'read-only source'} · {environment?.runtime === 'react' ? '384' : '128'} MiB RAM · one CPU. Pending/offline edits are excluded. Sessions stop after 15 minutes or when a starting or command session ends. Run file uses separate jobs. Interactive terminal sessions are bounded to 60 seconds. The fixed React starter has a protected app preview.</p>
     </details>
   </>;
 }
-export function RuntimeControl({ room, enabled }: { room: string; enabled: boolean }) {
+export function RuntimeControl({ room, enabled, projects }: { room: string; enabled: boolean; projects: { id: string; name: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null); const [open, setOpen] = useState(false);
   return <><button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>Runtime</button>
     <dialog ref={dialog} className="workspace-library" aria-label="Workspace runtime" onClose={() => setOpen(false)}>
       <div className="library-heading"><h2>Workspace runtime</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close runtime</button></div>
-      {open && <RuntimeView room={room} enabled={enabled} />}
+      {open && <RuntimeView room={room} enabled={enabled} projects={projects} />}
     </dialog>
   </>;
 }
