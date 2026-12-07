@@ -92,6 +92,29 @@ it.each(['node', 'python'] as const)('captures bounded writable %s text on stop 
   expect(execFileSync(executable, ['exec', `coderoom-env-${next.generation}`, 'cat', 'generated/new.txt'], { encoding: 'utf8', windowsHide: true })).toBe('hello 🌍');
 }, 60000);
 
+it('runs declared npm packages in a writable Node environment without capturing the package volume', async () => {
+  const { manager } = setup();
+  const project = randomUUID(), packageId = randomUUID(), script = randomUUID();
+  const source: WorkspaceSnapshot = { entries: [
+    { id: project, name: 'project', parentId: null, kind: 'folder', deleted: false },
+    { id: packageId, name: 'package.json', parentId: project, kind: 'file', deleted: false },
+    { id: script, name: 'check.mjs', parentId: project, kind: 'file', deleted: false },
+  ], contents: { [packageId]: JSON.stringify({ name: 'sample', type: 'module', dependencies: { 'is-number': '7.0.0' } }), [script]: 'import isNumber from "is-number"; console.log(isNumber(42));\n' } };
+  const started = manager.start('test-room', source, randomUUID(), actor, () => {}, 'node', true);
+  await vi.waitFor(() => expect(manager.status('test-room').environment?.status).toBe('ready'), { timeout: 60000 });
+  const name = `coderoom-env-${started.generation}`;
+  const info = JSON.parse(execFileSync(executable, ['inspect', name], { encoding: 'utf8', windowsHide: true }))[0];
+  expect(info.HostConfig.NetworkMode).toBe('none');
+  expect(info.Mounts.find((item: { Destination: string }) => item.Destination === '/dependencies').RW).toBe(false);
+  expect(execFileSync(executable, ['exec', '--workdir', '/workspace/project', name, 'node', 'check.mjs'], { encoding: 'utf8', windowsHide: true }).trim()).toBe('true');
+  execFileSync(executable, ['exec', name, 'sh', '-c', 'printf "changed\\n" > /workspace/project/check.mjs'], { windowsHide: true });
+  manager.stop('test-room', started.generation, randomUUID(), actor.id); await state(manager, 'stopped');
+  expect(manager.status('test-room').environment?.captureError).toBe('');
+  const captured = manager.captured('test-room');
+  expect(captured.entries.some(item => item.name === 'node_modules')).toBe(false);
+  expect(captured.contents[script]).toBe('changed\n');
+}, 120000);
+
 
 it.each(['node','python'] as const)('rejects unsafe %s captures while still cleaning the container', async runtime => {
   const { manager } = setup();

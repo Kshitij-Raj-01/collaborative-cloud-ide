@@ -36,4 +36,4 @@ The app browser suite checks a real npm import in both Node and React, two-user 
 
 ## Limits
 
-The feature is for local development. Declared package preparation currently requires a read-only app environment; a writable command environment with declared npm packages is rejected with an explicit error. It does not host public apps, install arbitrary Git or local-file dependencies, run npm lifecycle scripts, or preserve React state through a reload. The workspace remains bounded by its existing 8 MiB text source limit, and the app environment still expires after 15 minutes.
+The feature is for local development. Declared packages now also work in writable Node/React command environments; see [writable package mounts and capture](65-writable-runtime-packages.md). App preview still needs a read-only environment. It does not host public apps, install arbitrary Git or local-file dependencies, run npm lifecycle scripts, or preserve React state through a reload. The workspace remains bounded by its existing 8 MiB text source limit, and the app environment still expires after 15 minutes.

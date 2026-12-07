@@ -8,7 +8,7 @@ After a writable Node/Python environment stops with a valid text capture, Runtim
 
 Resume creates a new writable generation of the same runtime profile from the retained captured text, with a fresh lease and new generation ID. It does not use later editor edits as source and it does not alter editor documents. The original editor baseline remains attached so the next stopped capture can still detect changes on both sides. The profile and writable controls display the actual captured mode while capture resolution is pending.
 
-A normal Start still uses saved editor files after import/discard. Resume is specifically a continuation of captured text. It does not preserve running processes, terminal sessions, /tmp scratch, installed dependencies, binary files or an arbitrary filesystem volume. The existing text limits and 16-MiB working tmpfs apply.
+A normal Start still uses saved editor files after import/discard. Resume is specifically a continuation of captured text. It does not preserve running processes, terminal sessions, /tmp scratch, binary files or an arbitrary filesystem volume. Declared npm registry packages are prepared again from the cached dependency volume for Node/React environments. The existing text limits and 16-MiB working tmpfs apply.
 
 If startup fails or preparation is cancelled, the prior capture remains retained. You can review/download it or retry resume from the now-current stopped/failed generation after cleanup. If startup succeeded, later command cancellation/timeout has the existing uncaptured-change behavior; resume does not turn tmpfs into a durable volume. Finish commands, then stop explicitly to capture further work.
 
@@ -70,4 +70,4 @@ Run npm run check, npm run build, npm run test:runtime and npm run test:environm
 
 ## Remaining work
 
-Durable binary/dependency volumes, continuous editor/runtime file synchronization, process/terminal reattachment and network-enabled package installation remain open. Resume continues a validated stopped text snapshot, not an arbitrary container filesystem.
+Durable arbitrary binary volumes, continuous editor/runtime file synchronization and process/terminal reattachment remain open. The bounded npm registry cache is separate from captured runtime files. Resume continues a validated stopped text snapshot, not an arbitrary container filesystem.

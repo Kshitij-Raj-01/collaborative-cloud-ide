@@ -12,7 +12,7 @@ import type { CommandTarget } from './command-docker';
 import { DependencyDocker, dependencyPlan, type DependencyPlan } from './app-dependencies';
 
 type Operation = { id: string; action: 'start' | 'stop' | 'resume'; generation: string; actorId: string; at: string };
-type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[]; baseline?: WorkspaceSnapshot; captured?: WorkspaceSnapshot; captureError?: string; commandActive?: boolean; captureRequested?: boolean };
+type Record = EnvironmentView & { requestedBy: string; imageId?: string; dependencyVolume?: string; cleanupPending: boolean; operations: Operation[]; baseline?: WorkspaceSnapshot; captured?: WorkspaceSnapshot; captureError?: string; commandActive?: boolean; captureRequested?: boolean };
 type Job = { record: Record; dependencies?: DependencyPlan | null; sourceEntries?: SourceEntry[]; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const roomPattern = /^[a-z0-9][a-z0-9-]{2,47}$/;
@@ -43,6 +43,7 @@ export class EnvironmentManager {
       record.runtime = environmentRuntime(record.runtime);
       if(record.resumedFrom!==undefined&&!uuid.test(record.resumedFrom))throw new Error('Invalid resume generation.');
       if (record.writable !== undefined && typeof record.writable !== 'boolean') throw new Error('Invalid writable runtime record.');
+      if (record.dependencyVolume !== undefined && !/^coderoom-deps-[a-f0-9]{40}$/.test(record.dependencyVolume)) throw new Error('Invalid stored dependency volume.');
       this.jobs.set(room, { record });
     }
     this.recovery = this.recover();
@@ -202,10 +203,9 @@ export class EnvironmentManager {
     const hash = createHash('sha256');
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
-    const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(resume?.baseline??snapshot) } : {}), ...(resume?{captured:structuredClone(resume.captured),resumedFrom:resume.generation}:{}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
     const dependencies = dependencyPlan(sources, runtime);
-    if (dependencies && writable) throw new AccessError('Declared npm packages currently require a read-only app environment.', 400);
     if (dependencies && sources.some(item => item.path === 'node_modules' || item.path.startsWith('node_modules/'))) throw new AccessError('A top-level node_modules folder is reserved for prepared packages.', 400);
+    const record: Record = { room, runtime, writable, ...(dependencies ? { dependencyVolume: dependencies.volume } : {}), ...(writable ? { baseline: structuredClone(resume?.baseline??snapshot) } : {}), ...(resume?{captured:structuredClone(resume.captured),resumedFrom:resume.generation}:{}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
     const job: Job = { record, dependencies, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
@@ -241,7 +241,7 @@ export class EnvironmentManager {
     for (const file of sources.filter(item => item.kind === 'file')) writeFileSync(join(source, ...file.path.split('/')), file.data, { flag: 'wx', mode: 0o644 });
     // Docker needs the nested mountpoint before attaching a volume under the
     // read-only /workspace bind. This directory is generated, not editor data.
-    if (job.dependencies) mkdirSync(join(source, 'node_modules'), { mode: 0o755 });
+    if (job.dependencies && !job.record.writable) mkdirSync(join(source, 'node_modules'), { mode: 0o755 });
     return source;
   }
   private async boot(job: Job, sources: SourceEntry[]) {
@@ -275,7 +275,7 @@ export class EnvironmentManager {
     }
     try {
       if (!this.engine.capture || !job.record.baseline) throw new Error('Runtime capture is unavailable.');
-      const exported = await this.engine.capture(name(job), this.instance, job.record.runtime ?? 'node');
+      const exported = await this.engine.capture(name(job), this.instance, job.record.runtime ?? 'node', job.record.dependencyVolume);
       job.record.captured = runtimeSnapshot(workspaceSources(exported).map(item => ({ path: item.path, kind: item.kind, text: exported.contents[item.id] ?? '' })), job.record.baseline);
       this.persist(job);
     } catch (error) {

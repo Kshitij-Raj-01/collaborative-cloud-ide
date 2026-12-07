@@ -128,7 +128,9 @@ it('selects the fixed React image with stronger bounded resources and no network
   expect(args).toContain('--cap-drop');
   const withDependencies = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, `coderoom-deps-${'a'.repeat(40)}`);
   expect(withDependencies).toContain(`type=volume,source=coderoom-deps-${'a'.repeat(40)},target=/workspace/node_modules,readonly`);
-  expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', true, `coderoom-deps-${'a'.repeat(40)}`)).toThrow('read-only app environment');
+  const writableDependencies = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'node', true, `coderoom-deps-${'a'.repeat(40)}`);
+  expect(writableDependencies).toContain(`type=volume,source=coderoom-deps-${'a'.repeat(40)},target=/dependencies,readonly`);
+  expect(writableDependencies.find(arg => arg.includes('ln -s'))).toContain('ln -s /dependencies /workspace/node_modules');
   expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, '../escape')).toThrow('Invalid dependency volume');
 });
 it('syncs added, renamed and removed source paths but requires restart for package changes', async () => {

@@ -2,7 +2,7 @@
 // no followed links, bounded reads and before/after metadata checks constrain export.
 export const nodeRuntimeExport = String.raw`
 const fs = require('node:fs'); const C=fs.constants;
-const entries=[]; let total=0;
+const entries=[]; let total=0; const skipDependencies=process.argv[1]==='with-dependencies';
 function same(a,b) { return a.ino===b.ino && a.size===b.size && a.mtimeMs===b.mtimeMs && a.ctimeMs===b.ctimeMs; }
 function walk(fd, prefix) {
  const anchor='/proc/self/fd/'+fd, before=fs.fstatSync(fd);
@@ -10,6 +10,7 @@ function walk(fd, prefix) {
   if(entries.length>=64) throw Error('Runtime has more than 64 entries.');
   const path=prefix?prefix+'/'+name:name, target=anchor+'/'+name;
   const stat=fs.lstatSync(target);
+  if(skipDependencies && !prefix && name==='node_modules' && stat.isSymbolicLink() && fs.readlinkSync(target)==='/dependencies') continue;
   if(!stat.isDirectory()&&!stat.isFile() || stat.isSymbolicLink() || stat.nlink>1&&!stat.isDirectory()) throw Error('Runtime links and special files cannot be imported.');
   const child=fs.openSync(target,C.O_RDONLY|C.O_NOFOLLOW|C.O_NONBLOCK|(stat.isDirectory()?C.O_DIRECTORY:0));
   try {

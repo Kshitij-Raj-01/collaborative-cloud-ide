@@ -102,7 +102,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Start a workspace environment
 
-With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews, cached declared npm packages and live reload for saved edits to existing code files. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md) and [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md).
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews, cached declared npm packages and live reload for saved code and file-tree changes. Writable Node/React command environments can also import declared packages; see the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md), [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md) and [writable packages walkthrough](docs/65-writable-runtime-packages.md).
 
 ## Run workspace commands
 
@@ -202,7 +202,7 @@ In Runtime, enable Interactive terminal mode before Run command. Use /bin/sh -i 
 
 ## Resume captured runtime files
 
-After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes, /tmp and dependencies are not resumed. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).
+After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes and /tmp are not resumed; declared npm packages are remounted from the cache. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).
 
 ## Write merged runtime files
 
