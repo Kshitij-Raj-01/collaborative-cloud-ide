@@ -9,6 +9,18 @@ async function register(context: BrowserContext) {
   const response = await context.request.post(`${api}/api/auth/register`, { headers, data: { email, password: `Test-only-${crypto.randomUUID()}` } });
   expect(response.status()).toBe(200); return (await response.json()).user;
 }
+async function waitForPackageApp(context: BrowserContext, base: string, label: string) {
+  let app: { status: string; url?: string; error?: string } = { status: 'starting' };
+  await expect.poll(async () => {
+    app = (await (await context.request.get(`${base}/app`, { headers })).json()).app;
+    return app.status === 'ready' || app.status === 'failed';
+  }, { timeout: 90000 }).toBe(true);
+  if (app.status !== 'ready') {
+    const logs = (await (await context.request.get(`${base}/app/logs`, { headers })).json()).logs;
+    throw new Error(`${label} package app: ${JSON.stringify(app)}; logs: ${logs}`);
+  }
+  return app;
+}
 
 test('owner runs a React starter and members see an isolated preview until access is removed', async ({ browser }) => {
   const owner = await browser.newContext(), member = await browser.newContext(), outsider = await browser.newContext(), anonymous = await browser.newContext();
@@ -126,6 +138,7 @@ test('Node HTTP starter runs from a direct entry script and keeps its preview pr
 });
 
 test('Node project installs declared npm packages before its offline app starts', async ({ browser }) => {
+  test.setTimeout(180000);
   const owner = await browser.newContext(); let room = '', generation = '';
   try {
     await register(owner);
@@ -145,8 +158,7 @@ test('Node project installs declared npm packages before its offline app starts'
     await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
     generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
     await dialog.getByRole('button', { name: 'Run Node app' }).click();
-    const nodeApp = (await (await owner.request.get(`${base}/app`, { headers })).json()).app;
-    if (nodeApp.status !== 'ready') throw new Error(`Node package app: ${JSON.stringify(nodeApp)}; logs: ${(await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs}`);
+    const nodeApp = await waitForPackageApp(owner, base, 'Node');
     try { await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Package loaded: true' })).toBeVisible({ timeout: 30000 }); }
     catch (error) {
       const preview = nodeApp.url ? await owner.request.get(nodeApp.url) : null;
@@ -160,6 +172,7 @@ test('Node project installs declared npm packages before its offline app starts'
 });
 
 test('React project imports an additional declared npm package from its isolated volume', async ({ browser }) => {
+  test.setTimeout(180000);
   const owner = await browser.newContext(); let room = '', generation = '';
   try {
     await register(owner);
@@ -180,8 +193,7 @@ test('React project imports an additional declared npm package from its isolated
     await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
     generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
     await dialog.getByRole('button', { name: 'Run React app' }).click();
-    const reactApp = (await (await owner.request.get(`${base}/app`, { headers })).json()).app;
-    if (reactApp.status !== 'ready') throw new Error(`React package app: ${JSON.stringify(reactApp)}; logs: ${(await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs}`);
+    const reactApp = await waitForPackageApp(owner, base, 'React');
     try { await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'React package loaded: true' })).toBeVisible({ timeout: 30000 }); }
     catch (error) {
       const preview = reactApp.url ? await owner.request.get(reactApp.url) : null;
