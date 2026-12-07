@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { initialTree } from '../../src/workspace/files';
 import { planProjectImport } from '../../src/workspace/import';
 import { projectTemplate } from '../../src/workspace/project-templates';
@@ -10,14 +11,21 @@ async function register(context: BrowserContext) {
   expect(response.status()).toBe(200); return (await response.json()).user;
 }
 async function waitForPackageApp(context: BrowserContext, base: string, label: string) {
-  let app: { status: string; url?: string; error?: string } = { status: 'starting' };
+  let app: { status: string; url?: string; error?: string; generation?: string } = { status: 'starting' };
   await expect.poll(async () => {
     app = (await (await context.request.get(`${base}/app`, { headers })).json()).app;
     return app.status === 'ready' || app.status === 'failed';
   }, { timeout: 90000 }).toBe(true);
   if (app.status !== 'ready') {
     const logs = (await (await context.request.get(`${base}/app/logs`, { headers })).json()).logs;
-    throw new Error(`${label} package app: ${JSON.stringify(app)}; logs: ${logs}`);
+    let mount = '';
+    try {
+      const name = `coderoom-env-${app.generation}`;
+      const details = JSON.parse(execFileSync('docker', ['inspect', '--format', '{{json .Mounts}}', name], { encoding: 'utf8' }));
+      mount = JSON.stringify(details.map((item: { Type: string; Destination: string; Name?: string }) => ({ type: item.Type, destination: item.Destination, name: item.Name })));
+      mount += '; files=' + execFileSync('docker', ['exec', name, 'node', '-e', "const fs=require('node:fs');for(const p of ['/workspace/node_modules','/workspace/node_modules/is-number']){try{console.log(p,fs.readdirSync(p).slice(0,12))}catch(e){console.log(p,e.message)}}"], { encoding: 'utf8' });
+    } catch (error) { mount += `; inspection failed: ${error}`; }
+    throw new Error(`${label} package app: ${JSON.stringify(app)}; mounts: ${mount}; logs: ${logs}`);
   }
   return app;
 }
