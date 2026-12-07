@@ -10,12 +10,12 @@ The React starter contains `package.json`, Vite configuration, HTML entry, TypeS
 
 ## One-week priority order
 
-1. Added a safe, bounded dependency preparation path for the fixed React starter. The image is cached rather than downloading on every start. Untrusted project scripts run in Docker.
+1. Added a safe, bounded dependency preparation path for the fixed React starter and additional declared npm registry packages. The image and package volumes are cached rather than downloading on every start. Untrusted project scripts run in offline Docker environments.
 2. React and Node app processes now run in their Docker environments with an authenticated, separate-origin preview. Member access, outsider denial and revocation are covered by the app browser suite.
-3. Make project creation, dependency preparation, run, stop and preview available as explicit buttons with clear progress and errors. Preserve terminal access for custom commands.
+3. Project creation, automatic dependency preparation on environment start, run, stop, live reload of saved code and preview are available with clear status and errors. Terminal access remains for custom commands.
 4. Run a two-account React/Node acceptance demo, failure/recovery checks and full CI. Finish setup and report evidence.
 
-Arbitrary npm packages, Next.js, unrestricted network access, VS Code extensions and production hosting are outside this one-week target. The starter may also be exported and built with a normal local Node installation. Both fixed React and direct-script Node previews have end-to-end tests; full FR-07/FR-08 still require broader dependency support plus live source updates and HMR.
+Git and local-file npm dependencies, package lifecycle scripts, Next.js, unrestricted app network access, VS Code extensions and production hosting are outside this one-week target. The starter may also be exported and built with a normal local Node installation. React and direct-script Node previews, extra registry packages and live reload of saved code have end-to-end tests; full FR-07/FR-08 still require broader process support, file-tree synchronization and state-preserving HMR. See [dependency and reload details](63-app-dependencies-and-live-reload.md).
 
 ## Code walkthrough
 

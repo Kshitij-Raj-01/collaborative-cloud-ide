@@ -7,19 +7,40 @@ import { workspaceSources } from '../src/workspace/source';
 import { AppDocker } from './app-docker';
 
 type AppAsset = { status: number; type: string; body: Buffer };
-type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number };
-export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; url?: string; error?: string };
+type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number };
+export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
 const uuid = /^[a-f0-9-]{36}$/;
 const fixed = { react: '19.3.1', 'react-dom': '19.3.1', vite: '8.4.0', '@vitejs/plugin-react': '6.3.0', typescript: '7.0.2' };
 
 export class AppManager {
   private readonly sessions = new Map<string, Session>();
   private readonly launching = new Set<string>();
-  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker()) {}
+  private readonly syncing = new Set<string>();
+  private readonly timer: ReturnType<typeof setInterval>;
+  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker()) {
+    this.timer = setInterval(() => void this.refresh(), 750); this.timer.unref();
+  }
+  private async refresh() {
+    for (const [room, session] of this.sessions) {
+      if (session.status !== 'ready' || this.syncing.has(room) || this.view(room).status !== 'ready') continue;
+      this.syncing.add(room);
+      try {
+        const revision = this.environments.syncAppSource(room, session.generation, this.workspaces.exportSnapshot(room));
+        if (revision !== session.revision) {
+          session.cache.clear(); session.cacheBytes = 0;
+          await new Promise(resolve => setTimeout(resolve, 700));
+          if (this.sessions.get(room) === session) session.revision = revision;
+        }
+        session.error = '';
+      } catch (error) {
+        if (this.sessions.get(room) === session) session.error = error instanceof AccessError ? error.message : 'Live update failed. Restart with saved edits.';
+      } finally { this.syncing.delete(room); }
+    }
+  }
   view(room: string): AppView {
     const session = this.sessions.get(room);
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
-    return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
+    return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a React project folder.', 400);
@@ -56,6 +77,7 @@ export class AppManager {
       if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(request.headers.host ?? '')) throw new AccessError('Invalid preview host.', 403);
       const path = request.url ?? '/';
       const target = this.environments.execution(room, generation);
+      const revision = session.revision;
       let result = session.cache.get(path);
       if (!result) {
         let pending = session.inflight.get(path);
@@ -68,7 +90,7 @@ export class AppManager {
           void pending.finally(() => { if (session.inflight.get(path) === pending) session.inflight.delete(path); }).catch(() => {});
         }
         result = await pending;
-        if (result.status === 200 && result.body.length + session.cacheBytes <= 16 * 1024 * 1024) { session.cache.set(path, result); session.cacheBytes += result.body.length; }
+        if (revision === session.revision && result.status === 200 && result.body.length + session.cacheBytes <= 16 * 1024 * 1024) { session.cache.set(path, result); session.cacheBytes += result.body.length; }
       }
       // The preview is a distinct origin and the iframe cannot navigate its parent.
       response.setHeader('Content-Type', result.type);
@@ -105,7 +127,7 @@ export class AppManager {
     try { ({ server, url } = await this.listen(room, generation)); }
     finally { this.launching.delete(room); }
     if (prior) { prior.server.close(); this.sessions.delete(room); }
-    const session: Session = { generation, projectId: projectId as string, runtime, server, url, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0 };
+    const session: Session = { generation, projectId: projectId as string, runtime, server, url, revision: target.sourceHash, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0 };
     this.sessions.set(room, session);
     session.start = (async () => {
       try {
@@ -130,5 +152,5 @@ export class AppManager {
     const target = this.environments.execution(room, session.generation);
     return this.docker.logs(target.name, target.instance);
   }
-  shutdown() { for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
+  shutdown() { clearInterval(this.timer); for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
 }

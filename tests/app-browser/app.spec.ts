@@ -32,7 +32,7 @@ test('owner runs a React starter and members see an isolated preview until acces
     const preview = dialog.frameLocator('iframe[title="React app preview"]');
     await expect(preview.getByRole('heading', { name: 'Hello from CodeRoom!' })).toBeVisible({ timeout: 15000 });
     const previewUrl = await dialog.getByRole('link', { name: 'Open protected preview' }).getAttribute('href');
-    expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?coderoom_rev=[a-f0-9]{64}$/);
     expect((await owner.request.get(previewUrl!)).status()).toBe(200);
     expect((await owner.request.get(`${base}/app`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
     expect((await owner.request.post(`${base}/app/start`, { headers, data: { generation, projectId: crypto.randomUUID() } })).status()).toBe(400);
@@ -42,6 +42,15 @@ test('owner runs a React starter and members see an isolated preview until acces
     expect((await anonymous.request.get(previewUrl!)).status()).toBe(401);
     const peer = await member.newPage(); await peer.goto(`/?room=${room}`); await peer.getByRole('button', { name: 'Runtime' }).click();
     await expect(peer.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Hello from CodeRoom!' })).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Close runtime' }).click();
+    await page.getByRole('button', { name: 'Folder react-demo', exact: true }).click();
+    await page.getByRole('button', { name: 'Folder react-demo/src', exact: true }).click();
+    await page.getByRole('button', { name: 'Open react-demo/src/App.tsx', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(projectTemplate('react').find(item => item.path === 'src/App.tsx')!.text.replace('Hello from CodeRoom!', 'Live collaborative edit!'));
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Live collaborative edit!' })).toBeVisible({ timeout: 30000 });
+    await expect(peer.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Live collaborative edit!' })).toBeVisible({ timeout: 30000 });
+    expect((await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation).toBe(generation);
     expect((await member.request.post(`${base}/app/start`, { headers, data: { generation, projectId: project.folderId } })).status()).toBe(404);
     expect((await owner.request.post(`${base}/members/remove`, { headers, data: { userId: teammate.id } })).status()).toBe(200);
     expect((await member.request.get(previewUrl!)).status()).toBe(404);
@@ -81,6 +90,7 @@ test('Node HTTP starter runs from a direct entry script and keeps its preview pr
     await expect(dialog.getByText('App: ready')).toBeVisible({ timeout: 30000 });
     await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Hello from CodeRoom Node!' })).toBeVisible();
     const previewUrl = await dialog.getByRole('link', { name: 'Open protected preview' }).getAttribute('href');
+    const initialRevision = (await (await owner.request.get(`${base}/app`, { headers })).json()).app.revision;
     expect((await owner.request.get(previewUrl!)).status()).toBe(200);
     expect((await outsider.request.get(previewUrl!)).status()).toBe(404);
     expect((await owner.request.post(`${base}/app/start`, { headers, data: { generation, projectId: crypto.randomUUID() } })).status()).toBe(400);
@@ -88,8 +98,13 @@ test('Node HTTP starter runs from a direct entry script and keeps its preview pr
     await page.getByRole('button', { name: 'Folder node-demo', exact: true }).click();
     await page.getByRole('button', { name: 'Folder node-demo/src', exact: true }).click();
     await page.getByRole('button', { name: 'Open node-demo/src/server.js', exact: true }).click();
-    const updatedServer = projectTemplate('node').find(item => item.path === 'src/server.js')!.text.replace('Hello from CodeRoom Node!', 'Hello from saved edits!');
-    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(updatedServer);
+    const originalServer = projectTemplate('node').find(item => item.path === 'src/server.js')!.text;
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(originalServer.replace('Hello from CodeRoom Node!', 'Live Node edit!'));
+    await expect.poll(async () => (await (await owner.request.get(`${base}/app`, { headers })).json()).app.revision, { timeout: 15000 }).not.toBe(initialRevision);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Live Node edit!' })).toBeVisible({ timeout: 30000 });
+    await dialog.getByRole('button', { name: 'Close runtime' }).click();
+    await page.getByRole('textbox', { name: 'Code editor', exact: true }).fill(originalServer.replace('Hello from CodeRoom Node!', 'Hello from saved edits!'));
     await page.getByRole('button', { name: 'Runtime', exact: true }).click();
     await dialog.getByRole('button', { name: 'Restart with saved edits' }).click();
     await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Hello from saved edits!' })).toBeVisible({ timeout: 45000 });
@@ -107,5 +122,60 @@ test('Node HTTP starter runs from a direct entry script and keeps its preview pr
       } catch { /* Service shutdown also removes its isolated container. */ }
     }
     await owner.close(); await outsider.close();
+  }
+});
+
+test('Node project installs declared npm packages before its offline app starts', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    await register(owner);
+    const files = projectTemplate('node').map(item => {
+      if (item.path === 'package.json') return { ...item, text: JSON.stringify({ ...JSON.parse(item.text), dependencies: { 'is-number': '7.0.0' } }) };
+      if (item.path === 'src/server.js') return { ...item, text: item.text.replace('import { createServer }', 'import isNumber from "is-number";\nimport { createServer }').replace('Hello from CodeRoom Node!', 'Package loaded: ${isNumber(42)}').replace('response.end("<!doctype html>', 'response.end(`<!doctype html>').replace('</html>");', '</html>`);') };
+      return item;
+    });
+    const project = planProjectImport(initialTree(), { main: '' }, files, 'node-with-package');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const base = `${api}/api/workspaces/${room}`;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('button', { name: 'Start environment' }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
+    generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
+    await dialog.getByRole('button', { name: 'Run Node app' }).click();
+    await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Package loaded: true' })).toBeVisible({ timeout: 30000 });
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Service cleanup also stops it. */ }
+    await owner.close();
+  }
+});
+
+test('React project imports an additional declared npm package from its isolated volume', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    await register(owner);
+    const files = projectTemplate('react').map(item => {
+      if (item.path === 'package.json') return { ...item, text: JSON.stringify({ ...JSON.parse(item.text), dependencies: { ...JSON.parse(item.text).dependencies, 'is-number': '7.0.0' } }) };
+      if (item.path === 'src/App.tsx') return { ...item, text: 'import isNumber from "is-number";\nexport default function App() { return <h1>React package loaded: {String(isNumber(42))}</h1>; }\n' };
+      return item;
+    });
+    const project = planProjectImport(initialTree(), { main: '' }, files, 'react-with-package');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const base = `${api}/api/workspaces/${room}`;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('combobox', { name: 'Environment runtime' }).selectOption('react');
+    await dialog.getByRole('button', { name: 'Start environment' }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
+    generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
+    await dialog.getByRole('button', { name: 'Run React app' }).click();
+    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'React package loaded: true' })).toBeVisible({ timeout: 30000 });
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Service cleanup also stops it. */ }
+    await owner.close();
   }
 });

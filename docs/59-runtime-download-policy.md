@@ -16,6 +16,8 @@ Setup checks the Docker engine and local image ID before a pull. An installed se
 
 The editor has no extension marketplace and downloads no editor extensions. `npm ci` still installs the project's pinned JavaScript development packages. Playwright's Chromium install is explicit for browser tests; ordinary editing does not invoke it. Future language runtimes or extensions should be opt-in, list expected download/storage costs before installation, reuse local caches and provide an explicit removal path. This document is a policy for future additions, not an implemented extension manager.
 
+Additional React/Node packages declared in a saved project manifest are prepared automatically when its environment starts. A short-lived bounded Docker setup container downloads them once per dependency set; a content-addressed volume caches the result. The app environment itself remains offline. See [app dependency and live reload design](63-app-dependencies-and-live-reload.md).
+
 ## Code walkthrough
 
 `scripts/setup-runtime.mjs` parses one of `--node`, `--python`, `--react` or `--all`, with Node as the default. It rejects unknown/repeated selectors before contacting Docker. A Docker engine check gives a clear local setup error. Unless `--refresh` is requested, `docker image inspect` checks for a valid immutable local image ID and skips pulls/builds when present. The React selector builds the pinned image from `images/react` once; its trusted build downloads pinned npm packages, while running projects have no network. `--all` retains its original Node/Python meaning; CI invokes `--react` separately for the app suite.

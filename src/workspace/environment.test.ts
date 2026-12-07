@@ -126,6 +126,22 @@ it('selects the fixed React image with stronger bounded resources and no network
   expect(args[args.indexOf('--tmpfs') + 1]).toContain('size=64m');
   expect(args).toContain('--read-only');
   expect(args).toContain('--cap-drop');
+  const withDependencies = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, `coderoom-deps-${'a'.repeat(40)}`);
+  expect(withDependencies).toContain(`type=volume,source=coderoom-deps-${'a'.repeat(40)},target=/node_modules,readonly`);
+  expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, '../escape')).toThrow('Invalid dependency volume');
+});
+it('syncs saved code into a read-only app generation but requires restart for structural or dependency changes', async () => {
+  const { manager, directory } = setup();
+  const first = manager.start('test-room', snapshot('first'), randomUUID(), actor, () => {}, 'node'); await status(manager, 'ready');
+  const revision = manager.syncAppSource('test-room', first.generation, snapshot('second'));
+  expect(revision).not.toBe(first.sourceHash);
+  expect(readFileSync(join(directory, '_environments/test-room/source/main.ts'), 'utf8')).toBe('second');
+  const renamed = snapshot('second'); renamed.entries[0].name = 'other.ts';
+  expect(() => manager.syncAppSource('test-room', first.generation, renamed)).toThrow('Files or folders changed');
+  const project: WorkspaceSnapshot = { entries: [{ id: 'folder', name: 'app', kind: 'folder', parentId: null, deleted: false }, { id: 'package', name: 'package.json', kind: 'file', parentId: 'folder', deleted: false }], contents: { package: '{"name":"app"}' } };
+  manager.stop('test-room', first.generation, randomUUID(), actor.id); await status(manager, 'stopped');
+  const next = manager.start('test-room', project, randomUUID(), actor, () => {}, 'node'); await status(manager, 'ready');
+  expect(() => manager.syncAppSource('test-room', next.generation, { ...project, contents: { package: '{"name":"changed"}' } })).toThrow('Package or Vite configuration changed');
 });
 it('persists Python runtime across restart and treats a legacy record as Node', async () => {
   const { manager, engine, directory } = setup(); const key = randomUUID();

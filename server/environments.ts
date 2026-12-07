@@ -1,4 +1,4 @@
-import { mkdirSync, lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync, unlinkSync } from 'node:fs';
 import { join, relative, isAbsolute } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { EnvironmentDocker, type EnvironmentEngine } from './environment-docker';
@@ -9,10 +9,11 @@ import { AccessError, type Identity } from './identity';
 import { runtimeSnapshot } from './runtime-files';
 import { runtimeMerge, type RuntimeReview, type RuntimeChoice, type RuntimeComparison } from '../src/workspace/runtime-sync';
 import type { CommandTarget } from './command-docker';
+import { DependencyDocker, dependencyPlan, type DependencyPlan } from './app-dependencies';
 
 type Operation = { id: string; action: 'start' | 'stop' | 'resume'; generation: string; actorId: string; at: string };
 type Record = EnvironmentView & { requestedBy: string; imageId?: string; cleanupPending: boolean; operations: Operation[]; baseline?: WorkspaceSnapshot; captured?: WorkspaceSnapshot; captureError?: string; commandActive?: boolean; captureRequested?: boolean };
-type Job = { record: Record; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
+type Job = { record: Record; dependencies?: DependencyPlan | null; sourceEntries?: SourceEntry[]; authorize?: () => void; sessionHash?: string; task?: Promise<void>; reason?: string; outcome?: 'failed' | 'stopped'; uncertainCreate?: boolean; commandSessions?: Map<string, { userId: string; authorize: () => void }> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const roomPattern = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const timestamp = () => new Date().toISOString();
@@ -22,6 +23,7 @@ export class EnvironmentManager {
   readonly root: string;
   readonly instance: string;
   private readonly jobs = new Map<string, Job>();
+  private readonly dependencyDocker = new DependencyDocker();
   private recovering = true;
   private closing = false;
   private recoveryError = '';
@@ -73,6 +75,38 @@ export class EnvironmentManager {
     if (this.closing || this.recovering || this.recoveryError) throw new AccessError(this.recoveryError || 'Runtime is unavailable.', 503);
     if (!job || job.record.generation !== generation || job.record.status !== 'ready') throw new AccessError('Start the current environment and wait for ready before running commands.', 409);
     return { name: name(job), instance: this.instance, generation, sourceHash: job.record.sourceHash, writable: !!job.record.writable };
+  }
+  syncAppSource(room: string, generation: string, snapshot: WorkspaceSnapshot): string {
+    this.execution(room, generation);
+    const job = this.jobs.get(room)!;
+    if (job.record.writable || !job.sourceEntries) throw new AccessError('Live source updates need a read-only app environment.', 409);
+    const next = workspaceSources(snapshot);
+    const old = [...job.sourceEntries].sort((a, b) => a.path.localeCompare(b.path));
+    const current = [...next].sort((a, b) => a.path.localeCompare(b.path));
+    if (old.length !== current.length || old.some((item, index) => item.path !== current[index].path || item.kind !== current[index].kind)) throw new AccessError('Files or folders changed. Use Restart with saved edits to rebuild the environment.', 409);
+    const changed = current.filter((item, index) => item.kind === 'file' && !Buffer.from(item.data).equals(Buffer.from(old[index].data)));
+    if (!changed.length) return job.record.sourceHash;
+    if (changed.some(item => /(?:^|\/)(?:package\.json|vite\.config\.[cm]?[jt]s)$/.test(item.path))) throw new AccessError('Package or Vite configuration changed. Use Restart with saved edits to prepare dependencies.', 409);
+    const source = join(this.directory(room), 'source');
+    if (!existsSync(source) || lstatSync(source).isSymbolicLink() || !lstatSync(source).isDirectory()) throw new AccessError('Live source directory is unavailable.', 503);
+    try {
+      for (const item of changed) {
+        const path = join(source, ...item.path.split('/'));
+        const rel = relative(source, realpathSync(path));
+        if (!rel || rel.startsWith('..') || isAbsolute(rel) || lstatSync(path).isSymbolicLink() || !lstatSync(path).isFile()) throw new Error('Unsafe live source path.');
+        const temporary = `${path}.coderoom-${randomUUID()}.tmp`;
+        try { writeFileSync(temporary, item.data, { flag: 'wx', mode: 0o644 }); renameSync(temporary, path); }
+        finally { if (existsSync(temporary)) unlinkSync(temporary); }
+      }
+      const hash = createHash('sha256');
+      for (const item of current) hash.update(JSON.stringify([item.path, item.kind, createHash('sha256').update(item.data).digest('hex')]));
+      job.record.sourceHash = hash.digest('hex'); job.sourceEntries = next; this.persist(job);
+      return job.record.sourceHash;
+    } catch (error) {
+      console.error('Live app source update failed', error);
+      this.requestStop(job, 'Live source update failed. Restart the environment.', true);
+      throw new AccessError('Live source update failed. Restart the environment.', 503);
+    }
   }
   bindCommandSession(room: string, generation: string, actor: Identity, authorize: () => void) {
     authorize(); this.execution(room, generation); const job = this.jobs.get(room)!;
@@ -134,7 +168,7 @@ export class EnvironmentManager {
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
     const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(resume?.baseline??snapshot) } : {}), ...(resume?{captured:structuredClone(resume.captured),resumedFrom:resume.generation}:{}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
-    const job: Job = { record, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
+    const job: Job = { record, dependencies: dependencyPlan(sources, runtime), authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
   }
@@ -172,22 +206,24 @@ export class EnvironmentManager {
   private async boot(job: Job, sources: SourceEntry[]) {
     try {
       const source = this.materialize(job, sources); const image = await this.engine.image(job.record.runtime); job.authorize?.(); if (job.reason) return;
+      const dependencyVolume = job.dependencies ? await this.dependencyDocker.prepare(job.dependencies, this.directory(job.record.room)) : undefined;
+      job.authorize?.(); if (job.reason) return;
       job.record.imageId = image; job.record.cleanupPending = true; this.persist(job);
-      try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime, job.record.writable); } catch (error) { job.uncertainCreate = true; throw error; }
+      try { await this.engine.create(name(job), image, source, this.instance, job.record.runtime, job.record.writable, dependencyVolume); } catch (error) { job.uncertainCreate = true; throw error; }
       job.authorize?.(); if (job.reason) return;
       await this.engine.start(name(job)); const deadline = Date.now() + 15000;
       while (Date.now() < deadline) {
         job.authorize?.(); if (job.reason) return;
         const state = await this.engine.inspect(name(job), this.instance);
         if (!state?.running || state.health === 'unhealthy') throw new Error('Environment failed its runtime health check.');
-        if (state.health === 'healthy') { job.authorize?.(); if (job.reason) return; const retained=job.record.captured; job.record.status = 'ready'; delete job.record.captured;
+        if (state.health === 'healthy') { job.authorize?.(); if (job.reason) return; const retained=job.record.captured; job.record.status = 'ready'; job.sourceEntries = sources; delete job.record.captured;
           try{this.persist(job);}catch(error){job.record.captured=retained;throw error;}return; }
         await new Promise(resolve => setTimeout(resolve, 200));
       }
       throw new Error('Environment readiness timed out.');
     } catch (error) {
       console.error('Environment startup failed', error); job.outcome ??= 'failed';
-      job.reason ??= error instanceof Error && error.message.startsWith('Docker or the runtime image') ? error.message : 'Environment failed to become ready. Check Docker and the local server log.';
+      job.reason ??= error instanceof Error && error.message.startsWith('Docker or the runtime image') ? error.message : job.dependencies ? 'Dependency setup or environment startup failed. Check npm package versions, Docker network and the local server log.' : 'Environment failed to become ready. Check Docker and the local server log.';
     } finally { if (job.record.status !== 'ready' || job.reason) await this.cleanup(job); }
   }
   private async capture(job: Job) {
@@ -248,6 +284,7 @@ export class EnvironmentManager {
   }
   private async cleanup(job: Job) {
     await this.capture(job);
+    job.sourceEntries = undefined;
     try { if (job.record.cleanupPending) { await this.engine.remove(name(job), this.instance); job.record.cleanupPending = false; } job.record.status = job.outcome ?? 'stopped'; job.record.error = job.reason ?? 'Environment stopped.'; }
     catch (error) { console.error('Environment cleanup failed', error); this.recoveryError = 'Environment cleanup could not be confirmed. Start Docker and restart the server before starting more environments.'; job.record.status = 'failed'; job.record.error = this.recoveryError; }
     if (job.uncertainCreate) {

@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, fixed React/Vite and direct-script Node HTTP runtimes with protected live app previews, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, arbitrary dependency volumes, HMR and long-lived resumable terminal sessions remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, React/Vite and direct-script Node HTTP runtimes with protected live app previews, cached npm registry dependency volumes, live reload of saved code, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, full file-tree synchronization, state-preserving HMR and long-lived resumable terminal sessions remain future work.
 
 ## Confirmed direction
 
@@ -57,7 +57,7 @@ A browser development environment for small teams to edit, run, and preview a pr
 
 ## Local checks
 
-To create a starter without typing scaffolding commands, choose **New project** in the local explorer and select React + TypeScript or Node.js. It creates project files under a new folder; save the draft or share it with collaborators. To run the fixed React starter, prepare its cached image with `npm run runtime:setup -- --react`, then choose React + Vite in Runtime and **Run React app**. For a Node HTTP starter, run `npm run runtime:setup` and choose Node.js 24 and **Run Node app**. See the [starter workflow](docs/60-project-starters-and-week-scope.md), [React guide](docs/61-react-app-preview.md) and [Node guide](docs/62-node-web-preview.md).
+To create a starter without typing scaffolding commands, choose **New project** in the local explorer and select React + TypeScript or Node.js. It creates project files under a new folder; save the draft or share it with collaborators. To run the fixed React starter, prepare its cached image with `npm run runtime:setup -- --react`, then choose React + Vite in Runtime and **Run React app**. For a Node HTTP starter, run `npm run runtime:setup` and choose Node.js 24 and **Run Node app**. Add npm registry packages in the saved project manifest; environment startup prepares them automatically. Existing saved code edits reload the preview. See the [starter workflow](docs/60-project-starters-and-week-scope.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md) and [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md).
 
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 
@@ -78,7 +78,7 @@ Create your first local account after starting the server; it becomes owner of p
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. The Docker file runner and static HTML/CSS preview are available; persistent development servers remain open.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. The Docker file runner, static HTML/CSS preview and bounded React/Node development servers are available.
 
 ## Repository boundaries
 
@@ -102,7 +102,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Start a workspace environment
 
-With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Source snapshots survive stop/start. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md) and [Node guide](docs/62-node-web-preview.md).
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews, cached declared npm packages and live reload for saved edits to existing code files. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md) and [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md).
 
 ## Run workspace commands
 

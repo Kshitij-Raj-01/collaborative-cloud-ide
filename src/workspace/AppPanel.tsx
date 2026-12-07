@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiBase } from '../account/client';
 import type { EnvironmentView } from './environment';
 
-type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; url?: string; error?: string };
+type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
 export function AppPanel({ room, environment, projects }: { room: string; environment: EnvironmentView | null; projects: { id: string; name: string }[] }) {
   const [app, setApp] = useState<App>({ status: 'stopped' });
   const [owner, setOwner] = useState(false);
@@ -74,9 +74,10 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
   const runtime = environment?.runtime;
   const supported = runtime === 'react' || runtime === 'node';
   const ready = supported && environment?.status === 'ready' && app.status === 'ready' && app.generation === environment?.generation && app.runtime === runtime && !!app.url && new URL(app.url).origin !== location.origin;
+  const previewUrl = ready ? `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder and start a read-only React or Node environment. React uses the fixed Vite image; Node starts the saved project's direct <code>node &lt;file&gt;</code> script. Restart the environment after shared source edits.</p>
+    <p className="library-description">Choose a project folder and start a read-only React or Node environment. Declared npm packages are prepared when the environment starts. Saved code edits reload the preview; use Restart with saved edits after package, config or file-tree changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
     {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}
@@ -84,7 +85,7 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
     {error && <p role="alert" className="file-error">{error}</p>}
     {app.error && <p role="alert" className="file-error">{app.error}</p>}
     <p role="status">App: {ready ? 'ready' : app.status}</p>
-    {ready && <><a href={app.url} target="_blank" rel="noopener noreferrer">Open protected preview</a><iframe className="app-preview-frame" title={runtime === 'node' ? 'Node app preview' : 'React app preview'} src={app.url} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
+    {ready && <><a href={previewUrl} target="_blank" rel="noopener noreferrer">Open protected preview</a><iframe className="app-preview-frame" title={runtime === 'node' ? 'Node app preview' : 'React app preview'} src={previewUrl} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
     {app.status !== 'stopped' && <button className="text-button" onClick={() => void readLogs()}>Show app logs</button>}
     {logs && <pre className="run-output">{logs}</pre>}
   </section>;

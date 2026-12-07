@@ -1,15 +1,15 @@
 # React app runtime and protected preview
 
-Date: 2026-12-07. This is the first end-to-end web app path for the fixed React + TypeScript starter. It is local, bounded and does not enable arbitrary npm packages or public hosting.
+Date: 2026-12-07. This is the first end-to-end web app path for the fixed React + TypeScript starter. Additional npm registry dependencies and live reload are documented in [the follow-up design](63-app-dependencies-and-live-reload.md). The preview remains local and bounded.
 
 ## Use it
 
 1. Start Docker Desktop. Once per machine, run `npm run runtime:setup -- --react`. The fixed image contains the starter's pinned React 19.3.1, React DOM 19.3.1, Vite 8.4.0, React plugin 6.3.0 and TypeScript 7.0.2 packages. Repeating setup with a cached image makes no download; `--refresh` explicitly rebuilds it.
 2. In a local workspace, choose **New project → React + TypeScript**, then **Share this workspace**. Invite another account if desired.
 3. Open **Runtime**, choose **React + Vite**, leave **Writable runtime files** off, and **Start environment**. After it is ready, select the project folder and choose **Run React app**. The preview appears in the Runtime dialog and has its own local URL. **Show app logs** reads the container's bounded log tail.
-4. Save shared source edits, then choose **Restart with saved edits** to stop/start the environment and run the app again in one action. Source is a frozen snapshot for each generation. Stopping the environment also ends the app and denies later preview requests.
+4. Saved edits to existing code files reload the preview automatically. Choose **Restart with saved edits** after changing dependencies, Vite configuration or the file tree. Stopping the environment ends the app and denies later preview requests.
 
-The React image is built from the checked-in lockfile by a separate explicit setup command. Only the image build downloads packages. Each app run reuses that image and starts with no network access. The project does not need `npm install` inside CodeRoom for the fixed starter. The normal exported `package.json` still declares its dependencies for running outside CodeRoom.
+The React image is built from the checked-in lockfile by a separate explicit setup command. The fixed starter reuses that image without project dependency downloads. Additional declared packages are installed once per dependency set in a separate setup container; the running app remains offline. The project does not need a manual `npm install` inside CodeRoom.
 
 ## Boundaries and flow
 
@@ -36,7 +36,7 @@ sequenceDiagram
 
 The preview server binds an OS-assigned port on `127.0.0.1`. Each project run has its own origin, distinct from the editor. Preview requests accept GET/HEAD only; each asset request checks the HttpOnly session cookie, room membership, container generation and host header. The browser iframe allows scripts inside that separate origin but cannot navigate its parent. Main API origin checks reject requests from preview code. The container has no external network, host Docker socket, host credentials or writable editor source. The React profile has 384 MiB memory, one CPU, 64 processes and a 64 MiB temporary filesystem.
 
-Assets are fetched by a fixed Node program over Docker exec from Vite's container loopback. Each response is limited to 4 MiB; the session cache is capped at 16 MiB and still checks membership before serving an asset. Optimized React dev modules include inline source maps and can exceed 2 MiB, so a smaller bound failed the real browser test. Vite config loading uses `--configLoader runner` so the read-only image need not create `node_modules/.vite-temp` (see [Vite configuration docs](https://v8.vite.dev/config/)). The app currently uses manual environment restart after edits; protected WebSocket proxying and HMR remain open.
+Assets are fetched by a fixed Node program over Docker exec from Vite's container loopback. Each response is limited to 4 MiB; the session cache is capped at 16 MiB and still checks membership before serving an asset. Optimized React dev modules include inline source maps and can exceed 2 MiB, so a smaller bound failed the real browser test. Vite config loading uses `--configLoader runner` so the read-only image need not create `node_modules/.vite-temp` (see [Vite configuration docs](https://v8.vite.dev/config/)). Existing saved code files now trigger a full preview reload; protected WebSocket proxying and state-preserving HMR remain open.
 
 ## Code and acceptance evidence
 
@@ -49,4 +49,4 @@ Assets are fetched by a fixed Node program over Docker exec from Vite's containe
 
 ## Remaining limits
 
-Only a top-level folder with the fixed pinned React starter dependencies is supported. Additional npm packages, Next.js, custom backend services, project-specific dependency volumes, live source synchronization, HMR and remote deployment require separate work. The image build needs network access once, while the running project remains network-isolated. The preview is a local development feature, not an Internet-facing service.
+Only a top-level folder with the fixed pinned React/Vite core versions is supported. Extra npm registry packages now use a separate cached volume, and existing code files live reload. Next.js, custom backend services, state-preserving HMR, new file-tree changes within a running generation and remote deployment require separate work. The image or dependency setup needs network access, while the running project remains network-isolated. The preview is a local development feature, not an Internet-facing service.

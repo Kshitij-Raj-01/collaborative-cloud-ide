@@ -729,7 +729,7 @@
     "title": "Install starter dependencies and run a protected React or Node app preview",
     "status": "in_progress",
     "requirements": ["FR-07", "FR-08", "FR-09", "FR-10", "FR-12"],
-      "evidence": "Fixed React starter dependencies are cached in an opt-in Docker image. React and direct-script Node HTTP apps run in isolated environments with separate-origin authenticated previews. Real browser tests cover owner/member access, outsider denial, revocation and stop. Arbitrary packages, source live-sync and HMR remain. See docs/61-react-app-preview.md and docs/62-node-web-preview.md."
+      "evidence": "Fixed React packages are cached in an opt-in image; additional declared npm registry packages are prepared in a bounded setup container and cached in read-only volumes. React and direct-script Node HTTP apps run offline with authenticated previews. Real browser tests cover owner/member access, outsider denial, revocation, stop, package imports and live reload of saved code in both runtimes. Structural changes, npm lifecycle scripts and state-preserving HMR remain. See docs/61-react-app-preview.md, docs/62-node-web-preview.md and docs/63-app-dependencies-and-live-reload.md."
   },
   {
     "id": "RELEASE-001",

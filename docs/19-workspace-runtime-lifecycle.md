@@ -2,7 +2,7 @@
 
 Date: 2026-12-02. This slice supplies owner-controlled start/stop, real Node readiness, persistent lifecycle records and source snapshots. It prepares the runtime for later terminal and application-server integration; the primary process remains an idle Node health anchor. Non-interactive child commands are now connected through the [command feature](20-workspace-commands.md).
 
-Update 2026-12-07: Node/Python profiles, a bounded interactive terminal and a fixed React/Vite profile with protected preview have since been added. See [the React app guide](61-react-app-preview.md) for the current app workflow. The original slice description below remains as its historical design record.
+Update 2026-12-07: Node/Python profiles, a bounded interactive terminal, React/Node app previews, cached npm registry dependencies and saved-code live reload have since been added. See [the app dependency and live reload guide](63-app-dependencies-and-live-reload.md) for the current workflow. The original slice description below remains as its historical design record.
 
 ## Try it
 

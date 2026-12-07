@@ -14,6 +14,55 @@ function call(args: string[], timeout = 10000, maxBuffer = 8 * 1024 * 1024): Pro
 // never receives Docker credentials or a routable container network endpoint.
 const fetchScript = `const http=require('node:http');const path=process.argv[1];let size=0;const request=http.get({host:'127.0.0.1',port:5173,path,timeout:5000},response=>{const parts=[];response.on('data',part=>{size+=part.length;if(size>4194304)request.destroy(new Error('App response too large'));else parts.push(part)});response.on('end',()=>process.stdout.write(JSON.stringify({status:response.statusCode,type:response.headers['content-type']||'application/octet-stream',body:Buffer.concat(parts).toString('base64')})))});request.on('timeout',()=>request.destroy(new Error('App response timed out')));request.on('error',error=>{console.error(error.message);process.exitCode=1})`;
 
+// Docker Desktop bind mounts do not reliably deliver filesystem watch events.
+// This bounded supervisor checks the small saved project and restarts only its
+// Node child after an edit, leaving the environment and preview origin alive.
+const nodeSupervisor = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const entry = process.argv[1];
+const root = process.cwd();
+const log = fs.createWriteStream('/tmp/coderoom-app.log', { flags: 'w' });
+let child;
+let restarting = false;
+function fingerprint() {
+  const hash = crypto.createHash('sha256');
+  function walk(directory) {
+    for (const item of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.name === 'node_modules') continue;
+      const file = path.join(directory, item.name);
+      if (item.isDirectory()) walk(file);
+      else if (item.isFile()) { hash.update(path.relative(root, file)); hash.update(fs.readFileSync(file)); }
+    }
+  }
+  walk(root);
+  return hash.digest('hex');
+}
+let previous = fingerprint();
+function launch() {
+  const current = spawn(process.execPath, [entry], { cwd: root, env: { ...process.env, PORT: '5173' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = current;
+  current.stdout.pipe(log, { end: false });
+  current.stderr.pipe(log, { end: false });
+  current.once('exit', () => { if (child === current) child = undefined; if (restarting) { restarting = false; launch(); } });
+}
+launch();
+setInterval(() => {
+  try {
+    const next = fingerprint();
+    if (next === previous) return;
+    previous = next;
+    if (!child) { launch(); return; }
+    restarting = true;
+    const old = child;
+    old.kill('SIGTERM');
+    setTimeout(() => { if (child === old) old.kill('SIGKILL'); }, 1000).unref();
+  } catch (error) { log.write('Source scan failed: ' + error.message + '\n'); }
+}, 500);
+`;
+
 export class AppDocker {
   private readonly engine = new EnvironmentDocker();
   private async verify(name: string, instance: string) {
@@ -27,7 +76,7 @@ export class AppDocker {
     // Workdir is a separate Docker argument. The shell source is fixed.
     if (entry) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs)$/.test(entry) || entry.split('/').some(part => part === '.' || part === '..')) throw new AccessError('Invalid Node entry file.', 400);
-      await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'sh', '-c', 'exec env PORT=5173 node "$1" > /tmp/coderoom-app.log 2>&1', 'coderoom-node', entry]);
+      await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'node', '-e', nodeSupervisor, entry]);
     } else await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'sh', '-c', 'exec vite --configLoader runner --host 127.0.0.1 --port 5173 --strictPort > /tmp/coderoom-app.log 2>&1']);
   }
   async fetch(name: string, instance: string, path: string) {
