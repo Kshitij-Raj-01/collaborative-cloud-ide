@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
 import * as Y from 'yjs';
 import { PresenceOverlay } from './editor/PresenceOverlay';
@@ -11,6 +11,7 @@ import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
 import { validateJson, type JsonValidation } from './editor/json-validation';
 import { matchingBracket, bracketContents, expandBracketSelection } from './editor/matching-bracket';
 import { wrapSelection, type WrapPair } from './editor/wrap-selection';
+import {AutoPairTracker,canAutoPair} from './editor/auto-pair';
 import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
@@ -41,6 +42,7 @@ type Props = {
 };
 export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled }: Props) {
   const model = initial.model;
+  const autoPairs=useMemo(()=>new AutoPairTracker(model),[model]);
 
   const [roomInput, setRoomInput] = useState('');
   const [connection, setConnection] = useState<ConnectionState>('connecting');
@@ -233,15 +235,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     separateInput.current = false;
   };
 
-  const applyCommand = (command: ReturnType<typeof indent> | ReturnType<typeof newline>) => {
+  const applyCommand = (command: ReturnType<typeof indent> | ReturnType<typeof newline>):boolean => {
     const input = textarea.current;
-    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return;
+    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return false;
     try {
       if ('changes' in command) model.replaceMany(command.changes, selectionOf(input), command.selection);
       else model.replace(command.change, selectionOf(input), command.selection, true);
       restoreSelection(command.selection); input.focus();
-      setError('');
-    } catch (reason) { setError(String(reason)); }
+      setError('');return true;
+    } catch (reason) { setError(String(reason));return false; }
   };
 
   const indentSelection = (outdent = false) => {
@@ -284,14 +286,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
 
-  const wrapInPair = (pair:WrapPair) => {
+  const wrapInPair = (pair:WrapPair):boolean => {
     const input=textarea.current;
-    if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
+    if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return false;
     try{
       const command=wrapSelection(model.value,selectionOf(input),pair);
-      applyCommand(command);revealCaret(input,command.selection.direction==='backward'?command.selection.start:command.selection.end);
-      if(numbers.current)numbers.current.scrollTop=input.scrollTop;
-    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+      if(!applyCommand(command))return false;
+      revealCaret(input,command.selection.direction==='backward'?command.selection.start:command.selection.end);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;return true;
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));return false;}
   };
 
   const formatActiveJson = () => {
@@ -520,7 +523,17 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
                 const modifier = event.ctrlKey || event.metaKey;
                 const typedPair:WrapPair|null=event.key==='('?'()':event.key==='['?'[]':event.key==='{'?'{}':null;
-                if(typedPair&&!modifier&&!event.altKey&&!event.currentTarget.readOnly){const current=selectionOf(event.currentTarget);if(current.start!==current.end){event.preventDefault();wrapInPair(typedPair);return;}}
+                if(!modifier&&!event.altKey&&!event.currentTarget.readOnly){
+                  const current=selectionOf(event.currentTarget);
+                  if(typedPair&&current.start!==current.end){event.preventDefault();wrapInPair(typedPair);return;}
+                  if(typedPair&&colorLanguage&&canAutoPair(model.value,current.start,colorLanguage)){
+                    event.preventDefault();if(wrapInPair(typedPair))autoPairs.record(current.start+1,typedPair);return;
+                  }
+                  if(current.start===current.end&&event.key.length===1&&')]}'.includes(event.key)&&autoPairs.consume(current.start,event.key)){
+                    event.preventDefault();model.breakHistory();const at=current.start+1;restoreSelection({start:at,end:at});revealCaret(event.currentTarget,at);
+                    if(numbers.current)numbers.current.scrollTop=event.currentTarget.scrollTop;return;
+                  }
+                }
                 if (!modifier && event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); duplicate(event.key === 'ArrowUp' ? 'above' : 'below'); return; }
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }

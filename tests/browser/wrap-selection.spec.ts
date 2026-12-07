@@ -15,14 +15,14 @@ test('collapsed pair places caret inside and refuses growth during composition',
   await editor(page).fill('x'.repeat(102400));await range(page,0,0);await wrap(page,'braces');await expect(page.getByRole('alert')).toContainText('100 KiB');await expect(editor(page)).toHaveValue('x'.repeat(102400));
   await editor(page).evaluate(input=>input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));await expect(page.getByRole('button',{name:'Command palette',exact:true})).toBeDisabled();await editor(page).evaluate(input=>input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''})));
 });
-test('typing an opening delimiter wraps selected text while a plain caret uses native input',async({page})=>{
+test('typing an opening delimiter wraps selected text and can pair at a code caret',async({page})=>{
   await page.goto('/');await editor(page).fill('🌍');
   for(const [key,wrapped] of [['(','(🌍)'],['[','[🌍]'],['{','{🌍}']] as const){
     await range(page,0,2,'backward');await editor(page).press(key);await expect(editor(page)).toHaveValue(wrapped);expect(await selection(page)).toEqual({start:1,end:3,direction:'backward'});
     await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(editor(page)).toHaveValue('🌍');
   }
-  await range(page,2,2);await editor(page).press('(');await expect(editor(page)).toHaveValue('🌍(');expect(await selection(page)).toMatchObject({start:3,end:3});
-  await range(page,0,2);await editor(page).evaluate(input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'[',isComposing:true,bubbles:true,cancelable:true})));await expect(editor(page)).toHaveValue('🌍(');
+  await range(page,2,2);await editor(page).press('(');await expect(editor(page)).toHaveValue('🌍()');expect(await selection(page)).toMatchObject({start:3,end:3});
+  await range(page,0,2);await editor(page).evaluate(input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'[',isComposing:true,bubbles:true,cancelable:true})));await expect(editor(page)).toHaveValue('🌍()');
 });
 test('wrapping preserves peer edits inside the selection and independent undo',async({browser})=>{
   const first=await browser.newContext(),second=await browser.newContext();try{const a=await first.newPage(),b=await second.newPage(),room=`wrap-${crypto.randomUUID().slice(0,10)}`;await Promise.all([a.goto(`/?room=${room}`),b.goto(`/?room=${room}`)]);for(const page of [a,b])await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');

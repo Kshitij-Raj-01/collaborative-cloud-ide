@@ -692,6 +692,19 @@
     "evidence": "Keyboard-event character matching, composition/modified/read-only guards, shared delimiter-only wrapping, Unicode/backward selection and independent peer undo verified. See docs/57-type-to-wrap-selection.md."
   },
   {
+    "id": "AUTO-PAIR-001",
+    "milestone": "M1",
+    "title": "Pair opening brackets at code gaps and skip only locally generated Yjs-anchored closers",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Bounded lexical guards, one-step caret pair insertion, anchored nested closers, deleted-marker refusal, mobile and peer-edit selective undo tested. See docs/58-auto-pair-brackets.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
