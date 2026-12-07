@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, long-lived resumable terminal sessions and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, long-lived resumable terminal sessions and interactive app previews remain future work.
 
 ## Confirmed direction
 
@@ -56,6 +56,8 @@ A browser development environment for small teams to edit, run, and preview a pr
 38. [Workspace search options, bounded matching and request semantics](docs/36-workspace-search-options.md)
 
 ## Local checks
+
+To create a starter without typing scaffolding commands, choose **New project** in the local explorer and select React + TypeScript or Node.js. It creates project files under a new folder; save the draft or share it with collaborators. Dependency installation and live app preview inside CodeRoom are still in development. See the [starter workflow and one-week scope](docs/60-project-starters-and-week-scope.md).
 
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 

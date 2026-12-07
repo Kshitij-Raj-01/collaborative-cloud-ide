@@ -16,6 +16,7 @@ import { RuntimeControl } from './RuntimeControl';
 import { searchWorkspace, type SearchReveal } from './search';
 import { PreviewPanel } from './PreviewPanel';
 import { ImportProject } from './ImportProject';
+import { ProjectTemplatePicker } from './ProjectTemplate';
 import type { FindOptions } from '../editor/commands';
 import { planProjectImport, type ProjectEntry } from './import';
 
@@ -296,7 +297,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   };
   const explorer = <>
     <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
-    {!room && <ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} />}
+    {!room && <><ProjectTemplatePicker enabled={treeReady && !pending && !sharing && !exporting} onCreate={importProject} /><ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} /></>}
     {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : form.kind === 'move' ? 'Move entry' : 'File details'} onSubmit={event => {
       event.preventDefault();
       void mutate(form.kind === 'move' ? { type: 'move', id: form.target!, parentId: moveParent } : form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });

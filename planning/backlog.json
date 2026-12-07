@@ -716,6 +716,21 @@
     "evidence": "Node-default, Python opt-in and CI-explicit all-image setup; valid installed image IDs skip pulls, refresh is explicit and missing-image errors name the selected command. See docs/59-runtime-download-policy.md."
   },
   {
+    "id": "PROJECT-STARTER-001",
+    "milestone": "M4",
+    "title": "Create React and Node starter files without scaffolding commands",
+    "status": "done",
+    "requirements": ["FR-02", "FR-04", "FR-07"],
+    "evidence": "Atomic local project creation, React sample typecheck/build, Node syntax check, workspace model and Chromium sharing checks. See docs/60-project-starters-and-week-scope.md."
+  },
+  {
+    "id": "PROJECT-APP-001",
+    "milestone": "M4",
+    "title": "Install starter dependencies and run a protected React or Node app preview",
+    "status": "todo",
+    "requirements": ["FR-07", "FR-08", "FR-09", "FR-10", "FR-12"]
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
