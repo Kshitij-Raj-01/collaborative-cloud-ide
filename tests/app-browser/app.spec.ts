@@ -37,6 +37,34 @@ async function waitForPackageApp(context: BrowserContext, base: string, label: s
   return app;
 }
 
+for (const kind of ['react', 'node'] as const) test(`Run project prepares and previews a ${kind} starter in one action`, async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    await register(owner);
+    const folder = `${kind}-one-click`;
+    const project = planProjectImport(initialTree(), { main: '' }, projectTemplate(kind), folder);
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const base = `${api}/api/workspaces/${room}`;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await expect(dialog.getByTestId('environment-status')).toHaveText('stopped');
+    await expect(dialog.getByRole('combobox', { name: 'App project folder' })).toHaveValue(project.folderId);
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
+    generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
+    await expect(dialog.getByText('App: ready')).toBeVisible({ timeout: 45000 });
+    await expect(dialog.getByRole('combobox', { name: 'Environment runtime' })).toHaveValue(kind);
+    const title = kind === 'react' ? 'React app preview' : 'Node app preview';
+    const heading = kind === 'react' ? 'Hello from CodeRoom!' : 'Hello from CodeRoom Node!';
+    await expect(dialog.frameLocator(`iframe[title="${title}"]`).getByRole('heading', { name: heading })).toBeVisible({ timeout: 15000 });
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* The test service also cleans up. */ }
+    await owner.close();
+  }
+});
+
 test('owner runs a React starter and members see an isolated preview until access is removed', async ({ browser }) => {
   const owner = await browser.newContext(), member = await browser.newContext(), outsider = await browser.newContext(), anonymous = await browser.newContext();
   let room = '', generation = '';

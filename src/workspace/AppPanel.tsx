@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
-import type { EnvironmentView } from './environment';
+import { environmentActive, type EnvironmentView } from './environment';
 
 type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
-export function AppPanel({ room, environment, projects }: { room: string; environment: EnvironmentView | null; projects: { id: string; name: string }[] }) {
+type Project = { id: string; name: string };
+export function AppPanel({ room, environment, projects, enabled }: { room: string; environment: EnvironmentView | null; projects: Project[]; enabled: boolean }) {
   const [app, setApp] = useState<App>({ status: 'stopped' });
   const [owner, setOwner] = useState(false);
   const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [logs, setLogs] = useState('');
+  const launchController = useRef<AbortController | null>(null);
   const endpoint = `${apiBase}/api/workspaces/${room}/app`;
+  useEffect(() => () => launchController.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController(); let reading = false;
     const refresh = async () => {
@@ -35,6 +38,39 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
       setApp(result.app);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'App startup failed.'); }
     finally { setBusy(false); }
+  };
+  const launch = async () => {
+    const project = projects.find(item => item.id === projectId);
+    if (!project || busy || !enabled) return;
+    const controller = new AbortController(); launchController.current = controller;
+    setBusy(true); setError(''); setLogs('');
+    try {
+      const environmentEndpoint = `${apiBase}/api/workspaces/${room}/environment`;
+      const projectResponse = await fetch(`${endpoint}/project?projectId=${encodeURIComponent(project.id)}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) });
+      const projectResult = await projectResponse.json(); if (!projectResponse.ok) throw new Error(projectResult.error ?? 'Could not identify the project runtime.');
+      const projectRuntime = projectResult.runtime as 'react' | 'node';
+      let current = environment;
+      if (current && environmentActive(current.status) && (current.runtime !== projectRuntime || current.writable)) throw new Error('Stop the current environment before running a project with a different runtime or writable files.');
+      if (!current || !environmentActive(current.status)) {
+        const response = await fetch(`${environmentEndpoint}/start`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), runtime: projectRuntime, writable: false }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not start the project environment.');
+        current = result.environment as EnvironmentView;
+      }
+      const generation = current.generation;
+      for (let attempt = 0; attempt < 360 && current.status === 'starting'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const response = await fetch(environmentEndpoint, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) });
+        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read project environment status.');
+        current = result.environment as EnvironmentView;
+        if (current?.generation !== generation) throw new Error('Environment changed while the project was starting.');
+      }
+      if (current.status !== 'ready') throw new Error(current.error || 'Project environment did not become ready.');
+      const response = await fetch(`${endpoint}/start`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ generation, projectId: project.id }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) });
+      const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not run the project.');
+      if (result.app.status === 'failed') throw new Error(result.app.error || 'Project app failed to start. Show app logs for details.');
+      if (!controller.signal.aborted) setApp(result.app);
+    } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Project launch failed.'); }
+    finally { if (launchController.current === controller) launchController.current = null; if (!controller.signal.aborted) setBusy(false); }
   };
   const readLogs = async () => {
     try { const response = await fetch(`${endpoint}/logs`, { credentials: 'include', cache: 'no-store' }); const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read app logs.'); setLogs(result.logs); }
@@ -77,9 +113,10 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
   const previewUrl = ready ? `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder and start a read-only React or Node environment. Declared npm packages are prepared when the environment starts. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
+    <p className="library-description">Choose a project folder and select Run project to prepare its read-only environment and open the protected preview. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
     {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      <button className="save-button" disabled={!enabled || busy || !projectId || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>
       <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}
     {owner && ready && <button className="text-button" disabled={busy} onClick={() => void restart()}>{busy ? 'Applying saved edits...' : 'Restart with saved edits'}</button>}
     {error && <p role="alert" className="file-error">{error}</p>}
