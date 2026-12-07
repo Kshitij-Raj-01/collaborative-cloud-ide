@@ -145,7 +145,14 @@ test('Node project installs declared npm packages before its offline app starts'
     await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
     generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
     await dialog.getByRole('button', { name: 'Run Node app' }).click();
-    await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Package loaded: true' })).toBeVisible({ timeout: 30000 });
+    const nodeApp = (await (await owner.request.get(`${base}/app`, { headers })).json()).app;
+    if (nodeApp.status !== 'ready') throw new Error(`Node package app: ${JSON.stringify(nodeApp)}; logs: ${(await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs}`);
+    try { await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Package loaded: true' })).toBeVisible({ timeout: 30000 }); }
+    catch (error) {
+      const preview = nodeApp.url ? await owner.request.get(nodeApp.url) : null;
+      const logs = (await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs;
+      throw new Error(`Node package preview: status=${preview?.status()} body=${(await preview?.text())?.slice(0, 1000)} logs=${logs}; ${error}`);
+    }
   } finally {
     if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Service cleanup also stops it. */ }
     await owner.close();
@@ -173,7 +180,14 @@ test('React project imports an additional declared npm package from its isolated
     await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
     generation = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
     await dialog.getByRole('button', { name: 'Run React app' }).click();
-    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'React package loaded: true' })).toBeVisible({ timeout: 30000 });
+    const reactApp = (await (await owner.request.get(`${base}/app`, { headers })).json()).app;
+    if (reactApp.status !== 'ready') throw new Error(`React package app: ${JSON.stringify(reactApp)}; logs: ${(await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs}`);
+    try { await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'React package loaded: true' })).toBeVisible({ timeout: 30000 }); }
+    catch (error) {
+      const preview = reactApp.url ? await owner.request.get(reactApp.url) : null;
+      const logs = (await (await owner.request.get(`${base}/app/logs`, { headers })).json()).logs;
+      throw new Error(`React package preview: status=${preview?.status()} body=${(await preview?.text())?.slice(0, 1000)} logs=${logs}; ${error}`);
+    }
   } finally {
     if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Service cleanup also stops it. */ }
     await owner.close();
