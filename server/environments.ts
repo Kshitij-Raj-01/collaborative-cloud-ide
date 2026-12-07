@@ -168,7 +168,10 @@ export class EnvironmentManager {
     for (const source of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([source.path, source.kind, createHash('sha256').update(source.data).digest('hex')]));
     const createdAt = timestamp();
     const record: Record = { room, runtime, writable, ...(writable ? { baseline: structuredClone(resume?.baseline??snapshot) } : {}), ...(resume?{captured:structuredClone(resume.captured),resumedFrom:resume.generation}:{}), generation: randomUUID(), status: 'starting', createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + ENVIRONMENT_LEASE_MS).toISOString(), sourceHash: hash.digest('hex'), fileCount: sources.filter(item => item.kind === 'file').length, error: '', requestedBy: actor.id, cleanupPending: false, operations: [...(prior?.record.operations ?? [])] };
-    const job: Job = { record, dependencies: dependencyPlan(sources, runtime), authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
+    const dependencies = dependencyPlan(sources, runtime);
+    if (dependencies && writable) throw new AccessError('Declared npm packages currently require a read-only app environment.', 400);
+    if (dependencies && sources.some(item => item.path === 'node_modules' || item.path.startsWith('node_modules/'))) throw new AccessError('A top-level node_modules folder is reserved for prepared packages.', 400);
+    const job: Job = { record, dependencies, authorize, sessionHash: actor.sessionHash }; this.remember(job, requestId, resume?'resume':'start', actor.id);
     this.ensureDirectory(this.directory(room)); this.persist(job); this.jobs.set(room, job);
     this.launch(job, () => this.boot(job, sources)); return this.view(job);
   }
@@ -201,6 +204,9 @@ export class EnvironmentManager {
     mkdirSync(source, { mode: 0o755 });
     for (const folder of sources.filter(item => item.kind === 'folder').sort((a, b) => a.path.length - b.path.length)) mkdirSync(join(source, ...folder.path.split('/')), { mode: 0o755 });
     for (const file of sources.filter(item => item.kind === 'file')) writeFileSync(join(source, ...file.path.split('/')), file.data, { flag: 'wx', mode: 0o644 });
+    // Docker needs the nested mountpoint before attaching a volume under the
+    // read-only /workspace bind. This directory is generated, not editor data.
+    if (job.dependencies) mkdirSync(join(source, 'node_modules'), { mode: 0o755 });
     return source;
   }
   private async boot(job: Job, sources: SourceEntry[]) {

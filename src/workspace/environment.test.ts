@@ -127,7 +127,8 @@ it('selects the fixed React image with stronger bounded resources and no network
   expect(args).toContain('--read-only');
   expect(args).toContain('--cap-drop');
   const withDependencies = environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, `coderoom-deps-${'a'.repeat(40)}`);
-  expect(withDependencies).toContain(`type=volume,source=coderoom-deps-${'a'.repeat(40)},target=/node_modules,readonly`);
+  expect(withDependencies).toContain(`type=volume,source=coderoom-deps-${'a'.repeat(40)},target=/workspace/node_modules,readonly`);
+  expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', true, `coderoom-deps-${'a'.repeat(40)}`)).toThrow('read-only app environment');
   expect(() => environmentCreateArgs('name', 'image', '/safe/source', 'instance', 'react', false, '../escape')).toThrow('Invalid dependency volume');
 });
 it('syncs saved code into a read-only app generation but requires restart for structural or dependency changes', async () => {
