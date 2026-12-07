@@ -7,8 +7,8 @@ import { workspaceSources } from '../src/workspace/source';
 import { AppDocker } from './app-docker';
 
 type AppAsset = { status: number; type: string; body: Buffer };
-type Session = { generation: string; projectId: string; server: Server; url: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number };
-export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; url?: string; error?: string };
+type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number };
+export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; url?: string; error?: string };
 const uuid = /^[a-f0-9-]{36}$/;
 const fixed = { react: '19.3.1', 'react-dom': '19.3.1', vite: '8.4.0', '@vitejs/plugin-react': '6.3.0', typescript: '7.0.2' };
 
@@ -19,9 +19,9 @@ export class AppManager {
   view(room: string): AppView {
     const session = this.sessions.get(room);
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
-    return { status: session.status, generation: session.generation, projectId: session.projectId, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
+    return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
-  private source(room: string, projectId: unknown, generation: string) {
+  private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a React project folder.', 400);
     const snapshot = this.workspaces.exportSnapshot(room);
     const sources = workspaceSources(snapshot);
@@ -31,11 +31,17 @@ export class AppManager {
     const folder = snapshot.entries.find(item => item.id === projectId && item.parentId === null && item.kind === 'folder' && !item.deleted);
     if (!folder) throw new AccessError('Choose a top-level React project folder.', 400);
     const packageFile = sources.find(item => item.path === `${folder.name}/package.json` && item.kind === 'file');
-    if (!packageFile) throw new AccessError('This folder has no React package.json.', 400);
+    if (!packageFile) throw new AccessError('This folder has no package.json.', 400);
     let manifest: any;
     try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(packageFile.data)); } catch { throw new AccessError('Invalid React package.json.', 400); }
-    for (const [name, version] of Object.entries(fixed)) if ((manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) !== version) throw new AccessError('This project needs the fixed React/Vite starter dependencies. Create a React starter or restore its pinned versions.', 400);
-    return folder.name;
+    if (runtime === 'react') {
+      for (const [name, version] of Object.entries(fixed)) if ((manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) !== version) throw new AccessError('This project needs the fixed React/Vite starter dependencies. Create a React starter or restore its pinned versions.', 400);
+      return { folder: folder.name, entry: undefined };
+    }
+    const start = manifest.scripts?.start;
+    const match = typeof start === 'string' && /^node ([A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs))$/.exec(start);
+    if (!match || match[1].split('/').some(part => part === '.' || part === '..') || !sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) throw new AccessError('Node preview needs a start script like "node src/server.js" and that file in the saved project.', 400);
+    return { folder: folder.name, entry: match[1] };
   }
   private async serve(room: string, generation: string, server: Server, request: IncomingMessage, response: ServerResponse) {
     response.setHeader('Cache-Control', 'no-store'); response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -44,7 +50,7 @@ export class AppManager {
       const actor = this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
       const session = this.sessions.get(room);
       const environment = this.environments.status(room).environment;
-      if (!session || session.server !== server || session.generation !== generation || environment?.runtime !== 'react' || environment.status !== 'ready' || environment.generation !== generation) throw new AccessError('Preview session ended.', 410);
+      if (!session || session.server !== server || session.generation !== generation || environment?.runtime !== session.runtime || environment.status !== 'ready' || environment.generation !== generation) throw new AccessError('Preview session ended.', 410);
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : 0;
       if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(request.headers.host ?? '')) throw new AccessError('Invalid preview host.', 403);
@@ -84,9 +90,10 @@ export class AppManager {
   }
   async start(room: string, generation: unknown, projectId: unknown): Promise<AppView> {
     if (typeof generation !== 'string' || !uuid.test(generation)) throw new AccessError('Start the React environment first.', 400);
-    if (this.environments.status(room).environment?.runtime !== 'react') throw new AccessError('Choose React + Vite as the environment runtime.', 409);
+    const runtime = this.environments.status(room).environment?.runtime;
+    if (runtime !== 'react' && runtime !== 'node') throw new AccessError('Choose a React or Node environment runtime.', 409);
     const target = this.environments.execution(room, generation);
-    const folder = this.source(room, projectId, generation);
+    const { folder, entry } = this.source(room, projectId, generation, runtime);
     const prior = this.sessions.get(room);
     if (prior && prior.generation === generation) {
       if (prior.projectId !== projectId) throw new AccessError('Stop the environment before switching React projects.', 409);
@@ -98,20 +105,20 @@ export class AppManager {
     try { ({ server, url } = await this.listen(room, generation)); }
     finally { this.launching.delete(room); }
     if (prior) { prior.server.close(); this.sessions.delete(room); }
-    const session: Session = { generation, projectId: projectId as string, server, url, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0 };
+    const session: Session = { generation, projectId: projectId as string, runtime, server, url, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0 };
     this.sessions.set(room, session);
     session.start = (async () => {
       try {
         // A retry after an uncertain response checks an existing process first.
         let ready = false;
         try { ready = (await this.docker.fetch(target.name, target.instance, '/')).status === 200; } catch { /* Not listening yet. */ }
-        if (!ready) await this.docker.start(target.name, target.instance, folder);
+        if (!ready) await this.docker.start(target.name, target.instance, folder, entry);
         for (let attempt = 0; attempt < 30 && !ready; attempt++) {
           if (this.environments.status(room).environment?.generation !== generation) throw new Error('Environment changed while starting the app.');
           await new Promise(resolve => setTimeout(resolve, 350));
           try { ready = (await this.docker.fetch(target.name, target.instance, '/')).status === 200; } catch { /* Continue readiness polling. */ }
         }
-        if (!ready) throw new Error('React app did not start. Check app logs and restart the environment.');
+        if (!ready) throw new Error('App did not start. Check app logs and restart the environment.');
         session.status = 'ready'; return this.view(room);
       } catch (error) { session.status = 'failed'; session.error = error instanceof Error ? error.message : 'App failed to start.'; return this.view(room); }
     })();

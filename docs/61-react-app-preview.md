@@ -7,7 +7,7 @@ Date: 2026-12-07. This is the first end-to-end web app path for the fixed React 
 1. Start Docker Desktop. Once per machine, run `npm run runtime:setup -- --react`. The fixed image contains the starter's pinned React 19.3.1, React DOM 19.3.1, Vite 8.4.0, React plugin 6.3.0 and TypeScript 7.0.2 packages. Repeating setup with a cached image makes no download; `--refresh` explicitly rebuilds it.
 2. In a local workspace, choose **New project → React + TypeScript**, then **Share this workspace**. Invite another account if desired.
 3. Open **Runtime**, choose **React + Vite**, leave **Writable runtime files** off, and **Start environment**. After it is ready, select the project folder and choose **Run React app**. The preview appears in the Runtime dialog and has its own local URL. **Show app logs** reads the container's bounded log tail.
-4. Save shared source edits, then stop/start the environment and run the app again to include them. Source is a frozen snapshot for that generation. Stopping the environment also ends the app and denies later preview requests.
+4. Save shared source edits, then choose **Restart with saved edits** to stop/start the environment and run the app again in one action. Source is a frozen snapshot for each generation. Stopping the environment also ends the app and denies later preview requests.
 
 The React image is built from the checked-in lockfile by a separate explicit setup command. Only the image build downloads packages. Each app run reuses that image and starts with no network access. The project does not need `npm install` inside CodeRoom for the fixed starter. The normal exported `package.json` still declares its dependencies for running outside CodeRoom.
 

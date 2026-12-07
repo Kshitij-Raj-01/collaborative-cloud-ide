@@ -19,13 +19,16 @@ export class AppDocker {
   private async verify(name: string, instance: string) {
     if (!identifier.test(name) || !instancePattern.test(instance)) throw new AccessError('Invalid app environment.', 400);
     const state = await this.engine.inspect(name, instance);
-    if (!state?.running || state.health !== 'healthy') throw new AccessError('React environment is not ready.', 409);
+    if (!state?.running || state.health !== 'healthy') throw new AccessError('App environment is not ready.', 409);
   }
-  async start(name: string, instance: string, folder: string) {
+  async start(name: string, instance: string, folder: string, entry?: string) {
     await this.verify(name, instance);
     if (!folder || folder.includes('/') || folder.includes('\\') || folder.includes('\0')) throw new AccessError('Invalid project folder.', 400);
     // Workdir is a separate Docker argument. The shell source is fixed.
-    await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'sh', '-c', 'exec vite --configLoader runner --host 127.0.0.1 --port 5173 --strictPort > /tmp/coderoom-app.log 2>&1']);
+    if (entry) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs)$/.test(entry) || entry.split('/').some(part => part === '.' || part === '..')) throw new AccessError('Invalid Node entry file.', 400);
+      await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'sh', '-c', 'exec env PORT=5173 node "$1" > /tmp/coderoom-app.log 2>&1', 'coderoom-node', entry]);
+    } else await call(['exec', '--detach', '--workdir', `/workspace/${folder}`, name, 'sh', '-c', 'exec vite --configLoader runner --host 127.0.0.1 --port 5173 --strictPort > /tmp/coderoom-app.log 2>&1']);
   }
   async fetch(name: string, instance: string, path: string) {
     await this.verify(name, instance);

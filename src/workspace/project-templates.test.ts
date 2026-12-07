@@ -23,5 +23,6 @@ describe('built-in project templates', () => {
     expect(react.find(item => item.path === 'index.html')?.text).toContain('/src/main.tsx');
     expect(react.find(item => item.path === 'src/main.tsx')?.text).toContain('createRoot');
     expect(projectTemplate('node').find(item => item.path === 'src/index.js')?.text).toContain('console.log');
+    expect(projectTemplate('node').find(item => item.path === 'src/server.js')?.text).toContain('createServer');
   });
 });

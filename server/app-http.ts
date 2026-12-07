@@ -21,7 +21,7 @@ export async function appRequest(request: IncomingMessage, response: ServerRespo
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccessError('Invalid app request.', 400);
   const authorize = () => { const current = identities.fromHash(actor.sessionHash); identities.require(room, current.id, true); };
   authorize();
-  if (environments.status(room).environment?.writable) throw new AccessError('Start a read-only React environment for app preview. Stop this environment first.', 409);
+  if (environments.status(room).environment?.writable) throw new AccessError('Start a read-only environment for app preview. Stop this environment first.', 409);
   environments.bindCommandSession(room, body.generation, actor, authorize);
   const app = await apps.start(room, body.generation, body.projectId);
   authorize();

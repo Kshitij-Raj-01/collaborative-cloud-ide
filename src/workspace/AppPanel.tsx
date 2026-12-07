@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiBase } from '../account/client';
 import type { EnvironmentView } from './environment';
 
-type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; url?: string; error?: string };
+type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; url?: string; error?: string };
 export function AppPanel({ room, environment, projects }: { room: string; environment: EnvironmentView | null; projects: { id: string; name: string }[] }) {
   const [app, setApp] = useState<App>({ status: 'stopped' });
   const [owner, setOwner] = useState(false);
@@ -40,17 +40,51 @@ export function AppPanel({ room, environment, projects }: { room: string; enviro
     try { const response = await fetch(`${endpoint}/logs`, { credentials: 'include', cache: 'no-store' }); const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read app logs.'); setLogs(result.logs); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read app logs.'); }
   };
-  const ready = environment?.runtime === 'react' && environment.status === 'ready' && app.status === 'ready' && app.generation === environment.generation && !!app.url && new URL(app.url).origin !== location.origin;
-  return <section aria-label="React app preview" className="app-panel">
-    <h3>React app</h3>
-    <p className="library-description">Choose a React starter folder, start a React + Vite environment, then run the app. Dependencies are already in the opt-in React image. Restart the environment after shared source edits.</p>
-    {environment?.writable && <p>App preview needs a read-only React environment. Stop this one and start React + Vite with Writable runtime files off.</p>}
-    {owner && <div className="runtime-controls"><label>Project folder<select aria-label="React project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-      <button className="save-button" disabled={busy || !projectId || environment?.runtime !== 'react' || environment.status !== 'ready' || !!environment.writable || (app.status === 'ready' && app.generation === environment.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : 'Run React app'}</button></div>}
+  const restart = async () => {
+    if (!environment || !projectId || busy) return;
+    setBusy(true); setError(''); setLogs('');
+    const environmentEndpoint = `${apiBase}/api/workspaces/${room}/environment`;
+    try {
+      const post = async (url: string, body: object) => {
+        const response = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not restart the environment.');
+        return result;
+      };
+      const awaitStatus = async (generation: string, desired: 'stopped' | 'ready') => {
+        for (let attempt = 0; attempt < 120; attempt++) {
+          const response = await fetch(environmentEndpoint, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(3000) });
+          const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read environment status.');
+          const current = result.environment as EnvironmentView | null;
+          if (current?.generation !== generation || current.status === 'failed') throw new Error(current?.error || 'Environment changed during restart.');
+          if (current.status === desired) return;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        throw new Error(`Environment did not become ${desired}.`);
+      };
+      await post(`${environmentEndpoint}/stop`, { generation: environment.generation, requestId: crypto.randomUUID() });
+      await awaitStatus(environment.generation, 'stopped');
+      const started = await post(`${environmentEndpoint}/start`, { requestId: crypto.randomUUID(), runtime: environment.runtime, writable: false });
+      const nextGeneration = (started.environment as EnvironmentView).generation;
+      await awaitStatus(nextGeneration, 'ready');
+      const result = await post(`${endpoint}/start`, { generation: nextGeneration, projectId });
+      setApp(result.app);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'App restart failed.'); }
+    finally { setBusy(false); }
+  };
+  const runtime = environment?.runtime;
+  const supported = runtime === 'react' || runtime === 'node';
+  const ready = supported && environment?.status === 'ready' && app.status === 'ready' && app.generation === environment?.generation && app.runtime === runtime && !!app.url && new URL(app.url).origin !== location.origin;
+  return <section aria-label="App preview" className="app-panel">
+    <h3>App preview</h3>
+    <p className="library-description">Choose a project folder and start a read-only React or Node environment. React uses the fixed Vite image; Node starts the saved project's direct <code>node &lt;file&gt;</code> script. Restart the environment after shared source edits.</p>
+    {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
+    {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}
+    {owner && ready && <button className="text-button" disabled={busy} onClick={() => void restart()}>{busy ? 'Applying saved edits...' : 'Restart with saved edits'}</button>}
     {error && <p role="alert" className="file-error">{error}</p>}
     {app.error && <p role="alert" className="file-error">{app.error}</p>}
     <p role="status">App: {ready ? 'ready' : app.status}</p>
-    {ready && <><a href={app.url} target="_blank" rel="noopener noreferrer">Open protected preview</a><iframe className="app-preview-frame" title="React app preview" src={app.url} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
+    {ready && <><a href={app.url} target="_blank" rel="noopener noreferrer">Open protected preview</a><iframe className="app-preview-frame" title={runtime === 'node' ? 'Node app preview' : 'React app preview'} src={app.url} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
     {app.status !== 'stopped' && <button className="text-button" onClick={() => void readLogs()}>Show app logs</button>}
     {logs && <pre className="run-output">{logs}</pre>}
   </section>;
