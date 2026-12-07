@@ -88,7 +88,7 @@ Supporting libraries, including Yjs, retain their own licenses and notices. Our 
 
 ## Run code locally
 
-Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript/Python file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
+Start Docker Desktop and run `npm run runtime:setup` for Node.js, or `npm run runtime:setup -- --python` when you need Python. Installed images are reused without downloading them again. Open an owned shared workspace, select a JavaScript/TypeScript/Python file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) and [download policy](docs/59-runtime-download-policy.md).
 
 ## Preview HTML locally
 
@@ -148,7 +148,7 @@ Press Alt+Shift+ArrowUp/ArrowDown in the editor, or choose Duplicate lines above
 
 ## Run Python
 
-Run npm run runtime:setup to prepare the Python image, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.
+Run `npm run runtime:setup -- --python` to prepare the Python image only when needed, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.
 
 ## Python syntax colors
 

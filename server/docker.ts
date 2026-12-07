@@ -1,6 +1,6 @@
 import { proxyEnvironmentArgs } from './container-policy';
 import { execFile, spawn } from 'node:child_process';
-import { RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
+import { RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
 
 export type ContainerState = { running: boolean; exitCode: number };
 export interface RuntimeEngine {
@@ -29,7 +29,10 @@ export class DockerEngine implements RuntimeEngine {
       const id = await command(['image', 'inspect', '--format', '{{.Id}}', tag]);
       if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('Invalid image ID');
       return id;
-    } catch { throw new Error(`Docker or the runtime image is unavailable. Start Docker Desktop and run npm run runtime:setup (${tag}).`); }
+    } catch {
+      const setup = tag === PYTHON_RUNTIME_IMAGE ? 'npm run runtime:setup -- --python' : 'npm run runtime:setup';
+      throw new Error(`Docker or the runtime image is unavailable. Start Docker Desktop and run ${setup} (${tag}).`);
+    }
   }
   async create(name: string, image: string, directory: string, path: string, instance: string) {
     if (!/^coderoom-run-[a-f0-9-]{36}$/.test(name) || !/^sha256:[a-f0-9]{64}$/.test(image) || directory.includes(',')) throw new Error('Invalid runtime configuration.');

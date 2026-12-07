@@ -705,6 +705,17 @@
     "evidence": "Bounded lexical guards, one-step caret pair insertion, anchored nested closers, deleted-marker refusal, mobile and peer-edit selective undo tested. See docs/58-auto-pair-brackets.md."
   },
   {
+    "id": "RUNTIME-SETUP-001",
+    "milestone": "M4",
+    "title": "Prepare only selected Docker language images and reuse installed images without unnecessary pulls",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09"
+    ],
+    "evidence": "Node-default, Python opt-in and CI-explicit all-image setup; valid installed image IDs skip pulls, refresh is explicit and missing-image errors name the selected command. See docs/59-runtime-download-policy.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",

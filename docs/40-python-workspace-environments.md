@@ -4,7 +4,7 @@ Date: 2026-12-04.
 
 ## Requirements and user flow
 
-Run npm run runtime:setup with Docker Desktop available. In an owned shared workspace, open Runtime, choose Python 3.14 under Environment runtime, then Start environment. Wait for ready. Enter `python -E -s -B -u main.py` in Workspace command and choose Run command. Standard-library modules and saved local imports are available. Node.js 24 remains the default for omitted runtime selections and older checkpoints.
+Run `npm run runtime:setup -- --python` with Docker Desktop available. In an owned shared workspace, open Runtime, choose Python 3.14 under Environment runtime, then Start environment. Wait for ready. Enter `python -E -s -B -u main.py` in Workspace command and choose Run command. Standard-library modules and saved local imports are available. Node.js 24 remains the default for omitted runtime selections and older checkpoints.
 
 The runtime selector is locked during an active environment or an uncertain operation. Stop the environment before switching profiles or capturing later saved file changes. A new generation uses the selected profile and a fresh immutable source snapshot. It is one profile per environment, not a combined Node/Python image. The existing Run file feature still selects its own separate image by file extension.
 
@@ -64,4 +64,4 @@ Source is read-only and frozen at start. /tmp persists between commands in that 
 
 Model tests cover strict profile values, fixed argv/policy, runtime capture/retries, active-profile switching, durable metadata, legacy Node defaults and invalid stored profiles. Real Docker tests cover Python health, UID/mount/network/resource policy, Unicode local imports, retained source, Node switching, Python command output/errors/scratch/cancel and abrupt process-crash recovery for both profiles. Browser tests cover lost-response retry equality, member restrictions/output, invalid API values, actual profile metadata, switching generations, mobile controls and logout cleanup.
 
-Run npm run check, npm run build, npm run test:runtime and npm run test:environment. Docker Desktop and both fixed images are required for integration suites. Missing images produce the existing actionable runtime:setup error rather than falling back to another language.
+Run npm run check, npm run build, `npm run runtime:setup -- --all`, npm run test:runtime and npm run test:environment. Docker Desktop and both fixed images are required for integration suites. Missing images produce an actionable language-specific setup command rather than falling back to another language.
