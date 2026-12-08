@@ -22,6 +22,7 @@ Status: proposed acceptance baseline. Product direction is confirmed; local edit
 | FR-14 | Must | Important lifecycle and access-management actions are auditable. | Actor, target, action, time and correlation ID recorded without code or tokens. |
 | FR-15 | Must | Undo/redo reverses local editing actions without treating remote edits as local history. | Two-user independent undo plus overlapping replacements; typing grouping and selection restoration tested. |
 | FR-16 | Must | Native browser input supports selection, composition and Unicode without duplicate edits or cursor corruption. | Paste, emoji, multiline replacement, IME commit/cancel and remote edit during composition are tested on supported desktop browsers. |
+| FR-17 | Should | A member can connect an external AI agent to an authorized workspace without sharing provider credentials with CodeRoom. | MCP reads require a scoped token and current membership; proposed edits require same-session review and reject stale file changes. |
 
 ## Nonfunctional targets
 
@@ -49,7 +50,7 @@ UC4: Runtime or collaboration service fails. UI reports failure, stored files re
 
 ## Deferred
 
-Public anonymous execution, billing, arbitrary runtime images, Kubernetes, multi-region hosting, AI assistance, voice/video, full VS Code extension parity, arbitrary language support, custom CRDT implementation, custom text layout/virtualization, advanced syntax highlighting, language servers, debugging, multi-cursor commands and semantic overlap-review UI. Viewer role is deferred until enforceable across the runtime surface.
+Public anonymous execution, billing, arbitrary runtime images, Kubernetes, multi-region hosting, embedded AI chat and hosted AI agents, voice/video, full VS Code extension parity, arbitrary language support, custom CRDT implementation, custom text layout/virtualization, advanced syntax highlighting, language servers, debugging, multi-cursor commands and semantic overlap-review UI. Viewer role is deferred until enforceable across the runtime surface.
 
 ## Definition of done
 

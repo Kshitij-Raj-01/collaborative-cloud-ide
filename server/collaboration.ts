@@ -21,6 +21,8 @@ import { CommandManager } from './commands';
 import { commandRequest } from './command-http';
 import { AppManager } from './app-manager';
 import { appRequest } from './app-http';
+import { AgentBridge } from './agent-bridge';
+import { agentMcpRequest, agentRequest } from './agent-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -43,9 +45,11 @@ const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GI
 const environments = new EnvironmentManager(storage.directory);
 const commands = new CommandManager(storage.directory, environments);
 const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
+let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
+  if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
   if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);
   runs.revoke(filter);
@@ -84,6 +88,8 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
+      if (await agentMcpRequest(request, response, agentBridge, port)) throw null;
       if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
       if (await identityRequest(request, response, identities, origins, revoke)) throw null;
       if (!(request.url ?? '').startsWith('/api/')) return;
@@ -97,6 +103,7 @@ const server = new Server<Context>({
       if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
       if (await githubRequest(request, response, workspaces, workspaceGit, identities, github, githubOAuth)) throw null;
+      if (await agentRequest(request, response, identities, agentBridge)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);

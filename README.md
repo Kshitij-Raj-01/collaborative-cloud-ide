@@ -106,6 +106,10 @@ Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links
 
 With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. After one-time GitHub App setup, workspace owners can choose **Connect with GitHub**, select a repository, and publish a committed project to a dedicated GitHub branch. See the [source-control walkthrough](docs/18-workspace-source-control.md) and [GitHub publishing guide](docs/76-github-publishing.md). Run npm run test:git for isolated browser verification.
 
+## Connect an external AI agent
+
+In a signed-in shared workspace, choose **AI agents → Create connection**, then copy the setup command for your own Codex or Claude Code app. The local MCP connection lets that app read workspace files and propose edits or new files/folders. CodeRoom applies a proposal only after you review it and approve; a concurrent file or tree change rejects it. Provider accounts stay in their own apps. See the [external AI agent guide](docs/77-external-ai-agents.md).
+
 ## Start a workspace environment
 
 With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews, cached declared npm packages and live reload for saved code and file-tree changes. Writable Node/React command environments can also import declared packages; see the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md), [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md) and [writable packages walkthrough](docs/65-writable-runtime-packages.md).

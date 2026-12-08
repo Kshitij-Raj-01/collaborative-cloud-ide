@@ -744,5 +744,13 @@
       "FR-12",
       "FR-14"
     ]
+  },
+  {
+    "id": "AI-MCP-001",
+    "milestone": "M5",
+    "title": "Connect external Codex or Claude Code clients to a scoped CodeRoom workspace with reviewable edits",
+    "status": "done",
+    "requirements": ["FR-01", "FR-05", "FR-06", "FR-17"],
+    "evidence": "Local MCP tools list/read/propose, per-session short-lived bearer grants, current-membership checks, stale-file rejection, approval UI and revocation. Unit, MCP protocol and Chromium browser tests. See docs/77-external-ai-agents.md."
   }
 ]

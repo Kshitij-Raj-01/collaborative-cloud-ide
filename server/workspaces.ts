@@ -91,6 +91,24 @@ export class WorkspaceStore {
     this.commit(room, { tree: next, documents: this.documents.get(room) ?? {} });
     return next;
   }
+  createAgentEntry(room: string, expectedVersion: number, parentId: string | null, name: string, kind: 'file' | 'folder', text: string) {
+    const tree = this.get(room);
+    if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
+    if (kind === 'folder' && text) throw new Error('A folder cannot contain source text.');
+    if (Buffer.byteLength(text, 'utf8') > 100 * 1024) throw new Error('File exceeds 100 KiB.');
+    const id = randomUUID();
+    const next = applyFileOperation(tree, { type: 'create', parentId, name, kind }, id);
+    const documents = { ...this.documents.get(room) };
+    if (kind === 'file') {
+      const contents = { ...this.exportSnapshot(room).contents, [id]: text };
+      validateSnapshot({ entries: next.entries.filter(item => !item.deleted), contents });
+      const doc = new Y.Doc();
+      try { doc.getText('code').insert(0, text); documents[id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'); }
+      finally { doc.destroy(); }
+    }
+    this.commit(room, { tree: next, documents });
+    return { id, tree: next };
+  }
   createProject(room: string, expectedVersion: number, kind: unknown, folderName: unknown) {
     const tree = this.get(room);
     if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
