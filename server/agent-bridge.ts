@@ -4,6 +4,7 @@ import { AccessError, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import { applyFileOperation, documentName, entryPath } from '../src/workspace/files';
 import { findReplacement } from '../src/editor/document';
+import { assertAiSafeInput } from './ai-secret-guard';
 
 type Grant = { hash: string; sessionHash: string; userId: string; room: string; expiresAt: number; windowStart: number; requests: number };
 type Proposal = { id: string; sessionHash: string; room: string; kind: 'edit' | 'file' | 'folder'; fileId?: string; parentId?: string | null; name?: string; expectedVersion?: number; path: string; baseHash?: string; before: string; text: string; createdAt: number };
@@ -74,7 +75,9 @@ export class AgentBridge {
   }
   readFile(grant: Grant, fileId: string) {
     this.authorizeHash(grant);
-    return this.currentFile(grant.room, fileId);
+    const file = this.currentFile(grant.room, fileId);
+    assertAiSafeInput('', [file]);
+    return file;
   }
   readForSession(sessionHash: string, room: string, fileId: string) {
     const actor = this.identities.fromHash(sessionHash); this.identities.require(room, actor.id);

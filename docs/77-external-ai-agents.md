@@ -18,11 +18,13 @@ The one-hour connection token is shown only in the current panel state and is ne
 | --- | --- |
 | Provider account | Codex and Claude Code authenticate separately in their own apps. CodeRoom never proxies their model requests. |
 | MCP access | Streamable HTTP bound to the local server, exact loopback Host, no browser Origin, bearer token hashed in server memory and tied to one CodeRoom session, user and room. Membership is checked on every request and tool call. |
-| Tools | List files and the versioned workspace tree; read one current text file and SHA-256 hash; queue a full-file edit against that hash or a new file/folder against the tree version. No command, terminal, Git, dependency install, or direct file-write tool is exposed. |
+| Tools | List files and the versioned workspace tree; read one current text file and SHA-256 hash after the credential guard; queue a full-file edit against that hash or a new file/folder against the tree version. No command, terminal, Git, dependency install, or direct file-write tool is exposed. |
 | Approval | Only the same CodeRoom session that connected the agent can review and approve its proposals. An edit requires the current live file hash and path to match; creation requires the workspace tree version to match. Approved text is applied to the Yjs document or a new entry and persisted. |
 | Budgets | 32 local connections, one hour per token, 120 MCP requests per minute per token, four pending proposals per session, 30-minute proposal retention, 100 KiB maximum file text. |
 
 This is a local-first connector. `127.0.0.1` is reachable only from the computer running CodeRoom. A remote teammate cannot use the copied local URL on their own computer; remote hosting requires HTTPS, an authenticated MCP gateway and a revised deployment security review. CodeRoom also offers a simpler in-app ChatGPT flow for one-file edits, described in [the ChatGPT guide](78-chatgpt-in-app.md). The external connector does not install Codex or Claude Code.
+
+External `read_file` checks the live text at read time. It refuses common credential paths and recognizable credential patterns before returning source to the agent. File and folder names remain visible through the list tools. This is the same high-confidence pattern guard used for in-app ChatGPT; it cannot identify every secret or sensitive business document. Review workspace contents before connecting an external agent.
 
 ## Implementation
 

@@ -47,6 +47,12 @@ it('serves scoped MCP tools and queues edits until the CodeRoom user approves', 
     const read = await call(3, 'tools/call', { name: 'read_file', arguments: { fileId: 'main' } });
     const file = JSON.parse(read.body.result.content[0].text);
     expect(file.text).toBe('hello\n');
+    const secret = `ghp_${'a'.repeat(36)}`;
+    live.getText('code').insert(0, `${secret}\n`);
+    const blocked = await call(31, 'tools/call', { name: 'read_file', arguments: { fileId: 'main' } });
+    expect(JSON.stringify(blocked.body)).not.toContain(secret);
+    expect(JSON.stringify(blocked.body)).toMatch(/credential/);
+    live.getText('code').delete(0, secret.length + 1);
     const queued = await call(4, 'tools/call', { name: 'propose_file_edit', arguments: { fileId: 'main', baseHash: file.hash, text: 'agent\n' } });
     expect(queued.status).toBe(200);
     expect(live.getText('code').toString()).toBe('hello\n');

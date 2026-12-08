@@ -92,3 +92,24 @@ it('creates reviewed files atomically and rejects stale tree versions', async ()
     expect(() => bridge.proposeCreate(grant, version, null, 'late.js', 'file', '')).toThrow(/tree changed/);
   } finally { value.live.destroy(); rmSync(value.directory, { recursive: true, force: true }); }
 });
+
+it('keeps private paths and newly added credentials out of external agent reads', async () => {
+  const value = await setup();
+  try {
+    const { bridge, actor, room, live, workspaces } = value;
+    const grant = bridge.authorize(bridge.create(actor.sessionHash, room).token, room);
+    expect(bridge.readFile(grant, 'main').text).toBe('hello\n');
+
+    const secret = `ghp_${'a'.repeat(36)}`;
+    live.getText('code').insert(0, `const token = '${secret}';\n`);
+    let error: Error | undefined;
+    try { bridge.readFile(grant, 'main'); } catch (reason) { error = reason as Error; }
+    expect(error?.message).toMatch(/recognizable credential/);
+    expect(error?.message).not.toContain(secret);
+
+    live.getText('code').delete(0, live.getText('code').length);
+    live.getText('code').insert(0, 'safe\n');
+    workspaces.mutate(room, workspaces.get(room).version, { type: 'rename', id: 'main', name: '.env.local' });
+    expect(() => bridge.readFile(grant, 'main')).toThrow(/may contain credentials/);
+  } finally { value.live.destroy(); rmSync(value.directory, { recursive: true, force: true }); }
+});
