@@ -17,6 +17,8 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
   const [models, setModels] = useState<{ slug: string; name: string }[]>([]);
   const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [task, setTask] = useState<'edit' | 'create'>('edit');
+  const [newFileName, setNewFileName] = useState('');
   const endpoint = `${apiBase}/api/workspaces/${room}/agent`;
   const chatEndpoint = `${apiBase}/api/workspaces/${room}/chatgpt`;
   const request = async (action = '', body?: object) => {
@@ -59,9 +61,9 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
       if (action === 'start') { const result = await chatRequest('/start', {}); window.location.assign(result.url); return; }
       if (action === 'disconnect') { const result = await chatRequest('/disconnect', {}); await refreshChat(); setNotice(result.revoked ? 'ChatGPT disconnected.' : 'Disconnected locally. Remote revocation could not be confirmed; remove CodeRoom in ChatGPT Settings if needed.'); }
       if (action === 'ask') {
-        const result = await chatRequest('/ask', { fileId, prompt, model });
+        const result = await chatRequest('/ask', { fileId, prompt, model, ...(task === 'create' ? { newFileName } : {}) });
         setNotice(`${result.summary} Review the proposal below before applying it.`);
-        setPrompt(''); await refresh();
+        setPrompt(''); if (task === 'create') setNewFileName(''); await refresh();
       }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'ChatGPT request failed.'); }
     finally { setBusy(false); }
@@ -93,11 +95,13 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
       {error && <p role="alert" className="file-error">{error}</p>}{notice && <p role="status">{notice}</p>}
       <section aria-label="ChatGPT coding" className="chatgpt-coding"><h3>ChatGPT</h3>
         {chat.connected ? <><p>Connected as {chat.email}</p><button className="text-button" disabled={busy} onClick={() => void chatAction('disconnect')}>Disconnect ChatGPT</button>
-          <p className="library-description">Open a file to edit. Only that file is sent with your request.</p>
+          <p className="library-description">Open a file for context. Only that file and your request are sent to ChatGPT.</p>
           <p>Open file: {fileId ? path : 'Choose a file in Explorer'}</p>
+          <label>Task <select value={task} onChange={event => setTask(event.target.value as 'edit' | 'create')} disabled={busy}><option value="edit">Edit open file</option><option value="create">Create file beside open file</option></select></label>
+          {task === 'create' && <label>New file name <input value={newFileName} maxLength={128} onChange={event => setNewFileName(event.target.value)} placeholder="utils.ts" disabled={busy} /></label>}
           <label>Model <select value={model} onChange={event => setModel(event.target.value)} disabled={busy}>{models.map(item => <option value={item.slug} key={item.slug}>{item.name}</option>)}</select></label>
-          <label>What should ChatGPT change? <textarea value={prompt} maxLength={2000} onChange={event => setPrompt(event.target.value)} placeholder="For example: Add input validation and explain the error" /></label>
-          <button className="save-button" disabled={busy || !fileId || !model || !prompt.trim()} onClick={() => void chatAction('ask')}>{busy ? 'Working…' : 'Ask ChatGPT'}</button>
+          <label>{task === 'create' ? 'What should the new file contain?' : 'What should ChatGPT change?'} <textarea value={prompt} maxLength={2000} onChange={event => setPrompt(event.target.value)} placeholder={task === 'create' ? 'For example: Add a reusable input validation helper' : 'For example: Add input validation and explain the error'} /></label>
+          <button className="save-button" disabled={busy || !fileId || !model || !prompt.trim() || (task === 'create' && !newFileName.trim())} onClick={() => void chatAction('ask')}>{busy ? 'Working…' : 'Ask ChatGPT'}</button>
         </> : <button className="save-button" disabled={busy} onClick={() => void chatAction('start')}>Continue with ChatGPT</button>}
       </section>
       <details><summary>Advanced: connect Codex or Claude Code on this computer</summary>

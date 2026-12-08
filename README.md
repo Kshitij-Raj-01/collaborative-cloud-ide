@@ -108,7 +108,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Ask ChatGPT to edit a file
 
-In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, and describe the change. CodeRoom shows the proposed replacement for review; it applies only after you approve. This local flow requires an eligible ChatGPT plan. See the [ChatGPT guide](docs/78-chatgpt-in-app.md).
+In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, then choose **Edit open file** or **Create file beside open file**. CodeRoom shows the proposed change for review; it applies only after you approve. This local flow requires an eligible ChatGPT plan. See the [ChatGPT guide](docs/78-chatgpt-in-app.md).
 
 ## Connect an external AI agent
 

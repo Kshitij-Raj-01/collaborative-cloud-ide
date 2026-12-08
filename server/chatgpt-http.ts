@@ -36,7 +36,8 @@ export async function chatgptRequest(request: IncomingMessage, response: ServerR
   if (action === 'disconnect') { const revoked = await chatgpt.disconnect(actor.sessionHash); response.end(JSON.stringify({ ok: true, revoked })); return true; }
   if (action === 'ask') {
     if (typeof data.fileId !== 'string' || typeof data.prompt !== 'string' || typeof data.model !== 'string') throw new AccessError('Choose a file, model and request.', 400);
-    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge))); return true;
+    if (data.newFileName !== undefined && typeof data.newFileName !== 'string') throw new AccessError('Enter a valid new file name.', 400);
+    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge, data.newFileName))); return true;
   }
   throw new AccessError('Unknown ChatGPT request.', 404);
 }

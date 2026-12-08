@@ -49,6 +49,17 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
     expect(bridge.pending(actor.sessionHash, room)[0].text).toBe('hello AI\n');
     bridge.approve(actor.sessionHash, room, result.proposal.id);
     expect(live.getText('code').toString()).toBe('hello AI\n');
+    const created = await chatgpt.ask(actor.sessionHash, room, 'main', 'Add a helper', 'gpt-test', identities, bridge, 'helper.ts');
+    expect(created.proposal.path).toBe('helper.ts');
+    expect(workspaces.exportSnapshot(room).entries.some(item => item.name === 'helper.ts')).toBe(false);
+    bridge.approve(actor.sessionHash, room, created.proposal.id);
+    const helper = workspaces.exportSnapshot(room).entries.find(item => item.name === 'helper.ts');
+    expect(helper && workspaces.exportSnapshot(room).contents[helper.id]).toBe('hello AI\n');
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Add another helper', 'gpt-test', identities, bridge, 'helper.ts')).rejects.toThrow(/already exists/i);
+    const stale = await chatgpt.ask(actor.sessionHash, room, 'main', 'Add a late file', 'gpt-test', identities, bridge, 'late.ts');
+    workspaces.mutate(room, workspaces.get(room).version, { type: 'create', parentId: null, name: 'teammate.ts', kind: 'file' });
+    expect(() => bridge.approve(actor.sessionHash, room, stale.proposal.id)).toThrow(/changed/);
+    bridge.dismiss(actor.sessionHash, room, stale.proposal.id);
     const inference = calls.find(call => call.url.endsWith('/responses'))!;
     expect(JSON.parse(inference.init?.body as string)).toMatchObject({ store: false, stream: true, model: 'gpt-test' });
     expect(inference.init?.headers).toMatchObject({ Authorization: 'Bearer access' });

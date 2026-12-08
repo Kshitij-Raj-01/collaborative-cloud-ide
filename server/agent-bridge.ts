@@ -107,15 +107,32 @@ export class AgentBridge {
   }
   proposeCreate(grant: Grant, expectedVersion: number, parentId: string | null, name: string, kind: 'file' | 'folder', text: string) {
     this.authorizeHash(grant);
+    return this.queueCreate(grant.sessionHash, grant.room, expectedVersion, parentId, name, kind, text);
+  }
+  siblingTargetForSession(sessionHash: string, room: string, fileId: string, name: string) {
+    const actor = this.identities.fromHash(sessionHash); this.identities.require(room, actor.id);
+    const tree = this.workspaces.get(room);
+    const sibling = tree.entries.find(item => item.id === fileId && item.kind === 'file' && !item.deleted);
+    if (!sibling) throw new AccessError('Open a current file first.', 404);
+    try { applyFileOperation(tree, { type: 'create', parentId: sibling.parentId, name, kind: 'file' }, randomUUID()); }
+    catch (error) { throw new AccessError(error instanceof Error ? error.message : 'Invalid new file.', 400); }
+    const parent = sibling.parentId ? entryPath(tree.entries, sibling.parentId) : '';
+    return { expectedVersion: tree.version, parentId: sibling.parentId, path: parent ? `${parent}/${name}` : name };
+  }
+  proposeCreateForSession(sessionHash: string, room: string, expectedVersion: number, parentId: string | null, name: string, text: string) {
+    const actor = this.identities.fromHash(sessionHash); this.identities.require(room, actor.id);
+    return this.queueCreate(sessionHash, room, expectedVersion, parentId, name, 'file', text);
+  }
+  private queueCreate(sessionHash: string, room: string, expectedVersion: number, parentId: string | null, name: string, kind: 'file' | 'folder', text: string) {
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || (parentId !== null && typeof parentId !== 'string') || !['file', 'folder'].includes(kind) || typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 100 * 1024 || (kind === 'folder' && text)) throw new AccessError('Invalid AI creation proposal.', 400);
-    const tree = this.workspaces.get(grant.room);
+    const tree = this.workspaces.get(room);
     if (tree.version !== expectedVersion) throw new AccessError('Workspace tree changed. List it again before proposing a new entry.', 409);
     try { applyFileOperation(tree, { type: 'create', parentId, name, kind }, randomUUID()); }
     catch (error) { throw new AccessError(error instanceof Error ? error.message : 'Invalid new entry.', 400); }
     this.prune();
-    if ([...this.proposals.values()].filter(item => item.sessionHash === grant.sessionHash).length >= 4) throw new AccessError('Review existing AI proposals first.', 429);
+    if ([...this.proposals.values()].filter(item => item.sessionHash === sessionHash).length >= 4) throw new AccessError('Review existing AI proposals first.', 429);
     const parent = parentId ? entryPath(tree.entries, parentId) : '';
-    const proposal: Proposal = { id: randomUUID(), sessionHash: grant.sessionHash, room: grant.room, kind, parentId, name, expectedVersion, path: parent ? `${parent}/${name}` : name, before: '', text, createdAt: Date.now() };
+    const proposal: Proposal = { id: randomUUID(), sessionHash, room, kind, parentId, name, expectedVersion, path: parent ? `${parent}/${name}` : name, before: '', text, createdAt: Date.now() };
     this.proposals.set(proposal.id, proposal);
     return { id: proposal.id, path: proposal.path, createdAt: proposal.createdAt };
   }

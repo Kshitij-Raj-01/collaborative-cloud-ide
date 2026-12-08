@@ -752,5 +752,21 @@
     "status": "done",
     "requirements": ["FR-01", "FR-05", "FR-06", "FR-17"],
     "evidence": "Local MCP tools list/read/propose, per-session short-lived bearer grants, current-membership checks, stale-file rejection, approval UI and revocation. Unit, MCP protocol and Chromium browser tests. See docs/77-external-ai-agents.md."
+  },
+  {
+    "id": "AI-CHATGPT-001",
+    "milestone": "M5",
+    "title": "Connect ChatGPT in CodeRoom and queue one-file edits for review",
+    "status": "done",
+    "requirements": ["FR-01", "FR-05", "FR-17"],
+    "evidence": "Loopback OAuth with PKCE and verified ID token, session-held credentials, model selection, bounded streamed inference and reviewed live-file proposals. See docs/78-chatgpt-in-app.md."
+  },
+  {
+    "id": "AI-NEW-FILE-001",
+    "milestone": "M5",
+    "title": "Generate a sibling source file with ChatGPT and require approval",
+    "status": "done",
+    "requirements": ["FR-02", "FR-05", "FR-17"],
+    "evidence": "Task selector, validated sibling filename, one-file generation, queued creation, duplicate-name and stale-tree checks. See docs/79-chatgpt-new-file.md."
   }
 ]

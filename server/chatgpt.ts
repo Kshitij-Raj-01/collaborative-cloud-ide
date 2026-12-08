@@ -120,17 +120,20 @@ export class ChatGptConnection {
     const data = await response.json() as { models?: { slug?: unknown; display_name?: unknown; visibility?: unknown }[] };
     return (data.models ?? []).filter(item => item.visibility === 'list' && typeof item.slug === 'string').map(item => ({ slug: item.slug as string, name: typeof item.display_name === 'string' ? item.display_name : item.slug as string })).slice(0, 30);
   }
-  async ask(session: string, room: string, fileId: string, prompt: string, model: string, identities: IdentityStore, bridge: AgentBridge) {
+  async ask(session: string, room: string, fileId: string, prompt: string, model: string, identities: IdentityStore, bridge: AgentBridge, newFileName?: string) {
     const actor = identities.fromHash(session); identities.require(room, actor.id);
     if (!prompt.trim() || prompt.length > 2000 || !/^[a-zA-Z0-9._-]{2,100}$/.test(model)) throw new AccessError('Enter a short request and choose a model.', 400);
     if (this.running.has(session)) throw new AccessError('Wait for the current AI request.', 429);
     const file = bridge.readForSession(session, room, fileId);
+    const target = newFileName === undefined ? undefined : bridge.siblingTargetForSession(session, room, fileId, newFileName);
     if (Buffer.byteLength(file.text, 'utf8') > 24 * 1024) throw new AccessError('This file is too large for the simple AI editor.', 413);
     this.running.add(session);
     try {
       const connection = this.connections.get(session);
       const token = await this.access(session);
-      const response = await this.transport(`${resource}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, store: false, stream: true, instructions: 'You edit one source file. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement file contents. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.', input: [{ role: 'user', content: JSON.stringify({ request: prompt, path: file.path, code: file.text }) }] }), signal: AbortSignal.timeout(90000), redirect: 'error' });
+      const instructions = target ? 'You create one new source file. Return only a JSON object with keys summary and code. code must be the COMPLETE contents of the NEW file. Do not include Markdown fences. The user reviews before creating it.' : 'You edit one source file. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement file contents. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.';
+      const input = target ? { request: prompt, newFilePath: target.path, referenceFilePath: file.path, referenceCode: file.text } : { request: prompt, path: file.path, code: file.text };
+      const response = await this.transport(`${resource}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, store: false, stream: true, instructions, input: [{ role: 'user', content: JSON.stringify(input) }] }), signal: AbortSignal.timeout(90000), redirect: 'error' });
       if (!response.ok) throw new AccessError(`ChatGPT request failed (${response.status}). Check the model and account.`, 502);
       if (!response.body) throw new AccessError('ChatGPT returned no response.', 502);
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '', output = '', completed = false, bytes = 0;
@@ -156,7 +159,8 @@ export class ChatGptConnection {
       if (typeof proposal.code !== 'string' || typeof proposal.summary !== 'string') throw new AccessError('AI response was incomplete.', 502);
       if (!connection || this.connections.get(session) !== connection) throw new AccessError('ChatGPT was disconnected.', 401);
       identities.fromHash(session); identities.require(room, actor.id);
-      return { summary: proposal.summary.slice(0, 500), proposal: bridge.proposeForSession(session, room, fileId, file.hash, proposal.code) };
+      const queued = target ? bridge.proposeCreateForSession(session, room, target.expectedVersion, target.parentId, newFileName!, proposal.code) : bridge.proposeForSession(session, room, fileId, file.hash, proposal.code);
+      return { summary: proposal.summary.slice(0, 500), proposal: queued };
     } finally { this.running.delete(session); }
   }
 }
