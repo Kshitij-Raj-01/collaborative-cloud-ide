@@ -61,6 +61,8 @@ To create a starter without typing scaffolding commands, choose **New project** 
 
 React type-check errors can open their current project file and line directly from shared command output. See the [diagnostic navigation walkthrough](docs/72-react-diagnostic-navigation.md). The [capacity and security review](docs/71-capacity-security-review.md) records measured three-user collaboration and the current local limits.
 
+For a code-level explanation and viva demonstration, use the [implemented architecture guide](docs/73-implemented-architecture-and-viva.md). It distinguishes the working local design from the earlier proposal.
+
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 
 ```sh
