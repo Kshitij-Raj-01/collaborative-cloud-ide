@@ -792,5 +792,13 @@
     "status": "done",
     "requirements": ["FR-01", "FR-04", "FR-17"],
     "evidence": "Explicit three-file picker, server-resolved live contents, per-file and total size caps, duplicate/missing ID rejection before inference and browser payload checks. See docs/82-ai-related-file-context.md."
+  },
+  {
+    "id": "AI-USAGE-LIMITS-001",
+    "milestone": "M5",
+    "title": "Bound per-account ChatGPT requests and concurrent local inference",
+    "status": "done",
+    "requirements": ["FR-10", "FR-12", "FR-17"],
+    "evidence": "20 requests per 10-minute CodeRoom account window, two global in-flight slots, status display, no charge on invalid/busy requests and simulated three-user concurrency test. See docs/83-ai-usage-limits.md."
   }
 ]

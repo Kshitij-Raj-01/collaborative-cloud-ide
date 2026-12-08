@@ -15,6 +15,9 @@ type Connection = { clientId: string; subject: string; email: string; accessToke
 type TokenResponse = { access_token?: unknown; refresh_token?: unknown; id_token?: unknown; token_type?: unknown; scope?: unknown; expires_in?: unknown };
 const validRoom = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const encode = (value: string) => createHash('sha256').update(value).digest('base64url');
+const requestLimit = 20;
+const requestWindowMs = 10 * 60_000;
+const concurrentLimit = 2;
 
 export class ChatGptConnection {
   private readonly path: string;
@@ -23,6 +26,7 @@ export class ChatGptConnection {
   private readonly connections = new Map<string, Connection>();
   private readonly refreshing = new Map<string, Promise<void>>();
   private readonly running = new Set<string>();
+  private readonly usage = new Map<string, { count: number; resetsAt: number }>();
   readonly callbackUrl: string;
   constructor(directory: string, port: number, private readonly webPort: number, private readonly transport: typeof fetch = fetch, private readonly verify: (token: string, clientId: string, nonce: string) => Promise<{ sub: string; email: string }> = ChatGptConnection.verifyIdToken) {
     this.path = join(directory, '_chatgpt_registration.json');
@@ -40,7 +44,22 @@ export class ChatGptConnection {
     if (payload.nonce !== nonce || typeof payload.sub !== 'string' || !payload.sub) throw new AccessError('ChatGPT identity validation failed.', 502);
     return { sub: payload.sub, email: typeof payload.email === 'string' ? payload.email : 'ChatGPT account' };
   }
-  status(session: string) { const item = this.connections.get(session); return item ? { connected: true, email: item.email } : { connected: false, email: null }; }
+  private budget(userId: string) {
+    const current = this.usage.get(userId);
+    if (current && current.resetsAt <= Date.now()) { this.usage.delete(userId); return null; }
+    return current ?? null;
+  }
+  status(session: string, userId?: string) {
+    const item = this.connections.get(session);
+    const current = userId ? this.budget(userId) : null;
+    const allowance = userId ? { requestLimit, requestsRemaining: requestLimit - (current?.count ?? 0), resetsAt: current?.resetsAt ?? null } : {};
+    return item ? { connected: true, email: item.email, ...allowance } : { connected: false, email: null, ...allowance };
+  }
+  private charge(userId: string) {
+    const current = this.budget(userId);
+    if (current && current.count >= requestLimit) throw new AccessError('ChatGPT request limit reached. Try again when the 10-minute window resets.', 429);
+    this.usage.set(userId, current ? { ...current, count: current.count + 1 } : { count: 1, resetsAt: Date.now() + requestWindowMs });
+  }
   async disconnect(session: string): Promise<boolean> {
     for (const [state, item] of this.pending) if (item.session === session) this.pending.delete(state);
     const item = this.connections.get(session); this.connections.delete(session);
@@ -131,10 +150,12 @@ export class ChatGptConnection {
     const target = newFileName === undefined ? undefined : bridge.siblingTargetForSession(session, room, fileId, newFileName);
     if (Buffer.byteLength(file.text, 'utf8') > 24 * 1024) throw new AccessError('This file is too large for the simple AI editor.', 413);
     if (relatedFiles.some(item => Buffer.byteLength(item.text, 'utf8') > 16 * 1024) || Buffer.byteLength(file.text, 'utf8') + relatedFiles.reduce((total, item) => total + Buffer.byteLength(item.text, 'utf8'), 0) > 48 * 1024) throw new AccessError('Selected AI context is too large. Choose fewer or smaller files.', 413);
+    if (this.running.size >= concurrentLimit) throw new AccessError('The local AI server is busy. Try again shortly.', 429);
     this.running.add(session);
     try {
       const connection = this.connections.get(session);
       const token = await this.access(session);
+      this.charge(actor.id);
       const instructions = explain ? 'Answer the user question about the primary source file in plain text. Related files are read-only context. Explain relevant code and point out uncertainty. Keep the answer under 500 words. Do not propose or apply changes.' : target ? 'You create one new source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE contents of the NEW file. Do not include Markdown fences. The user reviews before creating it.' : 'You edit only the primary source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement contents of the primary file. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.';
       const related = relatedFiles.map(item => ({ path: item.path, code: item.text }));
       const input = target ? { request: prompt, newFilePath: target.path, referenceFilePath: file.path, referenceCode: file.text, relatedFiles: related } : { request: prompt, path: file.path, code: file.text, relatedFiles: related };

@@ -10,11 +10,12 @@ test('selects a new file task and sends the filename with the AI request', async
   expect(created.status()).toBe(201);
   const room = (await created.json()).room as string;
   let payload: Record<string, unknown> | undefined;
+  let used = 0;
   await page.route(`**/api/workspaces/${room}/chatgpt**`, async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/models')) return route.fulfill({ json: { models: [{ slug: 'gpt-test', name: 'Test model' }] } });
-    if (path.endsWith('/ask')) { payload = route.request().postDataJSON(); return route.fulfill({ json: { summary: 'Created helper', proposal: { id: 'test', path: 'helper.ts' } } }); }
-    return route.fulfill({ json: { connected: true, email: 'user@example.test' } });
+    if (path.endsWith('/ask')) { payload = route.request().postDataJSON(); used++; return route.fulfill({ json: { summary: 'Created helper', proposal: { id: 'test', path: 'helper.ts' } } }); }
+    return route.fulfill({ json: { connected: true, email: 'user@example.test', requestLimit: 20, requestsRemaining: 20 - used, resetsAt: null } });
   });
   await page.goto(`/?room=${room}`);
   await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
@@ -25,6 +26,7 @@ test('selects a new file task and sends the filename with the AI request', async
   await dialog.getByLabel('What should the new file contain?').fill('Add a helper function');
   await dialog.getByRole('button', { name: 'Ask ChatGPT' }).click();
   await expect(dialog.getByRole('status')).toContainText('Created helper');
+  await expect(dialog).toContainText('19 of 20 requests available');
   expect(payload).toMatchObject({ fileId: 'main', model: 'gpt-test', prompt: 'Add a helper function', newFileName: 'helper.ts' });
 });
 

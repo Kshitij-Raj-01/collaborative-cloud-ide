@@ -3,7 +3,7 @@ import { apiBase } from '../account/client';
 import { AgentProposal, type AgentProposalData } from './AgentProposal';
 
 type Status = { expiresAt: number | null; proposals: AgentProposalData[] };
-type ChatStatus = { connected: boolean; email: string | null };
+type ChatStatus = { connected: boolean; email: string | null; requestLimit?: number; requestsRemaining?: number; resetsAt?: number | null };
 
 export function AgentPanel({ room, fileId, path, files }: { room: string; fileId: string | null; path: string; files: { id: string; path: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -71,7 +71,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
         setPrompt('');
       }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'ChatGPT request failed.'); }
-    finally { setBusy(false); }
+    finally { if (action === 'ask') { try { setChat(await chatRequest()); } catch { /* Keep the original request result visible. */ } } setBusy(false); }
   };
   const act = async (action: string, body: object = {}) => {
     if (busy) return; setBusy(true); setError(''); setNotice('');
@@ -100,6 +100,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
       {error && <p role="alert" className="file-error">{error}</p>}{notice && <p role="status">{notice}</p>}
       <section aria-label="ChatGPT coding" className="chatgpt-coding"><h3>ChatGPT</h3>
         {chat.connected ? <><p>Connected as {chat.email}</p><button className="text-button" disabled={busy} onClick={() => void chatAction('disconnect')}>Disconnect ChatGPT</button>
+          {typeof chat.requestsRemaining === 'number' && <p className="library-description">{chat.requestsRemaining} of {chat.requestLimit} requests available{chat.resetsAt ? ` · resets ${new Date(chat.resetsAt).toLocaleTimeString()}` : ' per 10 minutes'}. At most two requests run at once on this local server.</p>}
           <p className="library-description">The open file and your request are sent to ChatGPT. You can add up to three related files as read-only context.</p>
           <p>Open file: {fileId ? path : 'Choose a file in Explorer'}</p>
           {fileId && files.some(item => item.id !== fileId) && <fieldset className="chatgpt-context"><legend>Related files ({contextFileIds.length}/3)</legend><p className="library-description">Only checked files are included with your request. AI changes still target one file.</p><div>{files.filter(item => item.id !== fileId).map(item => <label key={item.id}><input type="checkbox" checked={contextFileIds.includes(item.id)} disabled={busy || (!contextFileIds.includes(item.id) && contextFileIds.length >= 3)} onChange={event => setContextFileIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />{item.path}</label>)}</div></fieldset>}

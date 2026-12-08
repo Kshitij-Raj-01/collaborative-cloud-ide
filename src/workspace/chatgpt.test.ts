@@ -1,11 +1,11 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { ChatGptConnection } from '../../server/chatgpt';
 import { AgentBridge } from '../../server/agent-bridge';
-import { IdentityStore } from '../../server/identity';
+import { IdentityStore, type Identity } from '../../server/identity';
 import { WorkspaceStore } from '../../server/workspaces';
 import { documentName, initialTree } from './files';
 
@@ -77,6 +77,12 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
     workspaces.saveDocument(documentName(room, helper!.id), Y.encodeStateAsUpdate(large)); large.destroy();
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, [helper!.id])).rejects.toThrow(/context is too large/);
     expect(calls).toHaveLength(sent);
+    expect(chatgpt.status(actor.sessionHash, actor.id)).toMatchObject({ requestLimit: 20, requestsRemaining: 16 });
+    for (let index = 0; index < 16; index++) await chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true);
+    expect(chatgpt.status(actor.sessionHash, actor.id)).toMatchObject({ requestsRemaining: 0 });
+    const afterLimit = calls.length;
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true)).rejects.toThrow(/request limit reached/);
+    expect(calls).toHaveLength(afterLimit);
     const inference = calls.find(call => call.url.endsWith('/responses'))!;
     expect(JSON.parse(inference.init?.body as string)).toMatchObject({ store: false, stream: true, model: 'gpt-test' });
     expect(inference.init?.headers).toMatchObject({ Authorization: 'Bearer access' });
@@ -99,4 +105,42 @@ it('rejects a mismatched account and never creates a connection', async () => {
     expect(new URL(result).searchParams.get('chatgpt')).toBe('error');
     expect(chatgpt.status(actor.sessionHash).connected).toBe(false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+it('allows two simultaneous users and rejects a third before contacting the model', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'coderoom-chatgpt-concurrency-'));
+  const workspaces = new WorkspaceStore();
+  const room = workspaces.import({ entries: initialTree().entries, contents: { main: 'hello\n' } });
+  const identities = new IdentityStore(join(directory, 'identity.json'), []);
+  const actors: Identity[] = [];
+  for (let index = 0; index < 3; index++) {
+    const registered = await identities.register(`user${index}@example.test`, 'password-for-chatgpt-test');
+    const actor = identities.fromCookie(`coderoom_session=${registered.token}`);
+    if (index === 0) identities.own(room, actor); else identities.add(room, actors[0], actor.email);
+    actors.push(actor);
+  }
+  const live = new Y.Doc(); live.getText('code').insert(0, 'hello\n');
+  const bridge = new AgentBridge(identities, workspaces, () => live);
+  const pending: ((response: Response) => void)[] = [];
+  const fakeFetch = (async (url: string | URL | Request) => {
+    if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'access', refresh_token: 'refresh', id_token: 'id', token_type: 'Bearer', scope: 'openid chatgpt.tokens.use.direct', expires_in: 3600 });
+    if (String(url).endsWith('/responses')) return new Promise<Response>(resolve => pending.push(resolve));
+    return new Response(null, { status: 200 });
+  }) as typeof fetch;
+  try {
+    const chatgpt = new ChatGptConnection(directory, 1234, 5173, fakeFetch, async () => ({ sub: 'chatgpt-user', email: 'user@example.test' }));
+    for (const actor of actors) {
+      const started = new URL(chatgpt.start(actor.sessionHash, actor.id, room, 'http://127.0.0.1:5173'));
+      const callback = await chatgpt.finish(new URLSearchParams({ state: started.searchParams.get('state')!, code: 'code', client_id: 'oaiapp_test' }), identities);
+      expect(new URL(callback).searchParams.get('chatgpt')).toBe('connected');
+    }
+    const ask = (index: number) => chatgpt.ask(actors[index].sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true);
+    const first = ask(0), second = ask(1);
+    await expect(ask(2)).rejects.toThrow(/local AI server is busy/);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(chatgpt.status(actors[2].sessionHash, actors[2].id)).toMatchObject({ requestsRemaining: 20 });
+    const stream = `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'A short explanation.' })}\n\ndata: ${JSON.stringify({ type: 'response.completed' })}\n\n`;
+    for (const resolve of pending) resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+    expect((await Promise.all([first, second])).map(result => result.answer)).toEqual(['A short explanation.', 'A short explanation.']);
+  } finally { live.destroy(); rmSync(directory, { recursive: true, force: true }); }
 });

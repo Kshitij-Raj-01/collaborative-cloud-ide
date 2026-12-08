@@ -28,7 +28,7 @@ export async function chatgptRequest(request: IncomingMessage, response: ServerR
   const room = match[1], action = match[2];
   const actor = identities.fromCookie(request.headers.cookie); identities.require(room, actor.id);
   response.setHeader('Cache-Control', 'no-store');
-  if (request.method === 'GET' && !action) { response.end(JSON.stringify(chatgpt.status(actor.sessionHash))); return true; }
+  if (request.method === 'GET' && !action) { response.end(JSON.stringify(chatgpt.status(actor.sessionHash, actor.id))); return true; }
   if (request.method === 'GET' && action === 'models') { response.end(JSON.stringify({ models: await chatgpt.models(actor.sessionHash) })); return true; }
   if (request.method !== 'POST') throw new AccessError('Unsupported ChatGPT request.', 405);
   const data = await body(request);
