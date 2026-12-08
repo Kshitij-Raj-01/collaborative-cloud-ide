@@ -800,5 +800,13 @@
     "status": "done",
     "requirements": ["FR-10", "FR-12", "FR-17"],
     "evidence": "20 requests per 10-minute CodeRoom account window, two global in-flight slots, status display, no charge on invalid/busy requests and simulated three-user concurrency test. See docs/83-ai-usage-limits.md."
+  },
+  {
+    "id": "AI-CANCEL-001",
+    "milestone": "M5",
+    "title": "Cancel an in-flight ChatGPT request without applying a late response",
+    "status": "done",
+    "requirements": ["FR-10", "FR-12", "FR-17"],
+    "evidence": "Session-scoped cancel control and abort signal, late-result checks, disconnect cleanup and simulated concurrent-user cancellation test. See docs/84-ai-request-cancellation.md."
   }
 ]

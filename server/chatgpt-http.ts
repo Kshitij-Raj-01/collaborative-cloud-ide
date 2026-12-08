@@ -22,7 +22,7 @@ export async function chatgptCallbackRequest(request: IncomingMessage, response:
 
 export async function chatgptRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, chatgpt: ChatGptConnection | undefined, bridge: AgentBridge | undefined) {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/chatgpt(?:\/(start|disconnect|models|ask))?$/.exec(path);
+  const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/chatgpt(?:\/(start|disconnect|models|ask|cancel))?$/.exec(path);
   if (!match) return false;
   if (!identities || !chatgpt || !bridge) throw new AccessError('ChatGPT is unavailable.', 503);
   const room = match[1], action = match[2];
@@ -34,6 +34,7 @@ export async function chatgptRequest(request: IncomingMessage, response: ServerR
   const data = await body(request);
   if (action === 'start') { response.end(JSON.stringify({ url: chatgpt.start(actor.sessionHash, actor.id, room, request.headers.origin ?? '') })); return true; }
   if (action === 'disconnect') { const revoked = await chatgpt.disconnect(actor.sessionHash); response.end(JSON.stringify({ ok: true, revoked })); return true; }
+  if (action === 'cancel') { response.end(JSON.stringify({ canceled: chatgpt.cancel(actor.sessionHash) })); return true; }
   if (action === 'ask') {
     if (typeof data.fileId !== 'string' || typeof data.prompt !== 'string' || typeof data.model !== 'string') throw new AccessError('Choose a file, model and request.', 400);
     const mode = data.mode ?? (data.newFileName === undefined ? 'edit' : 'create');

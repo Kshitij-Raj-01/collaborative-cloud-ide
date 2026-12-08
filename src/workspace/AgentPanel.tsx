@@ -3,7 +3,7 @@ import { apiBase } from '../account/client';
 import { AgentProposal, type AgentProposalData } from './AgentProposal';
 
 type Status = { expiresAt: number | null; proposals: AgentProposalData[] };
-type ChatStatus = { connected: boolean; email: string | null; requestLimit?: number; requestsRemaining?: number; resetsAt?: number | null };
+type ChatStatus = { connected: boolean; email: string | null; running?: boolean; requestLimit?: number; requestsRemaining?: number; resetsAt?: number | null };
 
 export function AgentPanel({ room, fileId, path, files }: { room: string; fileId: string | null; path: string; files: { id: string; path: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -11,6 +11,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
   const [status, setStatus] = useState<Status>({ expiresAt: null, proposals: [] });
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
+  const [canceling, setCanceling] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [chat, setChat] = useState<ChatStatus>({ connected: false, email: null });
@@ -73,6 +74,13 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'ChatGPT request failed.'); }
     finally { if (action === 'ask') { try { setChat(await chatRequest()); } catch { /* Keep the original request result visible. */ } } setBusy(false); }
   };
+  const cancelChat = async () => {
+    if (canceling) return;
+    setCanceling(true); setError('');
+    try { const result = await chatRequest('/cancel', {}); setNotice(result.canceled ? 'Cancel requested. Waiting for the model request to stop.' : 'No ChatGPT request is running.'); setChat(await chatRequest()); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not cancel ChatGPT request.'); }
+    finally { setCanceling(false); }
+  };
   const act = async (action: string, body: object = {}) => {
     if (busy) return; setBusy(true); setError(''); setNotice('');
     try {
@@ -109,6 +117,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
           <label>Model <select value={model} onChange={event => setModel(event.target.value)} disabled={busy}>{models.map(item => <option value={item.slug} key={item.slug}>{item.name}</option>)}</select></label>
           <label>{task === 'create' ? 'What should the new file contain?' : task === 'explain' ? 'What do you want to understand?' : 'What should ChatGPT change?'} <textarea value={prompt} maxLength={2000} onChange={event => setPrompt(event.target.value)} placeholder={task === 'create' ? 'For example: Add a reusable input validation helper' : task === 'explain' ? 'For example: Explain this function and possible edge cases' : 'For example: Add input validation and explain the error'} /></label>
           <button className="save-button" disabled={busy || !fileId || !model || !prompt.trim() || (task === 'create' && !newFileName.trim())} onClick={() => void chatAction('ask')}>{busy ? 'Working…' : 'Ask ChatGPT'}</button>
+          {(busy || chat.running) && <button className="text-button" disabled={canceling} onClick={() => void cancelChat()}>{canceling ? 'Canceling…' : 'Cancel request'}</button>}
           {answer && <section aria-label="ChatGPT explanation" className="chatgpt-answer"><h4>Explanation of {answer.path}</h4><p className="library-description">Based on the file snapshot at the time of your request. No code was changed.</p><div>{answer.text}</div></section>}
         </> : <button className="save-button" disabled={busy} onClick={() => void chatAction('start')}>Continue with ChatGPT</button>}
       </section>

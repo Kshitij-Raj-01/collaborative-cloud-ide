@@ -43,7 +43,7 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
     const callback = await chatgpt.finish(query, identities);
     expect(new URL(callback).searchParams.get('chatgpt')).toBe('connected');
     await expect(chatgpt.finish(query, identities)).rejects.toThrow(/expired/);
-    expect(chatgpt.status(actor.sessionHash)).toEqual({ connected: true, email: 'user@example.test' });
+    expect(chatgpt.status(actor.sessionHash)).toEqual({ connected: true, email: 'user@example.test', running: false });
     expect(await chatgpt.models(actor.sessionHash)).toEqual([{ slug: 'gpt-test', name: 'Test model' }]);
     const result = await chatgpt.ask(actor.sessionHash, room, 'main', 'Change the greeting', 'gpt-test', identities, bridge);
     expect(result.summary).toBe('Changed greeting');
@@ -134,13 +134,19 @@ it('allows two simultaneous users and rejects a third before contacting the mode
       const callback = await chatgpt.finish(new URLSearchParams({ state: started.searchParams.get('state')!, code: 'code', client_id: 'oaiapp_test' }), identities);
       expect(new URL(callback).searchParams.get('chatgpt')).toBe('connected');
     }
-    const ask = (index: number) => chatgpt.ask(actors[index].sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true);
+    const ask = (index: number) => chatgpt.ask(actors[index].sessionHash, room, 'main', index === 0 ? 'Edit' : 'Explain', 'gpt-test', identities, bridge, undefined, index !== 0);
     const first = ask(0), second = ask(1);
     await expect(ask(2)).rejects.toThrow(/local AI server is busy/);
     await vi.waitFor(() => expect(pending).toHaveLength(2));
     expect(chatgpt.status(actors[2].sessionHash, actors[2].id)).toMatchObject({ requestsRemaining: 20 });
+    expect(chatgpt.status(actors[0].sessionHash, actors[0].id)).toMatchObject({ running: true, requestsRemaining: 19 });
+    expect(chatgpt.cancel(actors[0].sessionHash)).toBe(true);
+    expect(chatgpt.cancel(actors[2].sessionHash)).toBe(false);
     const stream = `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'A short explanation.' })}\n\ndata: ${JSON.stringify({ type: 'response.completed' })}\n\n`;
     for (const resolve of pending) resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
-    expect((await Promise.all([first, second])).map(result => result.answer)).toEqual(['A short explanation.', 'A short explanation.']);
+    await expect(first).rejects.toThrow(/canceled/);
+    expect((await second).answer).toBe('A short explanation.');
+    expect(chatgpt.status(actors[0].sessionHash, actors[0].id).running).toBe(false);
+    expect(bridge.pending(actors[0].sessionHash, room)).toEqual([]);
   } finally { live.destroy(); rmSync(directory, { recursive: true, force: true }); }
 });

@@ -25,7 +25,7 @@ export class ChatGptConnection {
   private readonly pending = new Map<string, Pending>();
   private readonly connections = new Map<string, Connection>();
   private readonly refreshing = new Map<string, Promise<void>>();
-  private readonly running = new Set<string>();
+  private readonly running = new Map<string, AbortController>();
   private readonly usage = new Map<string, { count: number; resetsAt: number }>();
   readonly callbackUrl: string;
   constructor(directory: string, port: number, private readonly webPort: number, private readonly transport: typeof fetch = fetch, private readonly verify: (token: string, clientId: string, nonce: string) => Promise<{ sub: string; email: string }> = ChatGptConnection.verifyIdToken) {
@@ -53,7 +53,13 @@ export class ChatGptConnection {
     const item = this.connections.get(session);
     const current = userId ? this.budget(userId) : null;
     const allowance = userId ? { requestLimit, requestsRemaining: requestLimit - (current?.count ?? 0), resetsAt: current?.resetsAt ?? null } : {};
-    return item ? { connected: true, email: item.email, ...allowance } : { connected: false, email: null, ...allowance };
+    return item ? { connected: true, email: item.email, running: this.running.has(session), ...allowance } : { connected: false, email: null, running: false, ...allowance };
+  }
+  cancel(session: string) {
+    const controller = this.running.get(session);
+    if (!controller) return false;
+    controller.abort();
+    return true;
   }
   private charge(userId: string) {
     const current = this.budget(userId);
@@ -61,6 +67,7 @@ export class ChatGptConnection {
     this.usage.set(userId, current ? { ...current, count: current.count + 1 } : { count: 1, resetsAt: Date.now() + requestWindowMs });
   }
   async disconnect(session: string): Promise<boolean> {
+    this.cancel(session);
     for (const [state, item] of this.pending) if (item.session === session) this.pending.delete(state);
     const item = this.connections.get(session); this.connections.delete(session);
     if (!item?.refreshToken) return true;
@@ -151,20 +158,24 @@ export class ChatGptConnection {
     if (Buffer.byteLength(file.text, 'utf8') > 24 * 1024) throw new AccessError('This file is too large for the simple AI editor.', 413);
     if (relatedFiles.some(item => Buffer.byteLength(item.text, 'utf8') > 16 * 1024) || Buffer.byteLength(file.text, 'utf8') + relatedFiles.reduce((total, item) => total + Buffer.byteLength(item.text, 'utf8'), 0) > 48 * 1024) throw new AccessError('Selected AI context is too large. Choose fewer or smaller files.', 413);
     if (this.running.size >= concurrentLimit) throw new AccessError('The local AI server is busy. Try again shortly.', 429);
-    this.running.add(session);
+    const controller = new AbortController();
+    this.running.set(session, controller);
+    const timeout = setTimeout(() => controller.abort(), 90000);
     try {
       const connection = this.connections.get(session);
       const token = await this.access(session);
+      if (controller.signal.aborted) throw new AccessError('ChatGPT request canceled.', 409);
       this.charge(actor.id);
       const instructions = explain ? 'Answer the user question about the primary source file in plain text. Related files are read-only context. Explain relevant code and point out uncertainty. Keep the answer under 500 words. Do not propose or apply changes.' : target ? 'You create one new source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE contents of the NEW file. Do not include Markdown fences. The user reviews before creating it.' : 'You edit only the primary source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement contents of the primary file. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.';
       const related = relatedFiles.map(item => ({ path: item.path, code: item.text }));
       const input = target ? { request: prompt, newFilePath: target.path, referenceFilePath: file.path, referenceCode: file.text, relatedFiles: related } : { request: prompt, path: file.path, code: file.text, relatedFiles: related };
-      const response = await this.transport(`${resource}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, store: false, stream: true, instructions, input: [{ role: 'user', content: JSON.stringify(input) }] }), signal: AbortSignal.timeout(90000), redirect: 'error' });
+      const response = await this.transport(`${resource}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, store: false, stream: true, instructions, input: [{ role: 'user', content: JSON.stringify(input) }] }), signal: controller.signal, redirect: 'error' });
+      if (controller.signal.aborted) throw new AccessError('ChatGPT request canceled.', 409);
       if (!response.ok) throw new AccessError(`ChatGPT request failed (${response.status}). Check the model and account.`, 502);
       if (!response.body) throw new AccessError('ChatGPT returned no response.', 502);
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '', output = '', completed = false, bytes = 0;
       while (true) {
-        const next = await reader.read(); if (next.done) break;
+        const next = await reader.read(); if (controller.signal.aborted) throw new AccessError('ChatGPT request canceled.', 409); if (next.done) break;
         bytes += next.value.byteLength; if (bytes > 512 * 1024) { await reader.cancel(); throw new AccessError('AI response exceeded the size limit.', 413); }
         buffer += decoder.decode(next.value, { stream: true }); buffer = buffer.replace(/\r\n/g, '\n');
         for (;;) {
@@ -180,6 +191,7 @@ export class ChatGptConnection {
         }
       }
       if (!completed) throw new AccessError('ChatGPT response ended early.', 502);
+      if (controller.signal.aborted) throw new AccessError('ChatGPT request canceled.', 409);
       if (!connection || this.connections.get(session) !== connection) throw new AccessError('ChatGPT was disconnected.', 401);
       identities.fromHash(session); identities.require(room, actor.id);
       if (explain) {
@@ -191,6 +203,9 @@ export class ChatGptConnection {
       if (typeof proposal.code !== 'string' || typeof proposal.summary !== 'string') throw new AccessError('AI response was incomplete.', 502);
       const queued = target ? bridge.proposeCreateForSession(session, room, target.expectedVersion, target.parentId, newFileName!, proposal.code) : bridge.proposeForSession(session, room, fileId, file.hash, proposal.code);
       return { summary: proposal.summary.slice(0, 500), proposal: queued };
-    } finally { this.running.delete(session); }
+    } catch (error) {
+      if (controller.signal.aborted) throw new AccessError('ChatGPT request canceled or timed out.', 409);
+      throw error;
+    } finally { clearTimeout(timeout); this.running.delete(session); }
   }
 }
