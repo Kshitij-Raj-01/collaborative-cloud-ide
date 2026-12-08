@@ -2,7 +2,7 @@
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, local workspace Git status/comparison/commits and bounded Node/Python environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, continuous file synchronization, dependency volumes, long-lived resumable terminal sessions and interactive app previews remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, React/Vite and direct-script Node HTTP runtimes with protected live app previews, cached npm registry dependency volumes, live reload of saved code and file-tree changes, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, state-preserving HMR and long-lived resumable terminal sessions remain future work.
 
 ## Confirmed direction
 
@@ -57,6 +57,16 @@ A browser development environment for small teams to edit, run, and preview a pr
 
 ## Local checks
 
+Before the React/Node viva demo, run `npm run demo:doctor`. It checks Node.js 24, local project packages, development ports, Docker and the Node/React images without downloading or changing anything. Add `-- --python` if the demo will run Python, or `-- --tests` to check Playwright Chromium for automated browser tests. Follow each failing line's setup command, then rerun the check. See the [demo preflight guide](docs/87-demo-preflight.md).
+
+To create a starter without typing scaffolding commands, choose **New project** in a local or shared workspace and select React + TypeScript or Node.js. In a shared room, all members see the new project immediately. Prepare the local runtime image once with `npm run runtime:setup -- --react` for React or `npm run runtime:setup` for Node. In a shared workspace, open Runtime, choose the project folder and click **Run project**. It selects the runtime, starts the environment, and opens a protected preview. Select **Check project** to check React types or Node entry syntax and share the result. Select **Download project ZIP** to take one project's saved files outside CodeRoom. Add npm registry packages in the saved project manifest; environment startup prepares them automatically. Saved code edits and file-tree changes reload the preview. See the [shared project walkthrough](docs/67-shared-project-starters.md), [one-click walkthrough](docs/66-one-click-project-run.md), [quick check walkthrough](docs/69-project-quick-check.md), [project export walkthrough](docs/70-project-zip-export.md), [starter workflow](docs/60-project-starters-and-week-scope.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md), [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md) and [file-tree sync walkthrough](docs/64-live-app-file-tree.md).
+
+React type-check errors can open their current project file and line directly from shared command output. See the [diagnostic navigation walkthrough](docs/72-react-diagnostic-navigation.md). The [capacity and security review](docs/71-capacity-security-review.md) records measured three-user collaboration and the current local limits.
+
+For a code-level explanation and viva demonstration, use the [implemented architecture guide](docs/73-implemented-architecture-and-viva.md). It distinguishes the working local design from the earlier proposal.
+
+Workspace owners can review bounded, metadata-only management activity in **Manage access → Activity**. See the [audit and release measurements guide](docs/74-management-audit-and-release-measurements.md).
+
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 
 ```sh
@@ -76,7 +86,7 @@ Create your first local account after starting the server; it becomes owner of p
 
 ## First implementation milestone
 
-Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. The Docker file runner and static HTML/CSS preview are available; persistent development servers remain open.
+Build a reliable single-user editor first: typing, replacement, selection, paste, composition and grouped undo/redo. Then add Yjs network synchronization, projects/files, persistence and runtime execution in that order. See M1 in the delivery plan. Local editing and the first collaboration slice are available. Remote-caret/selection overlays are implemented; real OS input-method and broader browser validation remain open. The Docker file runner, static HTML/CSS preview and bounded React/Node development servers are available.
 
 ## Repository boundaries
 
@@ -88,7 +98,7 @@ Supporting libraries, including Yjs, retain their own licenses and notices. Our 
 
 ## Run code locally
 
-Start Docker Desktop and run npm run runtime:setup once. Open an owned shared workspace, select a JavaScript/TypeScript/Python file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) for limits, setup and the real Docker test commands.
+Start Docker Desktop and run `npm run runtime:setup` for Node.js, or `npm run runtime:setup -- --python` when you need Python. Installed images are reused without downloading them again. Open an owned shared workspace, select a JavaScript/TypeScript/Python file and click Run file. Owners can stop runs; members can view output. See the [runner guide](docs/16-docker-file-runner.md) and [download policy](docs/59-runtime-download-policy.md).
 
 ## Preview HTML locally
 
@@ -96,11 +106,19 @@ Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links
 
 ## Workspace source control
 
-With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. History stays on this server. See the [source-control walkthrough](docs/18-workspace-source-control.md). Run npm run test:git for isolated browser verification.
+With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. After one-time GitHub App setup, workspace owners can choose **Connect with GitHub**, select a repository, and publish a committed project to a dedicated GitHub branch. See the [source-control walkthrough](docs/18-workspace-source-control.md) and [GitHub publishing guide](docs/76-github-publishing.md). Run npm run test:git for isolated browser verification.
+
+## Ask ChatGPT about a file
+
+In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, optionally check up to three related files, then choose **Edit open file**, **Create file beside open file**, or **Explain open file**. Edits and new files show a line-by-line review before approval; explanations leave the code untouched. You can [cancel a long request](docs/84-ai-request-cancellation.md). CodeRoom [blocks common credential files and recognizable secrets](docs/85-ai-secret-guard.md) before sending source to the model. This local flow requires an eligible ChatGPT plan and has [CodeRoom request limits](docs/83-ai-usage-limits.md). See the [ChatGPT guide](docs/78-chatgpt-in-app.md), [related-file guide](docs/82-ai-related-file-context.md) and [AI review guide](docs/81-ai-proposal-line-review.md).
+
+## Connect an external AI agent
+
+In a signed-in shared workspace, choose **AI agents → Advanced: connect Codex or Claude Code on this computer → Create connection**, then copy the setup command for your own Codex or Claude Code app. The local MCP connection lets that app read workspace files and propose edits or new files/folders. CodeRoom applies a proposal only after you review it and approve; a concurrent file or tree change rejects it. Provider accounts stay in their own apps. See the [external AI agent guide](docs/77-external-ai-agents.md).
 
 ## Start a workspace environment
 
-With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node environment; members see status. Source snapshots survive stop/start. Non-interactive commands run in this environment; interactive terminal/app-server access remains open. See the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md).
+With Docker Desktop running and npm run runtime:setup completed, open Runtime in a shared workspace. Owners start/stop a health-checked Node, Python or fixed React environment; members see status. Bounded commands and terminal sessions run in the environment. React starters and direct-script Node HTTP apps have protected previews, cached declared npm packages and live reload for saved code and file-tree changes. Writable Node/React command environments can also import declared packages; see the [lifecycle guide](docs/19-workspace-runtime-lifecycle.md), [React guide](docs/61-react-app-preview.md), [Node guide](docs/62-node-web-preview.md), [dependency/live reload guide](docs/63-app-dependencies-and-live-reload.md) and [writable packages walkthrough](docs/65-writable-runtime-packages.md).
 
 ## Run workspace commands
 
@@ -148,7 +166,7 @@ Press Alt+Shift+ArrowUp/ArrowDown in the editor, or choose Duplicate lines above
 
 ## Run Python
 
-Run npm run runtime:setup to prepare the Python image, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.
+Run `npm run runtime:setup -- --python` to prepare the Python image only when needed, open a .py file in an owned shared workspace, then choose Run file. Standard-library and sibling source imports work; output is shared with members. See the [Python runtime guide](docs/32-python-file-runner.md) for limits and the code walkthrough.
 
 ## Python syntax colors
 
@@ -180,7 +198,7 @@ Choose Trim trailing whitespace in Commands to remove line-end spaces and tabs f
 
 ## Choose a workspace runtime
 
-In Runtime, choose Node.js 24 or Python 3.14 before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide and code walkthrough](docs/40-python-workspace-environments.md).
+In Runtime, choose Node.js 24, Python 3.14 or React + Vite before Start environment. Python environments support standard-library and local-source commands such as python -E -s -B -u main.py. Stop before switching profiles. See the [Python environment guide](docs/40-python-workspace-environments.md) and [React app guide](docs/61-react-app-preview.md).
 
 ## Import command-created files
 
@@ -200,7 +218,7 @@ In Runtime, enable Interactive terminal mode before Run command. Use /bin/sh -i 
 
 ## Resume captured runtime files
 
-After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes, /tmp and dependencies are not resumed. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).
+After stopping a writable environment, choose Resume captured runtime to continue from its retained text without importing it. Later conflict review keeps the original editor baseline. Processes and /tmp are not resumed; declared npm packages are remounted from the cache. See the [resume guide and code walkthrough](docs/45-resume-runtime-capture.md).
 
 ## Write merged runtime files
 
@@ -233,3 +251,17 @@ In JS/TS/JSON/Python, place the caret beside a bracket and run Go to matching br
 ## Check JSON syntax
 
 Run Validate JSON from Commands in a .json file to see the first syntax issue with line/column and Go to JSON error. Diagnostics clear when local or peer edits change the source. See the [JSON validation design and walkthrough](docs/53-json-validation.md).
+
+## Select a paired block interior
+
+Place the caret beside a code bracket and run Select bracket contents from Commands to select its interior without changing text. See the [selection design and walkthrough](docs/54-select-bracket-contents.md).
+
+## Expand selection outward
+
+Place the caret inside a code bracket pair and run Expand selection to brackets from Commands. Each repeat grows the selection to the next outer pair, including delimiters. See the [expansion design and walkthrough](docs/55-expand-bracket-selection.md).
+
+## Wrap selected text
+
+Run Wrap selection in parentheses, brackets or braces from Commands. It keeps selected text inside the new pair; with just a caret, it inserts an empty pair. See the [wrapping design and walkthrough](docs/56-wrap-selection.md).
+
+With text selected, typing `(`, `[` or `{` also wraps the selection. At a code gap, typing an opening bracket inserts a pair and the matching closing key skips its generated closer. See the [keyboard wrapping walkthrough](docs/57-type-to-wrap-selection.md) and [caret pairing walkthrough](docs/58-auto-pair-brackets.md).

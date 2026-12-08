@@ -9,13 +9,14 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "demo:doctor": "node scripts/demo-doctor.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run src/editor src/workspace",
     "test:browser": "node scripts/test-browser.mjs",
-    "test:auth": "playwright test --config playwright.auth.config.ts",
+    "test:auth": "node scripts/test-auth.mjs",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",
     "dev:sync": "tsx watch server/collaboration.ts",
@@ -25,18 +26,22 @@
     "test:git": "playwright test --config playwright.git.config.ts",
     "test:preview": "playwright test --config playwright.preview.config.ts",
     "test:environment": "playwright test --config playwright.environment.config.ts",
-    "test:commands": "playwright test --config playwright.commands.config.ts"
+    "test:commands": "playwright test --config playwright.commands.config.ts",
+    "test:app": "playwright test --config playwright.app.config.ts"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.9.0",
     "@hocuspocus/server": "4.9.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "fflate": "0.8.3",
+    "jose": "6.3.1",
     "lucide-react": "1.84.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "yjs": "13.6.33"
+    "yjs": "13.6.33",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code2, Download, FileCode2, Keyboard, PanelLeftClose, PanelLeftOpen, Redo2, Save, Search, Undo2, X } from 'lucide-react';
 import * as Y from 'yjs';
 import { PresenceOverlay } from './editor/PresenceOverlay';
@@ -9,7 +9,9 @@ import { EditorDocument, MAX_BYTES, type AnchoredSelection, type Selection } fro
 import { documentName, languageFor, type Entry } from './workspace/files';
 import { lineCommentPrefix, toggleLineComments } from './editor/line-comments';
 import { validateJson, type JsonValidation } from './editor/json-validation';
-import { matchingBracket } from './editor/matching-bracket';
+import { matchingBracket, bracketContents, expandBracketSelection } from './editor/matching-bracket';
+import { wrapSelection, type WrapPair } from './editor/wrap-selection';
+import {AutoPairTracker,canAutoPair} from './editor/auto-pair';
 import { formatJson } from './editor/format-json';
 import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
@@ -21,6 +23,8 @@ import { GoToLine } from './editor/GoToLine';
 import { revealCaret } from './editor/reveal-caret';
 import { WorkspaceSearch } from './workspace/WorkspaceSearch';
 import { sourceDigest, type SearchMatch, type SearchResults, type SearchReveal } from './workspace/search';
+import type { DiagnosticLocation } from './workspace/diagnostics';
+import { linePosition } from './editor/navigation';
 import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
@@ -33,13 +37,15 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   search: (query: string, signal: AbortSignal, options?: FindOptions) => Promise<SearchResults>; searchReveal: SearchReveal | null; onSearchOpen: (match: SearchMatch) => void; onSearchRevealHandled: (id: string) => void;
+  locationReveal: DiagnosticLocation | null; onLocationRevealHandled: (id: string) => void;
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
   workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
   const model = initial.model;
+  const autoPairs=useMemo(()=>new AutoPairTracker(model),[model]);
 
   const [roomInput, setRoomInput] = useState('');
   const [connection, setConnection] = useState<ConnectionState>('connecting');
@@ -108,6 +114,19 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     }).catch(() => { if (active) { setError('Could not verify this search result. Search again.'); onSearchRevealHandled(request.requestId); } });
     return () => { active = false; };
   }, [searchReveal, model, ready, composingUI, connection]);
+
+  useEffect(() => {
+    if (!locationReveal || locationReveal.fileId !== file?.id || !ready || composingUI || initial.invalid || connection === 'rejected') return;
+    try {
+      const position = linePosition(model.value, `${locationReveal.line}:${locationReveal.column}`);
+      if (textarea.current) {
+        setError(''); model.breakHistory(); textarea.current.focus();
+        restoreSelection({ start: position.offset, end: position.offset }); revealCaret(textarea.current, position.offset);
+        if (numbers.current) numbers.current.scrollTop = textarea.current.scrollTop;
+      }
+    } catch { setError('This diagnostic location is stale. Run Check project again.'); }
+    onLocationRevealHandled(locationReveal.requestId);
+  }, [locationReveal, model, ready, composingUI, connection]);
 
   const history = (kind: 'undo' | 'redo') => {
     if (composing.current) return;
@@ -232,15 +251,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     separateInput.current = false;
   };
 
-  const applyCommand = (command: ReturnType<typeof indent> | ReturnType<typeof newline>) => {
+  const applyCommand = (command: ReturnType<typeof indent> | ReturnType<typeof newline>):boolean => {
     const input = textarea.current;
-    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return;
+    if (!input || !file || !ready || initial.invalid || sharing || composing.current || composingUI || connection === 'rejected') return false;
     try {
       if ('changes' in command) model.replaceMany(command.changes, selectionOf(input), command.selection);
       else model.replace(command.change, selectionOf(input), command.selection, true);
       restoreSelection(command.selection); input.focus();
-      setError('');
-    } catch (reason) { setError(String(reason)); }
+      setError('');return true;
+    } catch (reason) { setError(String(reason));return false; }
   };
 
   const indentSelection = (outdent = false) => {
@@ -260,15 +279,38 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     if(numbers.current)numbers.current.scrollTop=textarea.current.scrollTop;
   };
 
-  const goToBracket = () => {
+  const goToBracket = (selectContents=false) => {
     const input=textarea.current,language=file?syntaxLanguage(file.name):null;
     if(!input||!file||!language||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
     try{
       const selection=selectionOf(input),caret=selection.direction==='backward'?selection.start:selection.end;
-      const target=matchingBracket(model.value,caret,language);
-      model.breakHistory();input.focus();restoreSelection({start:target,end:target});revealCaret(input,target);
+      let target:Selection;
+      if(selectContents)target=bracketContents(model.value,caret,language);
+      else {const at=matchingBracket(model.value,caret,language);target={start:at,end:at};}
+      model.breakHistory();input.focus();restoreSelection(target);revealCaret(input,target.direction==='backward'?target.start:target.end);
       if(numbers.current)numbers.current.scrollTop=input.scrollTop;setError('');
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+  };
+
+  const expandToBrackets = () => {
+    const input=textarea.current,language=file?syntaxLanguage(file.name):null;
+    if(!input||!file||!language||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return;
+    try{
+      const target=expandBracketSelection(model.value,selectionOf(input),language);
+      model.breakHistory();input.focus();restoreSelection(target);revealCaret(input,target.direction==='backward'?target.start:target.end);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;setError('');
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+  };
+
+  const wrapInPair = (pair:WrapPair):boolean => {
+    const input=textarea.current;
+    if(!input||!file||!ready||initial.invalid||sharing||composing.current||composingUI||connection==='rejected')return false;
+    try{
+      const command=wrapSelection(model.value,selectionOf(input),pair);
+      if(!applyCommand(command))return false;
+      revealCaret(input,command.selection.direction==='backward'?command.selection.start:command.selection.end);
+      if(numbers.current)numbers.current.scrollTop=input.scrollTop;return true;
+    }catch(reason){setError(reason instanceof Error?reason.message:String(reason));return false;}
   };
 
   const formatActiveJson = () => {
@@ -374,7 +416,12 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const navigate = (target: 'file' | 'line' | 'workspace') => setNavigationRequest({ target, id: crypto.randomUUID() });
   const editorActions: EditorAction[] = [
     { id: 'navigation.file', label: 'Go to file', keywords: 'quick open filename path', shortcut: 'Ctrl+P', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('file') },
-    { id: 'navigation.bracket', label: 'Go to matching bracket', keywords: 'jump paired parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: goToBracket },
+    { id: 'navigation.bracketContents', label: 'Select bracket contents', keywords: 'paired block inside parentheses braces brackets selection', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: () => goToBracket(true) },
+    { id: 'navigation.expandBrackets', label: 'Expand selection to brackets', keywords: 'enclosing parent block selection parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: expandToBrackets },
+    { id: 'edit.wrapParentheses', label: 'Wrap selection in parentheses', keywords: 'surround selected text round bracket pair', enabled: editReady, disabledReason: 'Open a ready file', run: () => wrapInPair('()') },
+    { id: 'edit.wrapBrackets', label: 'Wrap selection in brackets', keywords: 'surround selected text square bracket pair', enabled: editReady, disabledReason: 'Open a ready file', run: () => wrapInPair('[]') },
+    { id: 'edit.wrapBraces', label: 'Wrap selection in braces', keywords: 'surround selected text curly bracket pair', enabled: editReady, disabledReason: 'Open a ready file', run: () => wrapInPair('{}') },
+    { id: 'navigation.bracket', label: 'Go to matching bracket', keywords: 'jump paired parentheses braces brackets', enabled: editReady && !!colorLanguage, disabledReason: 'Open a ready JS, TS, JSON or Python file', run: () => goToBracket() },
     { id: 'navigation.line', label: 'Go to line', keywords: 'jump position column', shortcut: 'Ctrl+G', enabled: editReady, disabledReason: 'Open a ready file', run: () => navigate('line') },
     { id: 'search.workspace', label: 'Search workspace', keywords: 'find across files project', shortcut: 'Ctrl+Shift+F', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('workspace') },
     { id: 'search.file', label: 'Find in current file', keywords: 'search text literal', shortcut: 'Ctrl+F', enabled: !!file && paletteEnabled, disabledReason: 'Open a file', run: openSearch },
@@ -491,6 +538,18 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
                 const modifier = event.ctrlKey || event.metaKey;
+                const typedPair:WrapPair|null=event.key==='('?'()':event.key==='['?'[]':event.key==='{'?'{}':null;
+                if(!modifier&&!event.altKey&&!event.currentTarget.readOnly){
+                  const current=selectionOf(event.currentTarget);
+                  if(typedPair&&current.start!==current.end){event.preventDefault();wrapInPair(typedPair);return;}
+                  if(typedPair&&colorLanguage&&canAutoPair(model.value,current.start,colorLanguage)){
+                    event.preventDefault();if(wrapInPair(typedPair))autoPairs.record(current.start+1,typedPair);return;
+                  }
+                  if(current.start===current.end&&event.key.length===1&&')]}'.includes(event.key)&&autoPairs.consume(current.start,event.key)){
+                    event.preventDefault();model.breakHistory();const at=current.start+1;restoreSelection({start:at,end:at});revealCaret(event.currentTarget,at);
+                    if(numbers.current)numbers.current.scrollTop=event.currentTarget.scrollTop;return;
+                  }
+                }
                 if (!modifier && event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); duplicate(event.key === 'ArrowUp' ? 'above' : 'below'); return; }
                 if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); history(event.shiftKey ? 'redo' : 'undo'); return; }
                 if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); history('redo'); return; }

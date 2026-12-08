@@ -640,6 +640,98 @@
     "evidence": "Bounded syntax-only parser shared with formatting, deterministic UTF-16 diagnostics, exact-source/file guards and mobile/live-peer/no-undo coverage. See docs/53-json-validation.md."
   },
   {
+    "id": "BRACKET-CONTENTS-001",
+    "milestone": "M1",
+    "title": "Select paired bracket interiors through native directional selections without editing source",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Shared bracket resolver, delimiter exclusion, forward/backward and empty selections, mobile/current-peer-source checks and native replacement undo coverage. See docs/54-select-bracket-contents.md."
+  },
+  {
+    "id": "BRACKET-EXPAND-001",
+    "milestone": "M1",
+    "title": "Expand native selections to the nearest enclosing lexical bracket pair without editing source",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Shared complete bracket scan, strictly growing nearest pair, repeated/backward/mobile selection, current peer source, guard and undo checks. See docs/55-expand-bracket-selection.md."
+  },
+  {
+    "id": "WRAP-SELECTION-001",
+    "milestone": "M1",
+    "title": "Wrap selected text or a caret in paired delimiters with selective collaborative undo",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Delimiter-only insertions retain body identities, map directional and collapsed selections, bound growth and preserve peer edits/undo. See docs/56-wrap-selection.md."
+  },
+  {
+    "id": "TYPE-WRAP-001",
+    "milestone": "M1",
+    "title": "Wrap selected text when an opening bracket character is typed without changing plain-caret input",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Keyboard-event character matching, composition/modified/read-only guards, shared delimiter-only wrapping, Unicode/backward selection and independent peer undo verified. See docs/57-type-to-wrap-selection.md."
+  },
+  {
+    "id": "AUTO-PAIR-001",
+    "milestone": "M1",
+    "title": "Pair opening brackets at code gaps and skip only locally generated Yjs-anchored closers",
+    "status": "done",
+    "requirements": [
+      "FR-04",
+      "FR-05",
+      "FR-15",
+      "FR-16"
+    ],
+    "evidence": "Bounded lexical guards, one-step caret pair insertion, anchored nested closers, deleted-marker refusal, mobile and peer-edit selective undo tested. See docs/58-auto-pair-brackets.md."
+  },
+  {
+    "id": "RUNTIME-SETUP-001",
+    "milestone": "M4",
+    "title": "Prepare only selected Docker language images and reuse installed images without unnecessary pulls",
+    "status": "done",
+    "requirements": [
+      "FR-07",
+      "FR-09"
+    ],
+    "evidence": "Node-default, Python opt-in and CI-explicit all-image setup; valid installed image IDs skip pulls, refresh is explicit and missing-image errors name the selected command. See docs/59-runtime-download-policy.md."
+  },
+  {
+    "id": "PROJECT-STARTER-001",
+    "milestone": "M4",
+    "title": "Create React and Node starter files without scaffolding commands",
+    "status": "done",
+    "requirements": ["FR-02", "FR-04", "FR-07"],
+    "evidence": "Atomic local project creation, React sample typecheck/build, Node syntax check, workspace model and Chromium sharing checks. See docs/60-project-starters-and-week-scope.md."
+  },
+  {
+    "id": "PROJECT-APP-001",
+    "milestone": "M4",
+    "title": "Install starter dependencies and run a protected React or Node app preview",
+    "status": "in_progress",
+    "requirements": ["FR-07", "FR-08", "FR-09", "FR-10", "FR-12"],
+      "evidence": "Fixed React packages are cached in an opt-in image; additional declared npm registry packages are prepared in a bounded setup container and cached in read-only volumes. React and direct-script Node HTTP apps run offline with authenticated previews. Real browser tests cover owner/member access, outsider denial, revocation, stop, package imports and live reload of saved code in both runtimes. Structural changes, npm lifecycle scripts and state-preserving HMR remain. See docs/61-react-app-preview.md, docs/62-node-web-preview.md and docs/63-app-dependencies-and-live-reload.md."
+  },
+  {
     "id": "RELEASE-001",
     "milestone": "M5",
     "title": "Measure collaboration, recovery and usability acceptance",
@@ -652,5 +744,85 @@
       "FR-12",
       "FR-14"
     ]
+  },
+  {
+    "id": "DEMO-PREFLIGHT-001",
+    "milestone": "M5",
+    "title": "Check local demo prerequisites without unnecessary downloads or workspace changes",
+    "status": "done",
+    "requirements": ["FR-07", "FR-08", "FR-12"],
+    "evidence": "Read-only Node, package, port, Docker and selected-image checks with actionable failures; Playwright Chromium and Python are opt-in. See docs/87-demo-preflight.md."
+  },
+  {
+    "id": "AI-MCP-001",
+    "milestone": "M5",
+    "title": "Connect external Codex or Claude Code clients to a scoped CodeRoom workspace with reviewable edits",
+    "status": "done",
+    "requirements": ["FR-01", "FR-05", "FR-06", "FR-17"],
+    "evidence": "Local MCP tools list/read/propose, per-session short-lived bearer grants, current-membership checks, stale-file rejection, approval UI and revocation. Unit, MCP protocol and Chromium browser tests. See docs/77-external-ai-agents.md."
+  },
+  {
+    "id": "AI-CHATGPT-001",
+    "milestone": "M5",
+    "title": "Connect ChatGPT in CodeRoom and queue one-file edits for review",
+    "status": "done",
+    "requirements": ["FR-01", "FR-05", "FR-17"],
+    "evidence": "Loopback OAuth with PKCE and verified ID token, session-held credentials, model selection, bounded streamed inference and reviewed live-file proposals. See docs/78-chatgpt-in-app.md."
+  },
+  {
+    "id": "AI-NEW-FILE-001",
+    "milestone": "M5",
+    "title": "Generate a sibling source file with ChatGPT and require approval",
+    "status": "done",
+    "requirements": ["FR-02", "FR-05", "FR-17"],
+    "evidence": "Task selector, validated sibling filename, one-file generation, queued creation, duplicate-name and stale-tree checks. See docs/79-chatgpt-new-file.md."
+  },
+  {
+    "id": "AI-EXPLAIN-001",
+    "milestone": "M5",
+    "title": "Answer questions about the open source file without changing code",
+    "status": "done",
+    "requirements": ["FR-04", "FR-17"],
+    "evidence": "Read-only ChatGPT task using one current file snapshot, bounded streamed response, session and membership rechecks, and plain-text answer. See docs/80-chatgpt-explain.md."
+  },
+  {
+    "id": "AI-REVIEW-DIFF-001",
+    "milestone": "M5",
+    "title": "Show bounded line differences and full-file versions before AI proposal approval",
+    "status": "done",
+    "requirements": ["FR-04", "FR-05", "FR-17"],
+    "evidence": "Existing line-diff renderer reused for AI edit and new-file proposals, with collapsed context, paged rows, full-version expansion and Chromium review checks. See docs/81-ai-proposal-line-review.md."
+  },
+  {
+    "id": "AI-RELATED-FILES-001",
+    "milestone": "M5",
+    "title": "Let users choose bounded related-file context for one-file ChatGPT tasks",
+    "status": "done",
+    "requirements": ["FR-01", "FR-04", "FR-17"],
+    "evidence": "Explicit three-file picker, server-resolved live contents, per-file and total size caps, duplicate/missing ID rejection before inference and browser payload checks. See docs/82-ai-related-file-context.md."
+  },
+  {
+    "id": "AI-USAGE-LIMITS-001",
+    "milestone": "M5",
+    "title": "Bound per-account ChatGPT requests and concurrent local inference",
+    "status": "done",
+    "requirements": ["FR-10", "FR-12", "FR-17"],
+    "evidence": "20 requests per 10-minute CodeRoom account window, two global in-flight slots, status display, no charge on invalid/busy requests and simulated three-user concurrency test. See docs/83-ai-usage-limits.md."
+  },
+  {
+    "id": "AI-CANCEL-001",
+    "milestone": "M5",
+    "title": "Cancel an in-flight ChatGPT request without applying a late response",
+    "status": "done",
+    "requirements": ["FR-10", "FR-12", "FR-17"],
+    "evidence": "Session-scoped cancel control and abort signal, late-result checks, disconnect cleanup and simulated concurrent-user cancellation test. See docs/84-ai-request-cancellation.md."
+  },
+  {
+    "id": "AI-SECRET-GUARD-001",
+    "milestone": "M5",
+    "title": "Block common credentials before sending selected source to ChatGPT",
+    "status": "done",
+    "requirements": ["FR-10", "FR-17"],
+    "evidence": "Server-side path and high-confidence credential checks over prompt, open source and related files before token use or quota charge, with redacted errors and unit/integration coverage. See docs/85-ai-secret-guard.md."
   }
 ]

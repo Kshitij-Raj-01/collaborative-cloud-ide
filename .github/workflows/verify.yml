@@ -19,8 +19,10 @@ jobs:
       - run: npm run test:auth
       - run: npm run test:git
       - run: npm run test:preview
-      - run: npm run runtime:setup
+      - run: npm run runtime:setup -- --all
       - run: npm run test:runtime
       - run: npm run test:runtime:browser
       - run: npm run test:environment
       - run: npm run test:commands
+      - run: npm run runtime:setup -- --react
+      - run: npm run test:app

@@ -4,7 +4,7 @@ Date: 2026-12-03.
 
 ## Requirements and user flow
 
-Start Docker Desktop and run npm run runtime:setup to prepare both official runtime images. In an owned shared workspace, create or import a .py file, wait for synchronization, and choose **Run file**. The panel shows the selected runtime, stdout, stderr, exit status and saved-source snapshot. Members can view output; execution and cancellation remain owner actions.
+Start Docker Desktop and run `npm run runtime:setup -- --python` to prepare the Python image only. In an owned shared workspace, create or import a .py file, wait for synchronization, and choose **Run file**. The panel shows the selected runtime, stdout, stderr, exit status and saved-source snapshot. Members can view output; execution and cancellation remain owner actions.
 
 ```python
 import sys
@@ -80,12 +80,12 @@ The shared container policy remains: UID/GID 1000, no external network, all capa
 
 1. [run.ts](../src/workspace/run.ts) centralizes approved runtime selection and runnable-file checks. Adding a future language requires an explicit server-owned profile and validation, not a user-supplied image.
 2. [docker.ts](../server/docker.ts) resolves the selected image ID and appends the corresponding interpreter argv to one shared security policy. [runs.ts](../server/runs.ts) supplies the captured path and retains all existing lifecycle behavior.
-3. [setup-runtime.mjs](../scripts/setup-runtime.mjs) prepares both image tags and stops when setup fails. It requires the project's existing Node 24 runtime.
+3. [setup-runtime.mjs](../scripts/setup-runtime.mjs) prepares the selected fixed image, reuses local images, and stops when setup fails. It requires the project's existing Node 24 runtime. `--all` prepares both images for integration tests.
 4. [RunPanel.tsx](../src/workspace/RunPanel.tsx) uses the same profile for availability/tooltips and labels executed output with its recorded path. It keeps installed runtimes separate from the current editor selection.
 5. [runner.test.ts](../src/workspace/runner.test.ts) verifies extension allowlists, literal Python arguments, identical container isolation, snapshot-selected images, retry/restart behavior and missing-image failure without fallback.
 6. [docker.test.ts](../tests/docker/docker.test.ts) executes real nested Python imports/Unicode output, blocks source writes/network/host secrets, verifies bytecode policy, nonzero exits, timeout, output cap, live output, cancellation and Python controller-crash recovery. Existing Node tests remain; persistent environment/command suites check the default-image contract.
 7. [runner.spec.ts](../tests/runtime-browser/runner.spec.ts) covers owner execution/member output, denied requests, syntax errors, persisted results, mobile/desktop output and logout cancellation for Python as well as the original Node paths.
 
-Run npm run check, npm run build, npm run runtime:setup, npm run test:runtime and npm run test:runtime:browser. The existing editor/account/Git/preview/environment/command suites remain in CI. Docker-backed tests fail when the engine or required image is unavailable; they do not silently skip.
+Run npm run check, npm run build, `npm run runtime:setup -- --all`, npm run test:runtime and npm run test:runtime:browser. The existing editor/account/Git/preview/environment/command suites remain in CI. Docker-backed tests fail when the engine or required image is unavailable; they do not silently skip.
 
 This feature teaches runtime adapters, fixed executable argument vectors, image identity versus tags, interpreter buffering, source import paths and language-independent execution limits. It extends code execution while retaining one lifecycle and authorization system.

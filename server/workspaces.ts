@@ -6,9 +6,11 @@ import { WorkspaceStorage, type WorkspaceRecord } from './storage';
 import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
 import type { Identity, IdentityStore } from './identity';
-import { workspaceZip, archiveFilename } from '../src/workspace/archive';
+import { workspaceZip, projectZip, archiveFilename } from '../src/workspace/archive';
 import { findReplacement } from '../src/editor/document';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
+import { planProjectImport } from '../src/workspace/import';
+import { projectTemplate, type ProjectTemplate } from '../src/workspace/project-templates';
 
 export class WorkspaceStore {
   readonly trees = new Map<string, FileTree>();
@@ -89,6 +91,39 @@ export class WorkspaceStore {
     this.commit(room, { tree: next, documents: this.documents.get(room) ?? {} });
     return next;
   }
+  createAgentEntry(room: string, expectedVersion: number, parentId: string | null, name: string, kind: 'file' | 'folder', text: string) {
+    const tree = this.get(room);
+    if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
+    if (kind === 'folder' && text) throw new Error('A folder cannot contain source text.');
+    if (Buffer.byteLength(text, 'utf8') > 100 * 1024) throw new Error('File exceeds 100 KiB.');
+    const id = randomUUID();
+    const next = applyFileOperation(tree, { type: 'create', parentId, name, kind }, id);
+    const documents = { ...this.documents.get(room) };
+    if (kind === 'file') {
+      const contents = { ...this.exportSnapshot(room).contents, [id]: text };
+      validateSnapshot({ entries: next.entries.filter(item => !item.deleted), contents });
+      const doc = new Y.Doc();
+      try { doc.getText('code').insert(0, text); documents[id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'); }
+      finally { doc.destroy(); }
+    }
+    this.commit(room, { tree: next, documents });
+    return { id, tree: next };
+  }
+  createProject(room: string, expectedVersion: number, kind: unknown, folderName: unknown) {
+    const tree = this.get(room);
+    if (tree.version !== expectedVersion) throw new Error('Workspace changed. Review the refreshed file list and try again.');
+    if (kind !== 'react' && kind !== 'node') throw new Error('Choose a supported project type.');
+    const planned = planProjectImport(tree, this.exportSnapshot(room).contents, projectTemplate(kind as ProjectTemplate), folderName as string);
+    const documents = { ...this.documents.get(room) };
+    for (const [id, text] of Object.entries(planned.imported)) {
+      const doc = new Y.Doc();
+      try { doc.getText('code').insert(0, text); documents[id] = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'); }
+      finally { doc.destroy(); }
+    }
+    // Publish the whole tree and all starter documents in one durable record.
+    this.commit(room, { tree: planned.tree, documents });
+    return { ...planned.tree, folderId: planned.folderId, folderIds: planned.folderIds, workspace: this.summary(room) };
+  }
   exportSnapshot(room: string): WorkspaceSnapshot {
     // No get(): exporting an unknown room must not create it.
     const tree = this.trees.get(room);
@@ -157,25 +192,29 @@ export async function workspaceRequest(
   if (request.method === 'OPTIONS') { response.writeHead(204).end(); return true; }
   response.setHeader('Content-Type', 'application/json');
   const match = /^\/api\/workspaces\/([a-z0-9-]+)\/files$/.exec(path);
+  const projectCreating = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/projects$/.exec(path);
   const naming = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/name$/.exec(path);
   const exporting = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/export$/.exec(path);
   const importing = path === '/api/workspaces';
-  if (!match && !importing && !naming && !exporting) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
+  if (!match && !projectCreating && !importing && !naming && !exporting) { response.writeHead(404).end(JSON.stringify({ error: 'Unknown API route.' })); return true; }
   try {
-    const room = match?.[1] ?? exporting?.[1];
+    const room = match?.[1] ?? exporting?.[1] ?? projectCreating?.[1];
     if (room) access?.identities.require(room, access.actor.id);
     if (naming) access?.identities.require(naming[1], access.actor.id, true);
     if (exporting) {
       if (request.method !== 'GET') { response.writeHead(405).end(); return true; }
-      const bytes = workspaceZip(store.exportSnapshot(room!));
+      const projectId = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('projectId');
+      const snapshot = store.exportSnapshot(room!);
+      const archive = projectId === null ? null : projectZip(snapshot, projectId);
+      const bytes = archive?.bytes ?? workspaceZip(snapshot);
       response.setHeader('Content-Type', 'application/zip');
-      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(store.summary(room!).name)}"`);
+      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(archive?.name ?? store.summary(room!).name)}"`);
       response.setHeader('Content-Length', bytes.length);
       response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
       response.end(Buffer.from(bytes)); return true;
     }
     if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list().filter(item => !access || access.identities.role(item.room, access.actor.id)).map(item => ({ ...item, ...(access ? { role: access.identities.role(item.room, access.actor.id) } : {}) })) })); return true; }
-    if (request.method === 'GET' && room) { const tree = store.get(room); response.end(JSON.stringify({ ...tree, workspace: store.summary(room) })); return true; }
+    if (request.method === 'GET' && match) { const tree = store.get(room!); response.end(JSON.stringify({ ...tree, workspace: store.summary(room!) })); return true; }
     if (request.method !== 'POST') { response.writeHead(405).end(); return true; }
     if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('JSON required.');
     let size = 0;
@@ -201,6 +240,12 @@ export async function workspaceRequest(
       const room = store.import(body);
       access?.identities.own(room, access.actor);
       response.writeHead(201).end(JSON.stringify({ room }));
+      return true;
+    }
+    if (projectCreating) {
+      if (!body || !Number.isSafeInteger(body.version) || body.version < 0) throw new Error('Invalid workspace version.');
+      const project = store.createProject(room!, body.version, body.kind, body.folder);
+      response.writeHead(201).end(JSON.stringify(project));
       return true;
     }
     const { version, operation } = body;

@@ -12,12 +12,16 @@ import { apiBase, type Account } from '../account/client';
 import { AccessPanel } from '../account/AccessPanel';
 import { RunPanel } from './RunPanel';
 import { SourceControl } from './SourceControl';
+import { AgentPanel } from './AgentPanel';
 import { RuntimeControl } from './RuntimeControl';
 import { searchWorkspace, type SearchReveal } from './search';
+import type { DiagnosticLocation } from './diagnostics';
 import { PreviewPanel } from './PreviewPanel';
 import { ImportProject } from './ImportProject';
+import { ProjectTemplatePicker } from './ProjectTemplate';
 import type { FindOptions } from '../editor/commands';
 import { planProjectImport, type ProjectEntry } from './import';
+import { projectTemplate, type ProjectTemplate } from './project-templates';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -75,6 +79,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   const recoveryDownloads = useRef(new Map<string, string>());
   const savedVersion = useRef(tree.version);
   const [searchReveal, setSearchReveal] = useState<SearchReveal | null>(null);
+  const [locationReveal, setLocationReveal] = useState<DiagnosticLocation | null>(null);
   const [active, setActive] = useState<string | null>('main');
   const [tabs, setTabs] = useState<string[]>(['main']);
   const [folder, setFolder] = useState<string | null>(null);
@@ -294,8 +299,24 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     setExpanded(current => new Set([...current, ...next.folderIds]));
     setForm(null); setError('');
   };
+  const createProject = async (kind: ProjectTemplate, folderName: string) => {
+    if (!room) { importProject(projectTemplate(kind), folderName); return; }
+    if (pending || sharing || exporting || !treeReady || connectionError) throw new Error('Wait for the shared workspace to reconnect before creating a project.');
+    setPending(true); setError('');
+    try {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/projects`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: treeRef.current.version, kind, folder: folderName }), signal: AbortSignal.timeout(15000) });
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error ?? 'Could not create project.');
+      accept(next);
+      setExpanded(current => new Set([...current, ...next.folderIds]));
+      setFolder(next.folderId);
+      setForm(null);
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Could not create project.'; setError(message); throw new Error(message); }
+    finally { setPending(false); }
+  };
   const explorer = <>
     <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
+    <ProjectTemplatePicker enabled={treeReady && !pending && !sharing && !exporting && !connectionError} shared={!!room} onCreate={createProject} />
     {!room && <ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} />}
     {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : form.kind === 'move' ? 'Move entry' : 'File details'} onSubmit={event => {
       event.preventDefault();
@@ -321,7 +342,13 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     return <div className={`workspace-tab ${id === active ? 'active' : ''}`} key={id}><button role="tab" aria-label={entryPath(live, id)} aria-selected={id === active} onClick={() => open(id)}><FileCode2 size={14} />{entry.name}</button><button className="icon-button" aria-label={`Close ${entry.name}`} onClick={() => close(id)}><X size={13} /></button></div>;
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
-  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} /><RuntimeControl room={room} enabled={treeReady && !connectionError} /></>}<button className="text-button" onClick={() => {
+  const projects = live.filter(entry => entry.kind === 'folder' && entry.parentId === null && live.some(child => child.parentId === entry.id && child.kind === 'file' && child.name === 'package.json')).map(entry => ({ id: entry.id, name: entry.name }));
+  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} projects={live.filter(entry => entry.kind === 'folder' && entry.parentId === null).map(entry => ({ id: entry.id, name: entry.name }))} /><AgentPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} files={live.filter(entry => entry.kind === 'file').map(entry => ({ id: entry.id, path: entryPath(live, entry.id) }))} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} onDiagnostic={(projectId, path, line, column) => {
+    const project = live.find(entry => entry.id === projectId && entry.kind === 'folder' && entry.parentId === null);
+    const target = project && live.find(entry => entry.kind === 'file' && entryPath(live, entry.id) === `${project.name}/${path}`);
+    if (!target) { setError('This diagnostic file is no longer in the project. Run Check project again.'); return; }
+    setLocationReveal({ requestId: crypto.randomUUID(), fileId: target.id, line, column }); open(target.id);
+  }} /></>}<button className="text-button" onClick={() => {
     try {
       if (!room) save();
       else localStorage.setItem(`coderoom.signout.${account.id}.${room}`, JSON.stringify({ tree: treeRef.current, buffers: Object.fromEntries([...buffers.current].map(([id, item]) => [id, { text: item.model.value, recoveryText: item.recoveryText }])) }));
@@ -329,5 +356,5 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
   }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
   const runtime = (enabled: boolean) => account && room && !invalid ? <><RunPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /><PreviewPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /></> : null;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} search={search} searchReveal={searchReveal} onSearchOpen={match => { if (treeRef.current.entries.some(entry => entry.id === match.fileId && entry.kind === 'file' && !entry.deleted)) { setSearchReveal({ requestId: crypto.randomUUID(), match }); open(match.fileId); } else setError('The file list changed. Search again after the explorer updates.'); }} onSearchRevealHandled={id => setSearchReveal(current => current?.requestId === id ? null : current)} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} search={search} searchReveal={searchReveal} onSearchOpen={match => { if (treeRef.current.entries.some(entry => entry.id === match.fileId && entry.kind === 'file' && !entry.deleted)) { setSearchReveal({ requestId: crypto.randomUUID(), match }); open(match.fileId); } else setError('The file list changed. Search again after the explorer updates.'); }} onSearchRevealHandled={id => setSearchReveal(current => current?.requestId === id ? null : current)} locationReveal={locationReveal} onLocationRevealHandled={id => setLocationReveal(current => current?.requestId === id ? null : current)} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

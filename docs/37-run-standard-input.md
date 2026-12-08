@@ -51,7 +51,7 @@ sequenceDiagram
 
 Model tests cover UTF-8 boundaries, normalization, invalid types, no job creation after rejection, private persistence, retries and restart. Real Docker tests cover Unicode in Node, multiple Python input lines, EOF, empty input and early process exit. Browser tests cover owner controls, oversized input, lost-response retry payload equality, member restrictions, private status responses, HTTP limits, JSON-escaped input and mobile width. Existing runtime tests continue to exercise timeout, output caps, cancellation, recovery and source isolation.
 
-Run `npm run check`, `npm run build`, `npm run test:runtime` and `npm run test:runtime:browser`. Docker Desktop and the images installed by `npm run runtime:setup` are required for integration suites.
+Run `npm run check`, `npm run build`, `npm run test:runtime` and `npm run test:runtime:browser`. Docker Desktop and both images prepared by `npm run runtime:setup -- --all` are required for integration suites.
 
 ## Scope
 

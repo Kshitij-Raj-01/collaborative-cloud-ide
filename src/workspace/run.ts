@@ -1,5 +1,6 @@
 export const RUNTIME_IMAGE = 'node:24-alpine';
 export const PYTHON_RUNTIME_IMAGE = 'python:3.14-alpine';
+export const REACT_RUNTIME_IMAGE = 'coderoom-react:node24-vite8';
 const NODE_RUNTIME = { label: 'Node.js 24', image: RUNTIME_IMAGE, command: ['node', '--'] } as const;
 const PYTHON_RUNTIME = { label: 'Python 3.14', image: PYTHON_RUNTIME_IMAGE, command: ['python', '-E', '-s', '-B', '-u', '--'] } as const;
 // A source extension selects a fixed server-controlled runtime, never an image or shell supplied by a client.

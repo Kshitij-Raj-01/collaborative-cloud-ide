@@ -54,6 +54,6 @@ The existing global 64-checkpoint limit bounds history size. This feature change
 
 Model tests verify history ordering with a reversed clock, original output and paths, no mutable reference leaks, omitted private/output summary fields, cross-workspace lookups, clear, restart and old checkpoint compatibility. Browser tests run real Node and Python jobs and verify member review/revocation, private responses, method restrictions, latest-control behavior while reviewing, late response cancellation, response identity checks, failed-poll clearing/recovery, current-input/source preservation, reload reset and mobile scrolling. Existing stdin, cancellation, isolation and runtime limits remain covered by the runtime suites.
 
-Run npm run check, npm run build and npm run test:runtime:browser. Runtime browser tests require Docker Desktop and the fixed images prepared by npm run runtime:setup.
+Run npm run check, npm run build and npm run test:runtime:browser. Runtime browser tests require Docker Desktop and both fixed images prepared by `npm run runtime:setup -- --all`.
 
 This is execution-result history, not source version checkout or an automatic rerun feature. Use source control for committed file comparisons.

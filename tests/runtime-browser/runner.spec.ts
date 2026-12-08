@@ -18,6 +18,9 @@ test('owner runs saved TypeScript and members can view the same output but canno
     await expect(a.getByTestId('run-status')).toHaveText('succeeded', { timeout: 15000 });
     await expect(a.getByLabel('Standard output', { exact: true })).toContainText('Hello from Docker');
     await expect(a.getByLabel('Standard error', { exact: true })).toContainText('stderr is visible');
+    const audit = (await (await owner.request.get(`${route}/audit`, { headers })).json()).events;
+    expect(audit.some((event: { action: string }) => event.action === 'file_run.start_requested')).toBe(true);
+    expect(JSON.stringify(audit)).not.toContain(source);
     await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue(source);
     await a.screenshot({ path: testInfo.outputPath('docker-output-desktop.png'), fullPage: true });
     await a.setViewportSize({ width: 390, height: 844 }); await a.screenshot({ path: testInfo.outputPath('docker-output-mobile.png'), fullPage: true });

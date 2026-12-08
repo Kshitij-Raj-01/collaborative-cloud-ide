@@ -46,3 +46,5 @@ Run npm run check, npm run build and npm run test:browser. Focused browser comma
 ## Remaining work
 
 Parser-aware regex/division handling, interpolation expression navigation, bracket highlights, a dedicated keyboard shortcut and angle/JSX pairs remain open. This feature deliberately reports unsupported ambiguous script slash syntax.
+
+The shared matcher also supports [selecting bracket contents](54-select-bracket-contents.md).

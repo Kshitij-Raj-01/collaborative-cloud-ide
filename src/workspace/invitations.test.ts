@@ -26,6 +26,7 @@ it('stores only token hashes, persists invite usage and membership, and does not
   expect(JSON.stringify(identities.invitations('test-room', owner))).not.toContain('tokenHash');
   expect(identities.redeemInvite(guest, token)).toEqual({ room: 'test-room', alreadyMember: false });
   expect(identities.role('test-room', guest.id)).toBe('collaborator');
+  expect(identities.audit('test-room', owner)[0]).toMatchObject({ action: 'invitation.redeemed', actorId: guest.id, targetId: invitation.id });
   const restarted = new IdentityStore(path, []);
   expect(restarted.redeemInvite(guest, token).alreadyMember).toBe(true);
   expect(restarted.invitations('test-room', owner)[0]).toMatchObject({ id: invitation.id, useCount: 1 });
@@ -64,16 +65,20 @@ it('restricts management to owners, validates budgets and prevents removed membe
 it('does not publish membership or consume a use if persistence fails, and reads pre-invitation identity files', async () => {
   const { path, identities, owner, guest } = await setup();
   const invite = identities.invite('test-room', owner, 24, 1);
+  const beforeAudit = identities.audit('test-room', owner);
   // The collision is inside this test's uniquely created temporary directory.
   mkdirSync(`${path}.tmp`);
   expect(() => identities.redeemInvite(guest, invite.token)).toThrow();
   expect(identities.role('test-room', guest.id)).toBeNull();
   expect(identities.invitations('test-room', owner)[0].useCount).toBe(0);
+  expect(identities.audit('test-room', owner)).toEqual(beforeAudit);
   rmSync(`${path}.tmp`, { recursive: true });
   identities.redeemInvite(guest, invite.token);
   const previous = JSON.parse(readFileSync(path, 'utf8')); delete previous.invitations;
+  delete previous.audit;
   writeFileSync(path, JSON.stringify(previous));
   const legacy = new IdentityStore(path, []);
   expect(legacy.invitations('test-room', owner)).toEqual([]);
+  expect(legacy.audit('test-room', owner)).toEqual([]);
   expect(legacy.role('test-room', guest.id)).toBe('collaborator');
 });

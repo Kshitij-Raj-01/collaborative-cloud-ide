@@ -25,8 +25,13 @@ export async function identityRequest(request: IncomingMessage, response: Server
   if (!identities) return false;
   const members = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/members(?:\/(remove))?$/.exec(path);
   const invitations = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/invitations(?:\/([a-f0-9-]{36})\/revoke)?$/.exec(path);
+  const audit = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/audit$/.exec(path);
   const redeeming = path === '/api/invitations/redeem';
-  if (!path.startsWith('/api/auth/') && !members && !invitations && !redeeming) return false;
+  if (!path.startsWith('/api/auth/') && !members && !invitations && !audit && !redeeming) return false;
+  if (audit) {
+    if (request.method !== 'GET') throw new AccessError('GET required.', 405);
+    response.end(JSON.stringify({ events: identities.audit(audit[1], identities.fromCookie(request.headers.cookie)) })); return true;
+  }
   if (invitations && request.method === 'GET' && !invitations[2]) {
     response.end(JSON.stringify({ invitations: identities.invitations(invitations[1], identities.fromCookie(request.headers.cookie)) })); return true;
   }

@@ -64,6 +64,7 @@ test('outsiders cannot list, read, rename or synchronize another account’s wor
 });
 
 test('owners add collaborators and removal cuts off established editing connections', async ({ browser }, testInfo) => {
+  test.setTimeout(60000);
   const owner = await browser.newContext(); const collaborator = await browser.newContext();
   try {
     await account(owner); const person = await account(collaborator); const room = await makeRoom(owner);
@@ -74,6 +75,14 @@ test('owners add collaborators and removal cuts off established editing connecti
     await dialog.getByRole('textbox', { name: 'Collaborator email' }).fill(person.email);
     await dialog.getByRole('button', { name: 'Add collaborator', exact: true }).click();
     await expect(dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true })).toBeVisible();
+    const activityResponse = await owner.request.get(`${api}/api/workspaces/${room}/audit`, { headers });
+    expect(activityResponse.status()).toBe(200);
+    expect(activityResponse.headers()['cache-control']).toBe('no-store');
+    expect((await activityResponse.json()).events.map((event: { action: string }) => event.action)).toEqual(['member.added', 'workspace.created']);
+    expect((await collaborator.request.get(`${api}/api/workspaces/${room}/audit`, { headers })).status()).toBe(404);
+    await dialog.getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(dialog.getByRole('region', { name: 'Management activity' }).getByText('member added', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Members', exact: true }).click();
     await a.screenshot({ path: testInfo.outputPath('workspace-access.png'), fullPage: true });
     await a.setViewportSize({ width: 390, height: 844 });
     await a.screenshot({ path: testInfo.outputPath('workspace-access-mobile.png'), fullPage: true });
@@ -83,10 +92,42 @@ test('owners add collaborators and removal cuts off established editing connecti
     await expect(b.getByTestId('connection-status')).toHaveText('Synced to local server');
     await b.getByRole('textbox', { name: 'Code editor' }).fill('collaborator edit');
     await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('collaborator edit');
+    await dialog.getByRole('button', { name: 'Close access' }).click();
+    await a.getByRole('button', { name: 'Show explorer' }).click();
+    // Creating a starter is one durable tree+document update visible to both peers.
+    await a.getByRole('button', { name: 'New project', exact: true }).click();
+    const projectDialog = a.getByRole('dialog', { name: 'New project', exact: true });
+    await projectDialog.getByRole('textbox', { name: 'Project folder' }).fill('team-react');
+    await projectDialog.getByRole('button', { name: 'Create project' }).click();
+    await expect(projectDialog).not.toBeVisible();
+    await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('collaborator edit');
+    await expect(b.getByRole('button', { name: 'Folder team-react', exact: true })).toBeVisible();
+    await b.getByRole('button', { name: 'Folder team-react', exact: true }).click();
+    await b.getByRole('button', { name: 'Folder team-react/src', exact: true }).click();
+    await b.getByRole('button', { name: 'Open team-react/src/App.tsx', exact: true }).click();
+    await expect(b.getByRole('textbox', { name: 'Code editor' })).toHaveValue(/Hello from CodeRoom!/);
+    const projectRoute = `${api}/api/workspaces/${room}/projects`;
+    const tree = await (await owner.request.get(`${api}/api/workspaces/${room}/files`, { headers })).json();
+    expect((await owner.request.post(projectRoute, { headers, data: { version: tree.version, kind: 'react', folder: 'team-react' } })).status()).toBe(400);
+    expect((await owner.request.post(projectRoute, { headers, data: { version: tree.version - 1, kind: 'node', folder: 'stale' } })).status()).toBe(409);
+    const anonymous = await browser.newContext();
+    try { expect((await anonymous.request.post(projectRoute, { headers, data: { version: tree.version, kind: 'node', folder: 'stolen' } })).status()).toBe(401); }
+    finally { await anonymous.close(); }
+    await b.getByRole('button', { name: 'New project', exact: true }).click();
+    const memberProjectDialog = b.getByRole('dialog', { name: 'New project', exact: true });
+    await memberProjectDialog.getByRole('combobox', { name: 'Project type' }).selectOption('node');
+    await memberProjectDialog.getByRole('textbox', { name: 'Project folder' }).fill('team-node');
+    await memberProjectDialog.getByRole('button', { name: 'Create project' }).click();
+    await expect(memberProjectDialog).not.toBeVisible();
+    await expect(a.getByRole('button', { name: 'Folder team-node', exact: true })).toBeVisible();
+    await a.reload();
+    await expect(a.getByRole('button', { name: 'Folder team-react', exact: true })).toBeVisible();
+    await expect(a.getByRole('button', { name: 'Folder team-node', exact: true })).toBeVisible();
     expect((await collaborator.request.post(`${api}/api/workspaces/${room}/name`, { headers, data: { version: 0, name: 'not owner' } })).status()).toBe(404);
     expect((await collaborator.request.post(`${api}/api/workspaces/${room}/members/remove`, { headers, data: { userId: person.user.id } })).status()).toBe(404);
     await b.getByRole('button', { name: 'Quick open file', exact: true }).click();
-    await expect(b.getByRole('dialog', { name: 'Quick open file' }).getByRole('option')).toContainText('main.ts');
+    await expect(b.getByRole('dialog', { name: 'Quick open file' }).getByRole('option').filter({ hasText: 'main.ts' }).first()).toContainText('main.ts');
+    await a.getByRole('button', { name: 'Manage access', exact: true }).click();
     await dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true }).click();
     await expect(b.getByTestId('connection-status')).toContainText('rejected', { timeout: 10000 });
     expect((await collaborator.request.get(`${api}/api/workspaces/${room}/files`, { headers })).status()).toBe(404);

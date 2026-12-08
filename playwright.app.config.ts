@@ -1,0 +1,10 @@
+import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+export default defineConfig({
+  testDir: './tests/app-browser', workers: 1, forbidOnly: !!process.env.CI, retries: process.env.CI ? 1 : 0, reporter: 'list', timeout: 120000,
+  use: { baseURL: 'http://127.0.0.1:5187', trace: 'retain-on-failure' }, projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: [
+    { command: 'npm run dev:web -- --port 5187 --bypass-lock', url: 'http://127.0.0.1:5187', env: { VITE_COLLABORATION_URL: 'ws://127.0.0.1:23147' }, reuseExistingServer: false },
+    { command: 'npm run dev:sync', url: 'http://127.0.0.1:23147', env: { COLLABORATION_PORT: '23147', COLLABORATION_WEB_PORT: '5187', WORKSPACE_DATA_DIR: `work/app-browser-${randomUUID()}`, COLLABORATION_TEST_LEGACY: '0' }, reuseExistingServer: false },
+  ],
+});

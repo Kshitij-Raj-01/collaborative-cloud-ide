@@ -78,3 +78,50 @@ test('removal, connection failure and logout clear displayed source-control data
     expect((await owner.request.post(`${api}/api/auth/logout`, { headers, data: {} })).status()).toBe(200); await expect(ownerDialog.locator('.git-history li')).toHaveCount(0);
   } finally { await owner.close(); await member.close(); }
 });
+
+test('owner connects GitHub and publishes a committed project through the source-control UI', async ({ browser }) => {
+  const owner = await browser.newContext();
+  try {
+    await register(owner);
+    const projectId = crypto.randomUUID(); const fileId = crypto.randomUUID();
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: [
+      { id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false },
+      { id: projectId, parentId: null, name: 'my-app', kind: 'folder', deleted: false },
+      { id: fileId, parentId: projectId, name: 'index.js', kind: 'file', deleted: false },
+    ], contents: { main: 'hello', [fileId]: 'console.log("project");' } } });
+    expect(created.status()).toBe(201); const room = (await created.json()).room as string;
+    expect((await owner.request.get(`${api}/api/github/connection`, { headers })).status()).toBe(200);
+    expect((await owner.request.get(`${api}/api/github/connection`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
+    expect((await owner.request.post(`${api}/api/github/oauth/start`, { headers, data: { room } })).status()).toBe(503);
+    expect((await owner.request.get(`${api}/api/github/oauth/callback?state=invalid`)).status()).toBe(400);
+    const page = await owner.newPage();
+    const cors = { 'Access-Control-Allow-Origin': 'http://127.0.0.1:5182', 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    let connected = false; let published: any = null;
+    await page.route('**/api/github/**', async route => {
+      if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/github/oauth/start') { expect(route.request().postDataJSON()).toEqual({ room }); connected = true; }
+      const body = path === '/api/github/oauth/start' ? { url: `http://127.0.0.1:5182/?room=${room}&github=connected` } : path === '/api/github/repositories' ? { repositories: [{ fullName: 'student/demo', defaultBranch: 'main' }] } : { connection: connected ? { login: 'student', id: 7 } : null, configured: true, installationUrl: 'https://github.com/apps/coderoom-test/installations/new' };
+      await route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.route('**/api/workspaces/*/github/publish', async route => {
+      if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
+      published = route.request().postDataJSON();
+      await route.fulfill({ status: 201, headers: cors, contentType: 'application/json', body: JSON.stringify({ publication: { branch: 'coderoom/test-branch', sha: 'a'.repeat(40), url: 'https://github.com/student/demo/tree/coderoom%2Ftest-branch' } }) });
+    });
+    await page.goto(`/?room=${room}`); await page.getByRole('button', { name: 'Source control', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace source control' });
+    await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Initial project');
+    await dialog.getByRole('button', { name: 'Commit saved changes' }).click();
+    await expect(dialog.getByText('No saved source changes.')).toBeVisible();
+    expect((await owner.request.post(`${api}/api/workspaces/${room}/github/publish`, { headers, data: { repository: 'student/demo', projectId } })).status()).toBe(409);
+    await dialog.getByRole('button', { name: 'Connect with GitHub' }).click();
+    await expect(page).toHaveURL(new RegExp(`room=${room}`));
+    await expect(dialog.getByText('Connected as')).toBeVisible();
+    await dialog.getByLabel('Project folder to publish').selectOption(projectId);
+    await expect(dialog.getByLabel('GitHub repository')).toHaveValue('student/demo');
+    await dialog.getByRole('button', { name: 'Push committed project to GitHub' }).click();
+    await expect(dialog.getByRole('link', { name: 'coderoom/test-branch on GitHub' })).toBeVisible();
+    expect(published).toEqual({ repository: 'student/demo', projectId });
+  } finally { await owner.close(); }
+});

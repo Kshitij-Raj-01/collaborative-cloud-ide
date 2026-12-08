@@ -10,12 +10,21 @@ import { RunManager } from './runs';
 import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
+import { GithubPublisher } from './github';
+import { GithubOAuth } from './github-oauth';
+import { githubCallbackRequest, githubRequest } from './github-http';
 import { searchRequest } from './search-http';
 import { previewRequest } from './preview-http';
 import { EnvironmentManager } from './environments';
 import { environmentRequest } from './environment-http';
 import { CommandManager } from './commands';
 import { commandRequest } from './command-http';
+import { AppManager } from './app-manager';
+import { appRequest } from './app-http';
+import { AgentBridge } from './agent-bridge';
+import { agentMcpRequest, agentRequest } from './agent-http';
+import { ChatGptConnection } from './chatgpt';
+import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -33,11 +42,20 @@ if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mo
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
 const runs = new RunManager(storage.directory);
 const workspaceGit = new WorkspaceGit(storage.directory);
+const github = new GithubPublisher();
+const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG);
+const chatgpt = identities ? new ChatGptConnection(storage.directory, port, webPort) : undefined;
 const environments = new EnvironmentManager(storage.directory);
 const commands = new CommandManager(storage.directory, environments);
+const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
+let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
+  if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
+  if (filter.sessionHash) github.disconnect(filter.sessionHash);
+  if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);
+  if (filter.sessionHash) chatgpt?.disconnect(filter.sessionHash);
   runs.revoke(filter);
   environments.revoke(filter);
   commands.revoke(filter);
@@ -74,6 +92,10 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
+      if (await agentMcpRequest(request, response, agentBridge, port)) throw null;
+      if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
+      if (await chatgptCallbackRequest(request, response, identities, chatgpt)) throw null;
       if (await identityRequest(request, response, identities, origins, revoke)) throw null;
       if (!(request.url ?? '').startsWith('/api/')) return;
       if (storageFailed) {
@@ -83,7 +105,11 @@ const server = new Server<Context>({
       if (await runRequest(request, response, workspaces, runs, identities)) throw null;
       if (await environmentRequest(request, response, workspaces, environments, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (await commandRequest(request, response, commands, identities)) throw null;
+      if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
+      if (await githubRequest(request, response, workspaces, workspaceGit, identities, github, githubOAuth)) throw null;
+      if (await agentRequest(request, response, identities, agentBridge)) throw null;
+      if (await chatgptRequest(request, response, identities, chatgpt, agentBridge)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
@@ -130,11 +156,13 @@ const server = new Server<Context>({
 await server.listen();
 const expiry = setInterval(() => {
   if (!identities) return;
+  github.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
+  githubOAuth.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
   runs.checkAccess();
   for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
 }, 5000);
 expiry.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { void commands.shutdown().then(() => Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { apps?.shutdown(); void commands.shutdown().then(() => Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
 }

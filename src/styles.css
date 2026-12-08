@@ -213,6 +213,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .account-card .account-migration { padding: 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); }
 .account-email { overflow-wrap: anywhere; font-size: 12px; }
 .library-list strong { overflow-wrap: anywhere; }
+.library-list small { overflow-wrap: anywhere; }
 .access-tabs { display: flex; gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .access-tabs [aria-pressed=true] { color: var(--accent); border-bottom: 2px solid var(--accent); }
 .invitation-copy { padding: 12px; border: 1px solid var(--border); border-radius: 5px; margin-top: 14px; }
@@ -235,12 +236,28 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 @media (prefers-color-scheme: light) { .run-output .run-stderr { color: #a82424; } }
 
 .source-control { width: min(900px, calc(100vw - 24px)); }
+.chatgpt-coding { padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.chatgpt-coding label { display: block; margin: 12px 0; }
+.chatgpt-coding select, .chatgpt-coding textarea, .chatgpt-coding input { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 9px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
+.chatgpt-coding textarea { min-height: 88px; resize: vertical; }
+.chatgpt-answer { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); }
+.chatgpt-answer h4 { margin: 0 0 8px; }
+.chatgpt-answer div { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.chatgpt-context { min-width: 0; margin: 12px 0; border: 1px solid var(--border); border-radius: 4px; }
+.chatgpt-context > div { max-height: 150px; overflow: auto; }
+.chatgpt-context label { display: flex; align-items: center; gap: 8px; margin: 4px 0; overflow-wrap: anywhere; }
+.chatgpt-context input[type="checkbox"] { flex: none; width: auto; margin: 0; }
 .source-control h3 { font-size: 14px; margin-top: 20px; }
 .git-changes, .git-history { padding-left: 20px; font-size: 12px; }
 .git-changes li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .git-changes li>span { color: var(--muted); min-width: 60px; }
 .git-changes button { text-align: left; overflow-wrap: anywhere; min-width: 0; }
 .git-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; font-size: 12px; }
+.agent-proposal { min-width: 0; margin: 16px 0; padding: 14px; border: 1px solid var(--border); border-radius: 6px; }
+.agent-proposal h4 { margin: 0 0 8px; }
+.agent-proposal details { margin: 12px 0; }
+.agent-proposal summary { cursor: pointer; }
+.agent-proposal .git-comparison { margin-top: 10px; }
 .git-comparison pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--border); background: var(--bg); }
 .git-history li { padding: 8px 0; overflow-wrap: anywhere; }
 .git-history time { display: block; color: var(--muted); margin-top: 4px; }
@@ -264,6 +281,8 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .workspace-commands textarea { display: block; width: 100%; box-sizing: border-box; padding: 9px; margin-top: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; resize: vertical; font: 12px/1.5 ui-monospace, monospace; }
 .command-output { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
 .command-output .run-details code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-diagnostics { display: grid; gap: 6px; padding: 12px; border-top: 1px solid var(--border); }
+.command-diagnostics .text-button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 
 .runtime-metadata { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
 .runtime-metadata summary { cursor: pointer; font-size: 12px; color: var(--muted); }
@@ -375,3 +394,4 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 
 .json-diagnostic { padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px; overflow-wrap: anywhere; }
 .json-diagnostic p { margin: 4px 0; }
+.app-preview-frame { display: block; width: 100%; height: min(55vh, 500px); border: 1px solid var(--border, #38465c); margin-top: 12px; background: #fff; }

@@ -1,0 +1,7 @@
+# Guard source sent to ChatGPT
+
+Before a ChatGPT edit, new-file or explanation request, CodeRoom scans the user prompt, the open file and every selected related file. It blocks common credential paths such as `.env`, `.npmrc`, private-key files, and service-account JSON files. It also blocks recognizable private-key headers and common AWS, GitHub, OpenAI and Slack credential formats in source or prompt text. The server runs this check before obtaining a model token or charging CodeRoom's request allowance. Errors identify the affected path without repeating the matched credential value. Users can remove the credential from the selected source or choose another file.
+
+This is a high-confidence pattern guard, not a complete secret detector. It cannot recognize arbitrary passwords, custom tokens, encoded secrets, or sensitive business data. The model still receives any source the user selects that passes these checks. The browser panel states that selected source leaves the local CodeRoom server. Do not treat the guard as permission to send confidential material to an external model.
+
+The scanner is in `server/ai-secret-guard.ts` and is called for all three in-app ChatGPT tasks. Unit cases check blocked paths and token shapes, message redaction, and a normal `process.env.API_KEY` reference. The ChatGPT integration test checks that a prompt containing a recognizable token is rejected before any provider request or allowance use. Live provider sign-in remains a separate manual acceptance check.

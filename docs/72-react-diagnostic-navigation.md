@@ -1,0 +1,7 @@
+# Open React and Node errors from the shared command output
+
+After **Run project**, select **Check project** for a React + TypeScript project. When TypeScript reports an error, the shared command output shows **Open diagnostic** buttons. Selecting one closes Runtime, opens the project file and places the caret at the reported line and column. Owners and members can navigate; only owners can run the check. The output can be reviewed later through command history.
+
+`src/workspace/project-check.ts` builds the same fixed React check command used by the server and the diagnostic parser. `src/workspace/diagnostics.ts` recognizes at most 20 TypeScript errors from that exact command and validates each relative path. `CommandPanel.tsx` renders navigation controls; `Workbench.tsx` resolves the current project path to a live file ID; `App.tsx` maps the one-based location to the native editor caret. The parser never runs code, and an output path cannot open an arbitrary file outside the selected project.
+
+A diagnostic refers to code at check time. The source may have changed before it is selected; the button opens the current file position and reports a stale location if the line no longer exists. React/Vite can still render code with a TypeScript type error because preview transformation and `tsc --noEmit` are separate operations. Node `--check` syntax errors now use the same navigation path when the output names the checked entry file and contains a caret plus `SyntaxError` message.

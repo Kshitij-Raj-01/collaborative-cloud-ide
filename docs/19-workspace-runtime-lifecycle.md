@@ -2,6 +2,8 @@
 
 Date: 2026-12-02. This slice supplies owner-controlled start/stop, real Node readiness, persistent lifecycle records and source snapshots. It prepares the runtime for later terminal and application-server integration; the primary process remains an idle Node health anchor. Non-interactive child commands are now connected through the [command feature](20-workspace-commands.md).
 
+Update 2026-12-07: Node/Python profiles, a bounded interactive terminal, React/Node app previews, cached npm registry dependencies and saved-code live reload have since been added. See [the app dependency and live reload guide](63-app-dependencies-and-live-reload.md) for the current workflow. The original slice description below remains as its historical design record.
+
 ## Try it
 
 Start Docker Desktop, prepare the image once with `npm run runtime:setup`, then run `npm run dev`. Sign in and open a shared workspace. Choose **Runtime** beside Source control, then **Start environment**. Its status changes from starting to ready only after Docker reports the Node health check as healthy. Members can inspect the same status; only the owner sees start/stop controls.
