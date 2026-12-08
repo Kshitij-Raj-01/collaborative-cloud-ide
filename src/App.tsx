@@ -23,6 +23,8 @@ import { GoToLine } from './editor/GoToLine';
 import { revealCaret } from './editor/reveal-caret';
 import { WorkspaceSearch } from './workspace/WorkspaceSearch';
 import { sourceDigest, type SearchMatch, type SearchResults, type SearchReveal } from './workspace/search';
+import type { DiagnosticLocation } from './workspace/diagnostics';
+import { linePosition } from './editor/navigation';
 import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
@@ -35,12 +37,13 @@ function selectionOf(input: HTMLTextAreaElement): Selection {
 type Props = {
   initial: FileBuffer & { invalid: boolean }; room: string | null; file: Entry | null; path: string;
   search: (query: string, signal: AbortSignal, options?: FindOptions) => Promise<SearchResults>; searchReveal: SearchReveal | null; onSearchOpen: (match: SearchMatch) => void; onSearchRevealHandled: (id: string) => void;
+  locationReveal: DiagnosticLocation | null; onLocationRevealHandled: (id: string) => void;
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
   workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
   const model = initial.model;
   const autoPairs=useMemo(()=>new AutoPairTracker(model),[model]);
 
@@ -111,6 +114,19 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     }).catch(() => { if (active) { setError('Could not verify this search result. Search again.'); onSearchRevealHandled(request.requestId); } });
     return () => { active = false; };
   }, [searchReveal, model, ready, composingUI, connection]);
+
+  useEffect(() => {
+    if (!locationReveal || locationReveal.fileId !== file?.id || !ready || composingUI || initial.invalid || connection === 'rejected') return;
+    try {
+      const position = linePosition(model.value, `${locationReveal.line}:${locationReveal.column}`);
+      if (textarea.current) {
+        setError(''); model.breakHistory(); textarea.current.focus();
+        restoreSelection({ start: position.offset, end: position.offset }); revealCaret(textarea.current, position.offset);
+        if (numbers.current) numbers.current.scrollTop = textarea.current.scrollTop;
+      }
+    } catch { setError('This diagnostic location is stale. Run Check project again.'); }
+    onLocationRevealHandled(locationReveal.requestId);
+  }, [locationReveal, model, ready, composingUI, connection]);
 
   const history = (kind: 'undo' | 'redo') => {
     if (composing.current) return;

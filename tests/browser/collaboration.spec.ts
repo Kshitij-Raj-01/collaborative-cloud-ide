@@ -45,6 +45,32 @@ test('two independent browsers synchronize edits and undo only their own changes
   } finally { await aContext.close(); await bContext.close(); }
 });
 
+test('three browsers converge across 100 edits and record local visibility latency', async ({ browser }, testInfo) => {
+  test.setTimeout(120000);
+  const contexts = await Promise.all(Array.from({ length: 3 }, () => browser.newContext()));
+  try {
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    const room = roomName();
+    await Promise.all(pages.map(page => page.goto(`/?room=${room}`)));
+    await Promise.all(pages.map(page => synced(page)));
+    const samples: number[] = [];
+    for (let index = 0; index < 100; index++) {
+      const writer = index % pages.length;
+      const value = `revision-${String(index).padStart(3, '0')}`;
+      const started = performance.now();
+      await editor(pages[writer]).fill(value);
+      await Promise.all(pages.filter((_, position) => position !== writer).map(page => expect(editor(page)).toHaveValue(value, { timeout: 5000 })));
+      samples.push(performance.now() - started);
+    }
+    const sorted = [...samples].sort((a, b) => a - b);
+    const metrics = { users: 3, edits: samples.length, p50Ms: Math.round(sorted[49]), p95Ms: Math.round(sorted[94]), maxMs: Math.round(sorted[99]), measurement: 'Browser action start to both other editors displaying the same value on this test host; includes Playwright and UI polling.' };
+    await testInfo.attach('collaboration-capacity.json', { body: Buffer.from(JSON.stringify(metrics, null, 2)), contentType: 'application/json' });
+    console.log(`Collaboration capacity: ${JSON.stringify(metrics)}`);
+    await pages[2].reload(); await synced(pages[2]);
+    await expect(editor(pages[2])).toHaveValue('revision-099');
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
 test('different rooms remain isolated and a refresh does not re-seed duplicate text', async ({ browser }) => {
   const { a, b, aContext, bContext, room } = await pair(browser);
   try {

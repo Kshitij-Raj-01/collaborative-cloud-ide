@@ -4,6 +4,7 @@ import { AccessError, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import type { EnvironmentManager } from './environments';
 import { workspaceSources } from '../src/workspace/source';
+import { reactCheckCommand, nodeCheckCommand } from '../src/workspace/project-check';
 import { AppDocker } from './app-docker';
 
 type AppAsset = { status: number; type: string; body: Buffer };
@@ -52,11 +53,10 @@ export class AppManager {
     if (!packageFile) throw new AccessError('This folder has no package.json.', 400);
     let manifest: any;
     try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(packageFile.data)); } catch { throw new AccessError('Invalid package.json.', 400); }
-    const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return { runtime: 'react', checkCommand: `cd ${quote(`/workspace/${folder.name}`)} && tsc --noEmit --project tsconfig.json` };
+    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return { runtime: 'react', checkCommand: reactCheckCommand(folder.name) };
     const start = manifest?.scripts?.start;
     const match = typeof start === 'string' && /^node ([A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs))$/.exec(start);
-    if (match && !match[1].split('/').some(part => part === '.' || part === '..') && sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) return { runtime: 'node', checkCommand: `node --check ${quote(`/workspace/${folder.name}/${match[1]}`)}` };
+    if (match && !match[1].split('/').some(part => part === '.' || part === '..') && sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) return { runtime: 'node', checkCommand: nodeCheckCommand(folder.name, match[1]) };
     throw new AccessError('Use a React starter or a Node project with a direct node start script.', 400);
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {

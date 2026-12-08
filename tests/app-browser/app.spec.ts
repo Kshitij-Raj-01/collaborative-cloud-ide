@@ -87,6 +87,13 @@ test('Check project reports a React type error even when its preview renders', a
     await expect(dialog.getByTestId('command-status')).toContainText('failed · Exit', { timeout: 20000 });
     await expect(dialog.getByLabel('Command standard output', { exact: true })).toContainText('TS2322');
     await expect(dialog.locator('.command-output code')).toContainText("react'\\''s-check");
+    const diagnostic = dialog.getByRole('button', { name: /Open diagnostic src\/App\.tsx:\d+:\d+ TS2322/ });
+    await expect(diagnostic).toBeVisible();
+    await diagnostic.click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('tab', { name: "react's-check/src/App.tsx" })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('textbox', { name: 'Code editor', exact: true })).toHaveValue(/const answer: number = "wrong"/);
+    expect(await page.getByRole('textbox', { name: 'Code editor', exact: true }).evaluate((input: HTMLTextAreaElement) => input.selectionStart)).toBeGreaterThan(0);
   } finally {
     if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Test service cleans up. */ }
     await owner.close();

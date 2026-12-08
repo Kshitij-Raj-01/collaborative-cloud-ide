@@ -18,3 +18,5 @@ sequenceDiagram
 `server/app-manager.ts` derives the check from the saved project, not a browser-supplied script. It quotes the validated folder and Node entry for the container shell. `src/workspace/CommandPanel.tsx` sends the check through the existing finite command path, keeping its retry ID, 10-second timeout, output cap, owner permission, and history behavior. The check does not write build artifacts or install packages.
 
 The fixed React image now includes the starter's pinned `@types/react` and `@types/react-dom` packages; without them TypeScript reported missing JSX declarations even for a valid starter. Tests verify passing React and Node checks, plus a React type error that Vite can render but TypeScript rejects. A quick check is not a production build or a complete test suite. For larger projects, use exported source and the normal project toolchain.
+
+React TypeScript errors now have [clickable file and line navigation](72-react-diagnostic-navigation.md) in shared command output.

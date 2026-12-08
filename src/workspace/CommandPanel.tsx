@@ -3,11 +3,12 @@ import { runInput, RUN_INPUT_BYTES } from './run';
 import { apiBase } from '../account/client';
 import { commandActive, type CommandView, type CommandSummary } from './command';
 import type { EnvironmentView } from './environment';
+import { reactDiagnostics } from './diagnostics';
 
 const InteractiveTerminal=lazy(()=>import('./InteractiveTerminal'));
 type State = { inputReady?:boolean; command: CommandView | null; history: CommandSummary[]; owner: boolean; recovering: boolean; recoveryError: string };
 type Pending = { interactive:boolean; stdin: string; command: string; generation: string; requestId: string };
-export function CommandPanel({ room, environment, owner, projects }: { room: string; environment: EnvironmentView | null; owner: boolean; projects: { id: string; name: string }[] }) {
+export function CommandPanel({ room, environment, owner, projects, onDiagnostic }: { room: string; environment: EnvironmentView | null; owner: boolean; projects: { id: string; name: string }[]; onDiagnostic: (projectId: string, path: string, line: number, column: number) => void }) {
   const [state, setState] = useState<State | null>(null); const [text, setText] = useState(''); const [busy, setBusy] = useState(false);
   const [interactive,setInteractive]=useState(false);
   const [projectId,setProjectId]=useState(''); const [checking,setChecking]=useState(false);
@@ -62,6 +63,7 @@ export function CommandPanel({ room, environment, owner, projects }: { room: str
   const latest = state?.command; const active = !!latest && commandActive(latest.status);
   const reviewing = !!selectedId && selectedKnown && !selectedIsLatest;
   const command = reviewing ? (reviewed?.id === selectedId ? reviewed : null) : latest; const canRun = owner && state?.owner && environment?.status === 'ready' && !state.recovering && !state.recoveryError;
+  const diagnostics = command?.status === 'failed' ? reactDiagnostics(command.command, `${command.stdout}\n${command.stderr}`, projects) : [];
   const checkProject = async () => {
     if (!canRun || active || busy || retry || checking || !projectId) return;
     setChecking(true); setError('');
@@ -102,6 +104,7 @@ export function CommandPanel({ room, environment, owner, projects }: { room: str
     {command && <div className="run-output command-output"><div className="run-details"><code>{command.command}</code><p>{command.writable ? 'Base snapshot' : 'Snapshot'} {command.sourceHash.slice(0, 12)} · {new Date(command.createdAt).toLocaleString()}</p></div>
       {command.interactive&&<Suspense fallback={<p>Loading terminal...</p>}><InteractiveTerminal key={command.id} room={room} command={command} canInput={!!state?.inputReady&&command.status==='running'&&command.id===latest?.id&&!busy&&!retry}/></Suspense>}
       {command.stdout && <pre aria-label="Command standard output">{command.stdout}</pre>}{command.stderr && <pre className="run-stderr" aria-label="Command standard error">{command.stderr}</pre>}
+      {!!diagnostics.length && <div className="command-diagnostics"><strong>React type errors</strong><p className="library-description">Select an error to open its current file and line. The source may have changed since this check.</p>{diagnostics.map((item, index) => <button className="text-button" type="button" key={`${item.path}:${item.line}:${item.column}:${index}`} onClick={() => onDiagnostic(item.projectId, item.path, item.line, item.column)}>Open diagnostic {item.path}:{item.line}:{item.column} {item.code} — {item.message}</button>)}</div>}
       {command.error && <p role="alert" className="file-error">{command.error}</p>}
       {!command.stdout && !command.stderr && !command.error && <p>{commandActive(command.status) ? 'Waiting for output...' : 'No output.'}</p>}
     </div>}

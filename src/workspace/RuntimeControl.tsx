@@ -7,7 +7,7 @@ import { AppPanel } from './AppPanel';
 
 type State = { environment: EnvironmentView | null; owner: boolean; recovering: boolean; recoveryError: string };
 type Operation = { action: 'start' | 'stop' | 'resume'; requestId: string; generation?: string; runtime?: EnvironmentRuntime; writable?: boolean };
-function RuntimeView({ room, enabled, projects }: { room: string; enabled: boolean; projects: { id: string; name: string }[] }) {
+function RuntimeView({ room, enabled, projects, onDiagnostic }: { room: string; enabled: boolean; projects: { id: string; name: string }[]; onDiagnostic: (projectId: string, path: string, line: number, column: number) => void }) {
   const [state, setState] = useState<State | null>(null); const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState('');
   const [writable, setWritable] = useState(false);
   const [runtime, setRuntime] = useState<EnvironmentRuntime>('node');
@@ -59,7 +59,7 @@ function RuntimeView({ room, enabled, projects }: { room: string; enabled: boole
       {pending && !busy && <button className="text-button" onClick={() => void submit(pending)}>Retry runtime request</button>}
     </div> : state && <p>Only the owner can start or stop the environment.</p>}
     {environment?.error && <p role="status">{environment.error}</p>}
-    {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} projects={projects} />}
+    {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} projects={projects} onDiagnostic={onDiagnostic} />}
     {state && <AppPanel room={room} environment={environment ?? null} projects={projects} enabled={enabled} />}
     <details className="runtime-metadata"><summary>Environment details and limits</summary>
       {environment && <dl className="runtime-details"><dt>Runtime</dt><dd>{environmentProfile(environment.runtime).label}</dd><dt>Saved files</dt><dd>{environment.fileCount}</dd>{environment.resumedFrom&&<><dt>Resumed from</dt><dd><code>{environment.resumedFrom}</code></dd></>}<dt>Base source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}
@@ -67,12 +67,12 @@ function RuntimeView({ room, enabled, projects }: { room: string; enabled: boole
     </details>
   </>;
 }
-export function RuntimeControl({ room, enabled, projects }: { room: string; enabled: boolean; projects: { id: string; name: string }[] }) {
+export function RuntimeControl({ room, enabled, projects, onDiagnostic }: { room: string; enabled: boolean; projects: { id: string; name: string }[]; onDiagnostic: (projectId: string, path: string, line: number, column: number) => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const [open, setOpen] = useState(false);
   return <><button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>Runtime</button>
     <dialog ref={dialog} className="workspace-library" aria-label="Workspace runtime" onClose={() => setOpen(false)}>
       <div className="library-heading"><h2>Workspace runtime</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close runtime</button></div>
-      {open && <RuntimeView room={room} enabled={enabled} projects={projects} />}
+      {open && <RuntimeView room={room} enabled={enabled} projects={projects} onDiagnostic={(projectId, path, line, column) => { dialog.current?.close(); onDiagnostic(projectId, path, line, column); }} />}
     </dialog>
   </>;
 }
