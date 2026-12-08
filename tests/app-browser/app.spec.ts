@@ -103,6 +103,35 @@ test('Check project reports a React type error even when its preview renders', a
   }
 });
 
+test('Check project opens a Node syntax error in its source file', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    await register(owner);
+    const files = projectTemplate('node').map(item => item.path === 'src/server.js' ? { ...item, text: 'const broken = ;\n' } : item);
+    const project = planProjectImport(initialTree(), { main: '' }, files, 'node-syntax-check');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
+    generation = (await (await owner.request.get(`${api}/api/workspaces/${room}/environment`, { headers })).json()).environment.generation;
+    await expect(dialog.getByText('App: failed')).toBeVisible({ timeout: 45000 });
+    await dialog.getByRole('button', { name: 'Check project', exact: true }).click();
+    await expect(dialog.getByTestId('command-status')).toContainText('failed · Exit', { timeout: 20000 });
+    const diagnostic = dialog.getByRole('button', { name: /Open diagnostic src\/server\.js:1:\d+ SyntaxError/ });
+    await expect(diagnostic).toBeVisible();
+    await diagnostic.click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('tab', { name: 'node-syntax-check/src/server.js' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('textbox', { name: 'Code editor', exact: true })).toHaveValue('const broken = ;\n');
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Test service cleans up. */ }
+    await owner.close();
+  }
+});
+
 test('Run project switches React and Node previews without interrupting an active command', async ({ browser }) => {
   const owner = await browser.newContext(); let room = '';
   try {
