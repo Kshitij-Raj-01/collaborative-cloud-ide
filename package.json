@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "demo:doctor": "node scripts/demo-doctor.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",

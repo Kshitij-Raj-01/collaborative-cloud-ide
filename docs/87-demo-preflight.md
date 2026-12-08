@@ -1,0 +1,7 @@
+# Check local demo prerequisites
+
+Run `npm run demo:doctor` from the repository before starting CodeRoom for a React/Node demonstration. It checks Node.js 24, installed project packages, available development ports, a reachable Docker engine, and the local Node and React runtime images. Add `-- --python` only if the demonstration uses Python. Add `-- --tests` to check Playwright Chromium before automated browser tests; an ordinary browser demo does not need that separate download. The command is read-only: it does not install packages, pull images, start CodeRoom, or change saved workspaces.
+
+Each failed check names a setup action. Typical first-time preparation is `npm ci`, `npm run runtime:setup`, and `npm run runtime:setup -- --react`; automated browser tests also need `npx playwright install chromium`. Docker Desktop must be running for image inspection. The script exits with status 1 if a prerequisite is missing, status 2 for an invalid option, and status 0 when all selected prerequisites are present. After it passes, start the IDE with `npm run dev` and follow the [five-step viva demonstration](73-implemented-architecture-and-viva.md#demonstration-script).
+
+This checks the local machine's prerequisites, not the full application behavior, account sign-in, live collaboration, or an external ChatGPT login. GitHub Actions supplies the automated functional checks; the live provider login remains a manual account-holder check.
