@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { workspaceZip, archiveFilename, EXPORT_MAX_BYTES } from './archive';
+import { workspaceZip, projectZip, archiveFilename, EXPORT_MAX_BYTES } from './archive';
 import { initialTree, type Entry } from './files';
 import { WorkspaceStore } from '../../server/workspaces';
 import * as Y from 'yjs';
@@ -30,6 +30,24 @@ it('supports empty projects and produces safe download filenames independent of 
   expect(Object.keys(unzipSync(workspaceZip({ entries: [], contents: {} })))).toEqual(['workspace/']);
   expect(archiveFilename('../../ Robot\r\n"/ Project')).toBe('coderoom-robot-project.zip');
   expect(archiveFilename('🌍')).toBe('coderoom-workspace.zip');
+});
+
+it('exports one top-level project with its nested files and empty folders', () => {
+  const snapshot = { entries: [
+    { ...file('project', 'react-app'), kind: 'folder' as const },
+    { ...file('src', 'src', 'project'), kind: 'folder' as const },
+    file('app', 'App.tsx', 'src'),
+    { ...file('empty', 'empty', 'project'), kind: 'folder' as const },
+    { ...file('other', 'node-app'), kind: 'folder' as const },
+    file('server', 'server.js', 'other'),
+  ], contents: { app: 'export default 1;', server: 'console.log("other")' } };
+  const { name, bytes } = projectZip(snapshot, 'project');
+  expect(name).toBe('react-app');
+  const zip = unzipSync(bytes);
+  expect(Object.keys(zip).sort()).toEqual(['react-app/', 'react-app/src/', 'react-app/src/App.tsx', 'react-app/empty/'].sort());
+  expect(strFromU8(zip['react-app/src/App.tsx'])).toBe('export default 1;');
+  expect(() => projectZip(snapshot, 'other-missing')).toThrow('top-level');
+  expect(() => projectZip(snapshot, 'src')).toThrow('top-level');
 });
 
 it('reads the authoritative Yjs state of unopened shared files without changing identity or history', () => {

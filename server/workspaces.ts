@@ -6,7 +6,7 @@ import { WorkspaceStorage, type WorkspaceRecord } from './storage';
 import { SHARE_MAX_BYTES, validateSnapshot } from '../src/workspace/snapshot';
 import { validateWorkspaceName, type WorkspaceMetadata, type WorkspaceSummary } from '../src/workspace/catalog';
 import type { Identity, IdentityStore } from './identity';
-import { workspaceZip, archiveFilename } from '../src/workspace/archive';
+import { workspaceZip, projectZip, archiveFilename } from '../src/workspace/archive';
 import { findReplacement } from '../src/editor/document';
 import type { WorkspaceSnapshot } from '../src/workspace/snapshot';
 import { planProjectImport } from '../src/workspace/import';
@@ -185,9 +185,12 @@ export async function workspaceRequest(
     if (naming) access?.identities.require(naming[1], access.actor.id, true);
     if (exporting) {
       if (request.method !== 'GET') { response.writeHead(405).end(); return true; }
-      const bytes = workspaceZip(store.exportSnapshot(room!));
+      const projectId = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('projectId');
+      const snapshot = store.exportSnapshot(room!);
+      const archive = projectId === null ? null : projectZip(snapshot, projectId);
+      const bytes = archive?.bytes ?? workspaceZip(snapshot);
       response.setHeader('Content-Type', 'application/zip');
-      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(store.summary(room!).name)}"`);
+      response.setHeader('Content-Disposition', `attachment; filename="${archiveFilename(archive?.name ?? store.summary(room!).name)}"`);
       response.setHeader('Content-Length', bytes.length);
       response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
       response.end(Buffer.from(bytes)); return true;

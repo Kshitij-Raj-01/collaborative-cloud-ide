@@ -53,3 +53,37 @@ test('members download current server files including unopened and renamed files
     await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('latest shared edit');
   } finally { await owner.close(); await member.close(); await outsider.close(); }
 });
+
+test('members download only the selected project; invalid selection and revoked access fail', async ({ browser }) => {
+  const owner = await browser.newContext(); const member = await browser.newContext(); const outsider = await browser.newContext();
+  try {
+    await register(owner); const person = await register(member); await register(outsider);
+    const react = crypto.randomUUID(), node = crypto.randomUUID(), component = crypto.randomUUID(), server = crypto.randomUUID(), reactPackage = crypto.randomUUID(), nodePackage = crypto.randomUUID();
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: [
+      { id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false },
+      { id: react, parentId: null, name: 'react-app', kind: 'folder', deleted: false },
+      { id: reactPackage, parentId: react, name: 'package.json', kind: 'file', deleted: false },
+      { id: component, parentId: react, name: 'App.tsx', kind: 'file', deleted: false },
+      { id: node, parentId: null, name: 'node-app', kind: 'folder', deleted: false },
+      { id: nodePackage, parentId: node, name: 'package.json', kind: 'file', deleted: false },
+      { id: server, parentId: node, name: 'server.js', kind: 'file', deleted: false },
+    ], contents: { main: '', [reactPackage]: '{"name":"react-app"}', [nodePackage]: '{"name":"node-app"}', [component]: 'export default "React";', [server]: 'console.log("Node")' } } });
+    expect(created.status()).toBe(201); const room = (await created.json()).room;
+    const route = `${api}/api/workspaces/${room}`;
+    expect((await owner.request.post(`${route}/members`, { headers, data: { email: person.email } })).status()).toBe(200);
+    const page = await member.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('combobox', { name: 'App project folder' }).selectOption(react);
+    const pending = page.waitForEvent('download'); await dialog.getByRole('button', { name: 'Download project ZIP' }).click();
+    const download = await pending; expect(download.suggestedFilename()).toBe('coderoom-react-app.zip');
+    const zip = unzipSync(readFileSync((await download.path())!));
+    expect(Object.keys(zip).sort()).toEqual(['react-app/', 'react-app/App.tsx', 'react-app/package.json'].sort());
+    expect(strFromU8(zip['react-app/App.tsx'])).toBe('export default "React";');
+    const selected = `${route}/export?projectId=${encodeURIComponent(react)}`;
+    expect((await member.request.get(`${route}/export?projectId=${component}`, { headers })).status()).toBe(400);
+    expect((await outsider.request.get(selected, { headers })).status()).toBe(404);
+    expect((await owner.request.post(`${route}/members/remove`, { headers, data: { userId: person.id } })).status()).toBe(200);
+    expect((await member.request.get(selected, { headers })).status()).toBe(404);
+  } finally { await owner.close(); await member.close(); await outsider.close(); }
+});

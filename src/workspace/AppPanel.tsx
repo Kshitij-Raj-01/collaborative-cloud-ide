@@ -10,6 +10,8 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const [owner, setOwner] = useState(false);
   const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadNotice, setDownloadNotice] = useState('');
   const [error, setError] = useState('');
   const [logs, setLogs] = useState('');
   const launchController = useRef<AbortController | null>(null);
@@ -30,6 +32,21 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
     return () => { controller.abort(); clearInterval(timer); };
   }, [endpoint]);
   useEffect(() => { if (!projects.some(item => item.id === projectId)) setProjectId(projects[0]?.id ?? ''); }, [projects, projectId]);
+  const downloadProject = async () => {
+    if (!projectId || downloading) return;
+    setDownloading(true); setError(''); setDownloadNotice('');
+    try {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/export?projectId=${encodeURIComponent(projectId)}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) { const result = await response.json(); throw new Error(result.error ?? 'Project export failed.'); }
+      if (!response.headers.get('content-type')?.startsWith('application/zip')) throw new Error('The export server is outdated. Restart npm run dev.');
+      const filename = /^attachment; filename="([a-z0-9-]+\.zip)"$/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'coderoom-project.zip';
+      const url = URL.createObjectURL(await response.blob());
+      try { const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); }
+      finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      setDownloadNotice('Downloaded the selected project from saved shared files.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Project export failed.'); }
+    finally { setDownloading(false); }
+  };
   const start = async () => {
     if (!environment || !projectId || busy) return;
     setBusy(true); setError(''); setLogs('');
@@ -138,11 +155,13 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const selectedRunning = ready && app.projectId === projectId;
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder and select Run project to prepare its read-only environment and open the protected preview. Choose another project and select Run project again to switch after current commands finish. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
+    <p className="library-description">Choose a project folder to download its saved source ZIP. Owners can select Run project to prepare a read-only environment and open the protected preview, then switch projects after current commands finish. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
-    {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-      <button className="save-button" disabled={!enabled || busy || !projectId || selectedRunning} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>
-      <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}
+    {!!projects.length && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || downloading}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      {owner && <button className="save-button" disabled={!enabled || busy || !projectId || selectedRunning} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>}
+      {owner && <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button>}
+      <button className="text-button" disabled={!enabled || downloading || !projectId} onClick={() => void downloadProject()}>{downloading ? 'Downloading project...' : 'Download project ZIP'}</button></div>}
+    {downloadNotice && <p role="status">{downloadNotice}</p>}
     {owner && ready && <p>Running: {projects.find(project => project.id === app.projectId)?.name ?? 'project'}</p>}
     {owner && selectedRunning && <button className="text-button" disabled={busy} onClick={() => void restart()}>{busy ? 'Applying saved edits...' : 'Restart with saved edits'}</button>}
     {error && <p role="alert" className="file-error">{error}</p>}
