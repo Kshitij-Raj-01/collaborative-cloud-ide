@@ -21,6 +21,7 @@ export async function commandRequest(request: IncomingMessage, response: ServerR
   if(match[2]==='input'){response.end(JSON.stringify(await commands.input(room,body.commandId,body.messageId,body.data,actor)));return true;}
   if(match[2]==='resize'){await commands.resize(room,body.commandId,body.columns,body.rows,actor);response.end('{}');return true;}
   if (match[2] === 'clear') { commands.clear(room); response.end(JSON.stringify({ command: null })); return true; }
+  if (!match[2]) identities.recordAudit(room, actor, 'command.start_requested', body.requestId);
   const command = match[2] === 'cancel' ? commands.cancel(room, body.commandId) : commands.start(room, body.generation, body.command, body.requestId, actor, authorize, body.stdin, body.interactive);
   response.writeHead(202).end(JSON.stringify({ command })); return true;
 }

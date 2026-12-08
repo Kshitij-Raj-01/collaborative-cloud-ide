@@ -63,6 +63,9 @@ for (const kind of ['react', 'node'] as const) test(`Run project prepares and pr
     await dialog.getByRole('button', { name: 'Check project', exact: true }).click();
     await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0', { timeout: 20000 });
     await expect(dialog.locator('.command-output code')).toContainText(kind === 'react' ? 'tsc --noEmit' : 'node --check');
+    const audit = (await (await owner.request.get(`${base}/audit`, { headers })).json()).events;
+    expect(audit.map((event: { action: string }) => event.action)).toEqual(expect.arrayContaining(['workspace.created', 'environment.start_requested', 'app.start_requested', 'command.start_requested']));
+    expect(JSON.stringify(audit)).not.toContain('tsc --noEmit');
   } finally {
     if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* The test service also cleans up. */ }
     await owner.close();

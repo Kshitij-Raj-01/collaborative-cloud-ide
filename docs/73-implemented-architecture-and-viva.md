@@ -61,6 +61,7 @@ These are local JSON records and in-memory maps, **not SQL tables**.
 | Session | Token hash, user ID, expiry | Sign-in session in `_identity.json`; raw token stays in the HttpOnly cookie. |
 | Workspace access | Room ID, owner, members | Membership in `_identity.json`; consulted on HTTP, document and preview access. |
 | Invitation | Token hash, room, expiry/uses | Limited invitations in `_identity.json`. |
+| Management event | Room, actor ID, action, optional target ID, time, correlation ID | Last 512 local events in `_identity.json`; owner-only activity view. |
 | Workspace | Room ID, name/version, file-tree version, entries | One `<room>.json` record; tree mutations require the expected version. |
 | Document | Stable file ID, base64 encoded Yjs update | Stored inside the same room record; the path lives in the tree. |
 | Runtime/command/run | ID, generation or request ID, actor, status, output/cleanup state | Local manager records used to reconcile jobs and avoid duplicate retries. |
@@ -100,7 +101,7 @@ An anonymous user cannot open a shared workspace. Sign-in uses scrypt password h
 1. Start the local server and sign in as the owner; create a React starter and run it without manually typing install or dev commands.
 2. Invite a second account. Open the same file in two independent browser contexts; edit, show presence, then undo on one side and confirm the other person's text remains.
 3. Run **Check project** with a TypeScript error and open its diagnostic. Show the file and caret selection.
-4. Open the protected app preview as a member; remove that member and show that their next preview or edit access is denied.
+4. Open the protected app preview as a member; remove that member and show that their next preview or edit access is denied. Open **Manage access → Activity** to show the management event without exposing the invite token or source code.
 5. Stop and restart the server, reopen the project and verify the saved file and tree. Explain the connection/process caps and the measured three-user result without claiming internet-scale capacity.
 
 ## Useful code entry points

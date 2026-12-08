@@ -57,3 +57,31 @@ it('rejects duplicate accounts and short passwords without granting another iden
   await identities.register('same@example.test', password());
   await expect(identities.register('SAME@example.test', password())).rejects.toThrow('cannot be registered');
 });
+
+it('records bounded, owner-only management events without passwords, tokens or code', async () => {
+  const { identities, path } = store();
+  const ownerPassword = password();
+  const ownerResult = await identities.register('audit-owner@example.test', ownerPassword);
+  const memberResult = await identities.register('audit-member@example.test', password());
+  const owner = identities.fromCookie(`coderoom_session=${ownerResult.token}`);
+  const member = identities.fromCookie(`coderoom_session=${memberResult.token}`);
+  identities.own('audit-room', owner);
+  identities.add('audit-room', owner, member.email);
+  const invite = identities.invite('audit-room', owner, 1, 1);
+  identities.redeemInvite(member, invite.token); // Existing member does not consume a use or add an event.
+  identities.revokeInvite('audit-room', owner, invite.invitation.id);
+  identities.remove('audit-room', owner, member.id);
+  const requestId = randomUUID();
+  identities.recordAudit('audit-room', owner, 'environment.start_requested', requestId);
+  identities.recordAudit('audit-room', owner, 'environment.start_requested', requestId);
+  expect(() => identities.audit('audit-room', member)).toThrow('access denied');
+  const events = identities.audit('audit-room', owner);
+  expect(events.map(item => item.action)).toEqual(['environment.start_requested', 'member.removed', 'invitation.revoked', 'invitation.created', 'member.added', 'workspace.created']);
+  expect(events[1]).toMatchObject({ actorId: owner.id, targetId: member.id, room: 'audit-room' });
+  expect(events[0].correlationId).toBe(requestId);
+  expect(events.every(item => /^[a-f0-9-]{36}$/.test(item.correlationId))).toBe(true);
+  const saved = readFileSync(path, 'utf8');
+  for (const secret of [ownerPassword, ownerResult.token, invite.token, 'private source']) expect(saved).not.toContain(secret);
+  const restarted = new IdentityStore(path, []);
+  expect(restarted.audit('audit-room', owner)).toEqual(events);
+});

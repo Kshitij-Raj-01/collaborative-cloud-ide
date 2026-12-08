@@ -24,6 +24,7 @@ export async function appRequest(request: IncomingMessage, response: ServerRespo
   authorize();
   if (environments.status(room).environment?.writable) throw new AccessError('Start a read-only environment for app preview. Stop this environment first.', 409);
   environments.bindCommandSession(room, body.generation, actor, authorize);
+  identities.recordAudit(room, actor, 'app.start_requested', body.generation);
   const app = await apps.start(room, body.generation, body.projectId);
   authorize();
   response.end(JSON.stringify({ app })); return true;

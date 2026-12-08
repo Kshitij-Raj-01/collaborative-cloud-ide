@@ -213,6 +213,7 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 .account-card .account-migration { padding: 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); }
 .account-email { overflow-wrap: anywhere; font-size: 12px; }
 .library-list strong { overflow-wrap: anywhere; }
+.library-list small { overflow-wrap: anywhere; }
 .access-tabs { display: flex; gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .access-tabs [aria-pressed=true] { color: var(--accent); border-bottom: 2px solid var(--accent); }
 .invitation-copy { padding: 12px; border: 1px solid var(--border); border-radius: 5px; margin-top: 14px; }

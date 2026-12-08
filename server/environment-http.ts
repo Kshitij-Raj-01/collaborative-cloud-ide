@@ -38,6 +38,7 @@ export async function environmentRequest(request: IncomingMessage, response: Ser
     }
     environments.discard(room, body.generation); response.end(JSON.stringify({ environment: environments.status(room).environment })); return true;
   }
+  if (match[2] === 'start' || match[2] === 'stop' || match[2] === 'resume') identities.recordAudit(room, actor, `environment.${match[2]}_requested`, body.requestId);
   const environment = match[2] === 'resume' ? environments.resume(room,body.generation,body.requestId,actor,authorize) : match[2] === 'start' ? environments.start(room, store.exportSnapshot(room), body.requestId, actor, authorize, body.runtime, body.writable) : environments.stop(room, body.generation, body.requestId, actor.id);
   response.writeHead(202).end(JSON.stringify({ environment })); return true;
 }

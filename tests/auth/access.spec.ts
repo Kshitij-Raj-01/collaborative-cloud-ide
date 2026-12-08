@@ -75,6 +75,14 @@ test('owners add collaborators and removal cuts off established editing connecti
     await dialog.getByRole('textbox', { name: 'Collaborator email' }).fill(person.email);
     await dialog.getByRole('button', { name: 'Add collaborator', exact: true }).click();
     await expect(dialog.getByRole('button', { name: `Remove ${person.email}`, exact: true })).toBeVisible();
+    const activityResponse = await owner.request.get(`${api}/api/workspaces/${room}/audit`, { headers });
+    expect(activityResponse.status()).toBe(200);
+    expect(activityResponse.headers()['cache-control']).toBe('no-store');
+    expect((await activityResponse.json()).events.map((event: { action: string }) => event.action)).toEqual(['member.added', 'workspace.created']);
+    expect((await collaborator.request.get(`${api}/api/workspaces/${room}/audit`, { headers })).status()).toBe(404);
+    await dialog.getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(dialog.getByRole('region', { name: 'Management activity' }).getByText('member added', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Members', exact: true }).click();
     await a.screenshot({ path: testInfo.outputPath('workspace-access.png'), fullPage: true });
     await a.setViewportSize({ width: 390, height: 844 });
     await a.screenshot({ path: testInfo.outputPath('workspace-access-mobile.png'), fullPage: true });

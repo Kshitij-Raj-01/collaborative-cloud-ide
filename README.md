@@ -63,6 +63,8 @@ React type-check errors can open their current project file and line directly fr
 
 For a code-level explanation and viva demonstration, use the [implemented architecture guide](docs/73-implemented-architecture-and-viva.md). It distinguishes the working local design from the earlier proposal.
 
+Workspace owners can review bounded, metadata-only management activity in **Manage access → Activity**. See the [audit and release measurements guide](docs/74-management-audit-and-release-measurements.md).
+
 Node.js 24 is required. Install pinned dependencies and open the local editor:
 
 ```sh

@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { apiBase } from './client';
 import { InvitationManager } from './InvitationManager';
+import { AuditHistory } from './AuditHistory';
 type Member = { id: string; email: string; role: string };
 export function AccessPanel({ room }: { room: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<{ owner: boolean; members: Member[] } | null>(null);
   const [error, setError] = useState(''); const [email, setEmail] = useState(''); const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<'members' | 'invitations'>('members');
+  const [view, setView] = useState<'members' | 'invitations' | 'activity'>('members');
   const request = async (action?: string, body?: unknown) => {
     setBusy(true); setError('');
     try {
@@ -23,9 +24,9 @@ export function AccessPanel({ room }: { room: string }) {
     <dialog className="workspace-library" ref={dialog} aria-label="Workspace access" onClose={() => setView('members')}>
       <div className="library-heading"><h2>Workspace access</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close access</button></div>
       <p className="library-description">Only members can open this workspace. Add an email or create an invitation link to grant collaborator access.</p>
-      {data?.owner && <div className="access-tabs"><button className="text-button" aria-pressed={view === 'members'} onClick={() => setView('members')}>Members</button><button className="text-button" aria-pressed={view === 'invitations'} onClick={() => setView('invitations')}>Invitations</button></div>}
+      {data?.owner && <div className="access-tabs"><button className="text-button" aria-pressed={view === 'members'} onClick={() => setView('members')}>Members</button><button className="text-button" aria-pressed={view === 'invitations'} onClick={() => setView('invitations')}>Invitations</button><button className="text-button" aria-pressed={view === 'activity'} onClick={() => setView('activity')}>Activity</button></div>}
       {error && <p role="alert" className="file-error">{error}</p>}
-      {view === 'invitations' && data?.owner ? <InvitationManager room={room} /> : <>
+      {view === 'invitations' && data?.owner ? <InvitationManager room={room} /> : view === 'activity' && data?.owner ? <AuditHistory room={room} /> : <>
       {data?.owner && <form className="file-form" onSubmit={event => { event.preventDefault(); void request('add', { email }); }}>
         <label>Collaborator email<input type="email" aria-label="Collaborator email" value={email} onChange={event => setEmail(event.target.value)} required disabled={busy} /></label>
         <p className="library-description">Ask your collaborator to create a local account first, then add their email here.</p>

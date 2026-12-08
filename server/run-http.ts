@@ -24,6 +24,7 @@ export async function runRequest(request: IncomingMessage, response: ServerRespo
   if (match[2] === 'clear') { runs.clear(room); response.end(JSON.stringify({ run: null })); return true; }
   if (match[2] === 'stop') { response.end(JSON.stringify({ run: await runs.cancel(room, body.runId) })); return true; }
   const authorize = () => { const current = identities.fromHash(actor.sessionHash); identities.require(room, current.id, true); };
+  identities.recordAudit(room, actor, 'file_run.start_requested', body.requestId);
   const run = runs.start(room, body.fileId, body.requestId, store.exportSnapshot(room), actor, authorize, body.stdin);
   response.writeHead(202).end(JSON.stringify({ run })); return true;
 }

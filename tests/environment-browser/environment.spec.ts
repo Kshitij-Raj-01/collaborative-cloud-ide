@@ -6,6 +6,34 @@ async function read(context: BrowserContext, room: string) { return (await (awai
 async function finished(context: BrowserContext, room: string, status: string) { await expect.poll(async () => (await read(context, room))?.status, { timeout: 25000 }).toBe(status); return read(context, room); }
 async function cleanup(context: BrowserContext, room: string) { try { const value = await read(context, room); if (value && ['starting', 'ready', 'stopping'].includes(value.status)) { await context.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation: value.generation, requestId: crypto.randomUUID() } }); await finished(context, room, 'stopped'); } } catch { /* Server shutdown also reconciles owned environments. */ } }
 
+test('five warm environment launches record time to health', async ({ browser }, testInfo) => {
+  test.skip(process.env.CODEROOM_MEASURE_WARM_START !== '1', 'Run explicitly with CODEROOM_MEASURE_WARM_START=1 for the release measurement.');
+  test.setTimeout(4 * 60 * 1000);
+  const owner = await browser.newContext(); let room = '';
+  const samples: number[] = [];
+  try {
+    await register(owner); room = await workspace(owner, true);
+    const route = `${api}/api/workspaces/${room}/environment`;
+    for (let index = 0; index < 5; index++) {
+      const started = performance.now();
+      const response = await owner.request.post(`${route}/start`, { headers, data: { requestId: crypto.randomUUID(), runtime: 'node' } });
+      expect(response.status()).toBe(202);
+      const environment = await finished(owner, room, 'ready');
+      samples.push(Math.round(performance.now() - started));
+      const audit = await owner.request.get(`${api}/api/workspaces/${room}/audit`, { headers });
+      expect(audit.status()).toBe(200);
+      expect((await audit.json()).events[0].action).toBe('environment.start_requested');
+      const stop = await owner.request.post(`${route}/stop`, { headers, data: { generation: environment.generation, requestId: crypto.randomUUID() } });
+      expect(stop.status()).toBe(202);
+      await finished(owner, room, 'stopped');
+    }
+    const sorted = [...samples].sort((a, b) => a - b);
+    const metrics = { launches: samples.length, measuredMs: samples, medianMs: sorted[2], maxMs: sorted[4], allBelow15Seconds: samples.every(value => value <= 15000), measurement: 'POST start request to health-verified ready for a warm Node image on this local host; excludes image setup/download.' };
+    await testInfo.attach('warm-launches.json', { body: Buffer.from(JSON.stringify(metrics, null, 2)), contentType: 'application/json' });
+    console.log(`Warm launches: ${JSON.stringify(metrics)}`);
+  } finally { if (room) await cleanup(owner, room); await owner.close(); }
+});
+
 test('owner starts and stops a healthy environment, members see status, and restarting captures saved edits', async ({ browser }, testInfo) => {
   const owner = await browser.newContext(); const member = await browser.newContext(); const outsider = await browser.newContext(); const anonymous = await browser.newContext(); let room = '';
   try {
