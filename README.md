@@ -108,7 +108,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Ask ChatGPT about a file
 
-In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, optionally check up to three related files, then choose **Edit open file**, **Create file beside open file**, or **Explain open file**. Edits and new files show a line-by-line review before approval; explanations leave the code untouched. You can [cancel a long request](docs/84-ai-request-cancellation.md). This local flow requires an eligible ChatGPT plan and has [CodeRoom request limits](docs/83-ai-usage-limits.md). See the [ChatGPT guide](docs/78-chatgpt-in-app.md), [related-file guide](docs/82-ai-related-file-context.md) and [AI review guide](docs/81-ai-proposal-line-review.md).
+In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, optionally check up to three related files, then choose **Edit open file**, **Create file beside open file**, or **Explain open file**. Edits and new files show a line-by-line review before approval; explanations leave the code untouched. You can [cancel a long request](docs/84-ai-request-cancellation.md). CodeRoom [blocks common credential files and recognizable secrets](docs/85-ai-secret-guard.md) before sending source to the model. This local flow requires an eligible ChatGPT plan and has [CodeRoom request limits](docs/83-ai-usage-limits.md). See the [ChatGPT guide](docs/78-chatgpt-in-app.md), [related-file guide](docs/82-ai-related-file-context.md) and [AI review guide](docs/81-ai-proposal-line-review.md).
 
 ## Connect an external AI agent
 

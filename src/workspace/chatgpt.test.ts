@@ -73,6 +73,7 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, ['a', 'b', 'c', 'd'])).rejects.toThrow(/different related files/);
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, [helper!.id, helper!.id])).rejects.toThrow(/different related files/);
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, ['missing'])).rejects.toThrow(/no longer exists/);
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', `Explain ghp_${'a'.repeat(36)}`, 'gpt-test', identities, bridge, undefined, true)).rejects.toThrow(/appears to contain a credential/);
     const large = new Y.Doc(); large.getText('code').insert(0, 'x'.repeat(17 * 1024));
     workspaces.saveDocument(documentName(room, helper!.id), Y.encodeStateAsUpdate(large)); large.destroy();
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, [helper!.id])).rejects.toThrow(/context is too large/);

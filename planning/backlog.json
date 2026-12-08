@@ -808,5 +808,13 @@
     "status": "done",
     "requirements": ["FR-10", "FR-12", "FR-17"],
     "evidence": "Session-scoped cancel control and abort signal, late-result checks, disconnect cleanup and simulated concurrent-user cancellation test. See docs/84-ai-request-cancellation.md."
+  },
+  {
+    "id": "AI-SECRET-GUARD-001",
+    "milestone": "M5",
+    "title": "Block common credentials before sending selected source to ChatGPT",
+    "status": "done",
+    "requirements": ["FR-10", "FR-17"],
+    "evidence": "Server-side path and high-confidence credential checks over prompt, open source and related files before token use or quota charge, with redacted errors and unit/integration coverage. See docs/85-ai-secret-guard.md."
   }
 ]

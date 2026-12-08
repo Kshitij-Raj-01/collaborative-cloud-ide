@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AccessError, type IdentityStore } from './identity';
 import type { AgentBridge } from './agent-bridge';
+import { assertAiSafeInput } from './ai-secret-guard';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -157,6 +158,7 @@ export class ChatGptConnection {
     const target = newFileName === undefined ? undefined : bridge.siblingTargetForSession(session, room, fileId, newFileName);
     if (Buffer.byteLength(file.text, 'utf8') > 24 * 1024) throw new AccessError('This file is too large for the simple AI editor.', 413);
     if (relatedFiles.some(item => Buffer.byteLength(item.text, 'utf8') > 16 * 1024) || Buffer.byteLength(file.text, 'utf8') + relatedFiles.reduce((total, item) => total + Buffer.byteLength(item.text, 'utf8'), 0) > 48 * 1024) throw new AccessError('Selected AI context is too large. Choose fewer or smaller files.', 413);
+    assertAiSafeInput(prompt, [file, ...relatedFiles]);
     if (this.running.size >= concurrentLimit) throw new AccessError('The local AI server is busy. Try again shortly.', 429);
     const controller = new AbortController();
     this.running.set(session, controller);
