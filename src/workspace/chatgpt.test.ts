@@ -7,7 +7,7 @@ import { ChatGptConnection } from '../../server/chatgpt';
 import { AgentBridge } from '../../server/agent-bridge';
 import { IdentityStore } from '../../server/identity';
 import { WorkspaceStore } from '../../server/workspaces';
-import { initialTree } from './files';
+import { documentName, initialTree } from './files';
 
 it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'coderoom-chatgpt-'));
@@ -17,15 +17,16 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
   const owner = await identities.register('owner@example.test', 'password-for-chatgpt-test');
   const actor = identities.fromCookie(`coderoom_session=${owner.token}`); identities.own(room, actor);
   const live = new Y.Doc(); live.getText('code').insert(0, 'hello\n');
-  const bridge = new AgentBridge(identities, workspaces, () => live);
+  const bridge = new AgentBridge(identities, workspaces, (_room, id) => id === 'main' ? live : undefined);
   const calls: { url: string; init?: RequestInit }[] = [];
   const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'access', refresh_token: 'refresh', id_token: 'signed-id-token', token_type: 'Bearer', scope: 'openid chatgpt.tokens.use.direct', expires_in: 3600 });
     if (String(url).endsWith('/models')) return Response.json({ models: [{ slug: 'gpt-test', display_name: 'Test model', visibility: 'list' }] });
     if (String(url).endsWith('/responses')) {
-      const sent = JSON.parse(init?.body as string) as { instructions: string };
-      const content = sent.instructions.startsWith('Answer the user question') ? 'The file exports a greeting. Check the caller for empty input.' : JSON.stringify({ summary: 'Changed greeting', code: 'hello AI\n' });
+      const sent = JSON.parse(init?.body as string) as { instructions: string; input: { content: string }[] };
+      const request = JSON.parse(sent.input[0].content) as { newFilePath?: string };
+      const content = sent.instructions.startsWith('Answer the user question') ? 'The file exports a greeting. Check the caller for empty input.' : JSON.stringify({ summary: 'Changed greeting', code: request.newFilePath ? 'export const helper = 42;\n' : 'hello AI\n' });
       return new Response(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: content })}\n\ndata: ${JSON.stringify({ type: 'response.completed' })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
     }
     return new Response(null, { status: 200 });
@@ -55,16 +56,27 @@ it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', asyn
     expect(workspaces.exportSnapshot(room).entries.some(item => item.name === 'helper.ts')).toBe(false);
     bridge.approve(actor.sessionHash, room, created.proposal!.id);
     const helper = workspaces.exportSnapshot(room).entries.find(item => item.name === 'helper.ts');
-    expect(helper && workspaces.exportSnapshot(room).contents[helper.id]).toBe('hello AI\n');
+    expect(helper && workspaces.exportSnapshot(room).contents[helper.id]).toBe('export const helper = 42;\n');
     await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Add another helper', 'gpt-test', identities, bridge, 'helper.ts')).rejects.toThrow(/already exists/i);
     const stale = await chatgpt.ask(actor.sessionHash, room, 'main', 'Add a late file', 'gpt-test', identities, bridge, 'late.ts');
     workspaces.mutate(room, workspaces.get(room).version, { type: 'create', parentId: null, name: 'teammate.ts', kind: 'file' });
     expect(() => bridge.approve(actor.sessionHash, room, stale.proposal!.id)).toThrow(/changed/);
     bridge.dismiss(actor.sessionHash, room, stale.proposal!.id);
-    const explanation = await chatgpt.ask(actor.sessionHash, room, 'main', 'Explain the code', 'gpt-test', identities, bridge, undefined, true);
+    const explanation = await chatgpt.ask(actor.sessionHash, room, 'main', 'Explain the code', 'gpt-test', identities, bridge, undefined, true, [helper!.id]);
     expect(explanation).toEqual({ answer: 'The file exports a greeting. Check the caller for empty input.', path: 'main.ts' });
     expect(bridge.pending(actor.sessionHash, room)).toEqual([]);
     expect(live.getText('code').toString()).toBe('hello AI\n');
+    const explanationRequest = JSON.parse(calls.filter(call => call.url.endsWith('/responses')).at(-1)!.init?.body as string);
+    expect(JSON.parse(explanationRequest.input[0].content).relatedFiles).toEqual([{ path: 'helper.ts', code: 'export const helper = 42;\n' }]);
+    const sent = calls.length;
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, ['main'])).rejects.toThrow(/different related files/);
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, ['a', 'b', 'c', 'd'])).rejects.toThrow(/different related files/);
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, [helper!.id, helper!.id])).rejects.toThrow(/different related files/);
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, ['missing'])).rejects.toThrow(/no longer exists/);
+    const large = new Y.Doc(); large.getText('code').insert(0, 'x'.repeat(17 * 1024));
+    workspaces.saveDocument(documentName(room, helper!.id), Y.encodeStateAsUpdate(large)); large.destroy();
+    await expect(chatgpt.ask(actor.sessionHash, room, 'main', 'Explain', 'gpt-test', identities, bridge, undefined, true, [helper!.id])).rejects.toThrow(/context is too large/);
+    expect(calls).toHaveLength(sent);
     const inference = calls.find(call => call.url.endsWith('/responses'))!;
     expect(JSON.parse(inference.init?.body as string)).toMatchObject({ store: false, stream: true, model: 'gpt-test' });
     expect(inference.init?.headers).toMatchObject({ Authorization: 'Bearer access' });

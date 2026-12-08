@@ -5,7 +5,7 @@ import { AgentProposal, type AgentProposalData } from './AgentProposal';
 type Status = { expiresAt: number | null; proposals: AgentProposalData[] };
 type ChatStatus = { connected: boolean; email: string | null };
 
-export function AgentPanel({ room, fileId, path }: { room: string; fileId: string | null; path: string }) {
+export function AgentPanel({ room, fileId, path, files }: { room: string; fileId: string | null; path: string; files: { id: string; path: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>({ expiresAt: null, proposals: [] });
@@ -20,7 +20,9 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
   const [task, setTask] = useState<'edit' | 'create' | 'explain'>('edit');
   const [newFileName, setNewFileName] = useState('');
   const [answer, setAnswer] = useState<{ path: string; text: string } | null>(null);
-  useEffect(() => { setAnswer(null); }, [room]);
+  const [contextFileIds, setContextFileIds] = useState<string[]>([]);
+  useEffect(() => { setAnswer(null); setContextFileIds([]); }, [room]);
+  useEffect(() => { setContextFileIds(current => { const next = current.filter(id => id !== fileId && files.some(item => item.id === id)); return next.length === current.length ? current : next; }); }, [fileId, files]);
   const endpoint = `${apiBase}/api/workspaces/${room}/agent`;
   const chatEndpoint = `${apiBase}/api/workspaces/${room}/chatgpt`;
   const request = async (action = '', body?: object) => {
@@ -63,7 +65,7 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
       if (action === 'start') { const result = await chatRequest('/start', {}); window.location.assign(result.url); return; }
       if (action === 'disconnect') { const result = await chatRequest('/disconnect', {}); await refreshChat(); setAnswer(null); setNotice(result.revoked ? 'ChatGPT disconnected.' : 'Disconnected locally. Remote revocation could not be confirmed; remove CodeRoom in ChatGPT Settings if needed.'); }
       if (action === 'ask') {
-        const result = await chatRequest('/ask', { fileId, prompt, model, mode: task, ...(task === 'create' ? { newFileName } : {}) });
+        const result = await chatRequest('/ask', { fileId, prompt, model, mode: task, contextFileIds, ...(task === 'create' ? { newFileName } : {}) });
         if (task === 'explain') { setAnswer({ path: result.path, text: result.answer }); setNotice('Explanation ready. No file was changed.'); }
         else { setAnswer(null); setNotice(`${result.summary} Review the proposal below before applying it.`); if (task === 'create') setNewFileName(''); await refresh(); }
         setPrompt('');
@@ -98,8 +100,9 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
       {error && <p role="alert" className="file-error">{error}</p>}{notice && <p role="status">{notice}</p>}
       <section aria-label="ChatGPT coding" className="chatgpt-coding"><h3>ChatGPT</h3>
         {chat.connected ? <><p>Connected as {chat.email}</p><button className="text-button" disabled={busy} onClick={() => void chatAction('disconnect')}>Disconnect ChatGPT</button>
-          <p className="library-description">Open a file for context. Only that file and your request are sent to ChatGPT.</p>
+          <p className="library-description">The open file and your request are sent to ChatGPT. You can add up to three related files as read-only context.</p>
           <p>Open file: {fileId ? path : 'Choose a file in Explorer'}</p>
+          {fileId && files.some(item => item.id !== fileId) && <fieldset className="chatgpt-context"><legend>Related files ({contextFileIds.length}/3)</legend><p className="library-description">Only checked files are included with your request. AI changes still target one file.</p><div>{files.filter(item => item.id !== fileId).map(item => <label key={item.id}><input type="checkbox" checked={contextFileIds.includes(item.id)} disabled={busy || (!contextFileIds.includes(item.id) && contextFileIds.length >= 3)} onChange={event => setContextFileIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />{item.path}</label>)}</div></fieldset>}
           <label>Task <select value={task} onChange={event => { setTask(event.target.value as 'edit' | 'create' | 'explain'); setAnswer(null); }} disabled={busy}><option value="edit">Edit open file</option><option value="create">Create file beside open file</option><option value="explain">Explain open file</option></select></label>
           {task === 'create' && <label>New file name <input value={newFileName} maxLength={128} onChange={event => setNewFileName(event.target.value)} placeholder="utils.ts" disabled={busy} /></label>}
           <label>Model <select value={model} onChange={event => setModel(event.target.value)} disabled={busy}>{models.map(item => <option value={item.slug} key={item.slug}>{item.name}</option>)}</select></label>

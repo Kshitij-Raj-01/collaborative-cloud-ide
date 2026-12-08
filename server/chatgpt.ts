@@ -120,20 +120,24 @@ export class ChatGptConnection {
     const data = await response.json() as { models?: { slug?: unknown; display_name?: unknown; visibility?: unknown }[] };
     return (data.models ?? []).filter(item => item.visibility === 'list' && typeof item.slug === 'string').map(item => ({ slug: item.slug as string, name: typeof item.display_name === 'string' ? item.display_name : item.slug as string })).slice(0, 30);
   }
-  async ask(session: string, room: string, fileId: string, prompt: string, model: string, identities: IdentityStore, bridge: AgentBridge, newFileName?: string, explain = false) {
+  async ask(session: string, room: string, fileId: string, prompt: string, model: string, identities: IdentityStore, bridge: AgentBridge, newFileName?: string, explain = false, contextFileIds: string[] = []) {
     const actor = identities.fromHash(session); identities.require(room, actor.id);
     if (!prompt.trim() || prompt.length > 2000 || !/^[a-zA-Z0-9._-]{2,100}$/.test(model)) throw new AccessError('Enter a short request and choose a model.', 400);
     if (this.running.has(session)) throw new AccessError('Wait for the current AI request.', 429);
     const file = bridge.readForSession(session, room, fileId);
+    if (!Array.isArray(contextFileIds) || contextFileIds.length > 3 || contextFileIds.some(id => typeof id !== 'string' || id === fileId) || new Set(contextFileIds).size !== contextFileIds.length) throw new AccessError('Choose at most three different related files.', 400);
+    const relatedFiles = contextFileIds.map(id => bridge.readForSession(session, room, id));
     if (explain && newFileName !== undefined) throw new AccessError('Choose one AI task.', 400);
     const target = newFileName === undefined ? undefined : bridge.siblingTargetForSession(session, room, fileId, newFileName);
     if (Buffer.byteLength(file.text, 'utf8') > 24 * 1024) throw new AccessError('This file is too large for the simple AI editor.', 413);
+    if (relatedFiles.some(item => Buffer.byteLength(item.text, 'utf8') > 16 * 1024) || Buffer.byteLength(file.text, 'utf8') + relatedFiles.reduce((total, item) => total + Buffer.byteLength(item.text, 'utf8'), 0) > 48 * 1024) throw new AccessError('Selected AI context is too large. Choose fewer or smaller files.', 413);
     this.running.add(session);
     try {
       const connection = this.connections.get(session);
       const token = await this.access(session);
-      const instructions = explain ? 'Answer the user question about the supplied source file in plain text. Explain relevant code and point out uncertainty. Keep the answer under 500 words. Do not propose or apply changes.' : target ? 'You create one new source file. Return only a JSON object with keys summary and code. code must be the COMPLETE contents of the NEW file. Do not include Markdown fences. The user reviews before creating it.' : 'You edit one source file. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement file contents. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.';
-      const input = target ? { request: prompt, newFilePath: target.path, referenceFilePath: file.path, referenceCode: file.text } : { request: prompt, path: file.path, code: file.text };
+      const instructions = explain ? 'Answer the user question about the primary source file in plain text. Related files are read-only context. Explain relevant code and point out uncertainty. Keep the answer under 500 words. Do not propose or apply changes.' : target ? 'You create one new source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE contents of the NEW file. Do not include Markdown fences. The user reviews before creating it.' : 'You edit only the primary source file. Related files are read-only context. Return only a JSON object with keys summary and code. code must be the COMPLETE replacement contents of the primary file. Keep unrelated code. Do not include Markdown fences. The user reviews before applying.';
+      const related = relatedFiles.map(item => ({ path: item.path, code: item.text }));
+      const input = target ? { request: prompt, newFilePath: target.path, referenceFilePath: file.path, referenceCode: file.text, relatedFiles: related } : { request: prompt, path: file.path, code: file.text, relatedFiles: related };
       const response = await this.transport(`${resource}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, store: false, stream: true, instructions, input: [{ role: 'user', content: JSON.stringify(input) }] }), signal: AbortSignal.timeout(90000), redirect: 'error' });
       if (!response.ok) throw new AccessError(`ChatGPT request failed (${response.status}). Check the model and account.`, 502);
       if (!response.body) throw new AccessError('ChatGPT returned no response.', 502);

@@ -31,7 +31,8 @@ test('selects a new file task and sends the filename with the AI request', async
 test('shows a read-only explanation without an edit proposal', async ({ page, context }) => {
   const registered = await context.request.post(`${api}/api/auth/register`, { headers, data: { email: `ai-explain-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` } });
   expect(registered.status()).toBe(200);
-  const created = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }], contents: { main: 'export const main = 1;\n' } } });
+  const helperId = crypto.randomUUID();
+  const created = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }, { id: helperId, parentId: null, name: 'helper.ts', kind: 'file', deleted: false }], contents: { main: 'export const main = 1;\n', [helperId]: 'export const helper = 2;\n' } } });
   expect(created.status()).toBe(201);
   const room = (await created.json()).room as string;
   let payload: Record<string, unknown> | undefined;
@@ -45,11 +46,12 @@ test('shows a read-only explanation without an edit proposal', async ({ page, co
   await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
   await page.getByRole('button', { name: 'AI agents', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'AI agents' });
+  await dialog.getByRole('checkbox', { name: 'helper.ts' }).check();
   await dialog.getByLabel('Task').selectOption('explain');
   await dialog.getByLabel('What do you want to understand?').fill('What does this file do?');
   await dialog.getByRole('button', { name: 'Ask ChatGPT' }).click();
   await expect(dialog.getByRole('region', { name: 'ChatGPT explanation' })).toContainText('This file exports the value 1.');
   await expect(dialog.getByText('No edits waiting for review.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('export const main = 1;\n');
-  expect(payload).toMatchObject({ fileId: 'main', mode: 'explain', prompt: 'What does this file do?' });
+  expect(payload).toMatchObject({ fileId: 'main', mode: 'explain', prompt: 'What does this file do?', contextFileIds: [helperId] });
 });

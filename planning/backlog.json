@@ -784,5 +784,13 @@
     "status": "done",
     "requirements": ["FR-04", "FR-05", "FR-17"],
     "evidence": "Existing line-diff renderer reused for AI edit and new-file proposals, with collapsed context, paged rows, full-version expansion and Chromium review checks. See docs/81-ai-proposal-line-review.md."
+  },
+  {
+    "id": "AI-RELATED-FILES-001",
+    "milestone": "M5",
+    "title": "Let users choose bounded related-file context for one-file ChatGPT tasks",
+    "status": "done",
+    "requirements": ["FR-01", "FR-04", "FR-17"],
+    "evidence": "Explicit three-file picker, server-resolved live contents, per-file and total size caps, duplicate/missing ID rejection before inference and browser payload checks. See docs/82-ai-related-file-context.md."
   }
 ]

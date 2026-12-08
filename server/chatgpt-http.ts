@@ -41,7 +41,8 @@ export async function chatgptRequest(request: IncomingMessage, response: ServerR
     if (data.newFileName !== undefined && typeof data.newFileName !== 'string') throw new AccessError('Enter a valid new file name.', 400);
     if (mode === 'create' && typeof data.newFileName !== 'string') throw new AccessError('Enter a new file name.', 400);
     if (mode !== 'create' && data.newFileName !== undefined) throw new AccessError('A new file name needs the create task.', 400);
-    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge, data.newFileName, mode === 'explain'))); return true;
+    if (data.contextFileIds !== undefined && (!Array.isArray(data.contextFileIds) || data.contextFileIds.length > 3 || data.contextFileIds.some(id => typeof id !== 'string'))) throw new AccessError('Choose up to three related files.', 400);
+    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge, data.newFileName, mode === 'explain', data.contextFileIds as string[] | undefined))); return true;
   }
   throw new AccessError('Unknown ChatGPT request.', 404);
 }
