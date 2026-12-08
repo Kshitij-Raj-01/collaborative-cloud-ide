@@ -65,6 +65,55 @@ for (const kind of ['react', 'node'] as const) test(`Run project prepares and pr
   }
 });
 
+test('Run project switches React and Node previews without interrupting an active command', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '';
+  try {
+    await register(owner);
+    const react = planProjectImport(initialTree(), { main: '' }, projectTemplate('react'), 'switch-react');
+    const node = planProjectImport(react.tree, react.contents, projectTemplate('node'), 'switch-node');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: node.tree.entries, contents: node.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const base = `${api}/api/workspaces/${room}`;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    const picker = dialog.getByRole('combobox', { name: 'App project folder' });
+    await picker.selectOption(react.folderId);
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Hello from CodeRoom!' })).toBeVisible({ timeout: 60000 });
+    const first = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
+    await picker.selectOption(node.folderId);
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect.poll(async () => {
+      const environment = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment;
+      return environment.status === 'ready' && environment.runtime === 'node' && environment.generation !== first;
+    }, { timeout: 60000 }).toBe(true);
+    await expect(dialog.frameLocator('iframe[title="Node app preview"]').getByRole('heading', { name: 'Hello from CodeRoom Node!' })).toBeVisible({ timeout: 45000 });
+    const second = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation;
+    await dialog.getByRole('textbox', { name: 'Workspace command' }).fill('sleep 4');
+    await dialog.getByRole('button', { name: 'Run command', exact: true }).click();
+    await expect.poll(async () => (await (await owner.request.get(`${base}/commands`, { headers })).json()).command?.status, { timeout: 5000 }).toMatch(/preparing|running/);
+    await picker.selectOption(react.folderId);
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Finish the active workspace command before switching projects.');
+    expect((await (await owner.request.get(`${base}/environment`, { headers })).json()).environment.generation).toBe(second);
+    await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0', { timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    await expect.poll(async () => {
+      const environment = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment;
+      return environment.status === 'ready' && environment.runtime === 'react' && environment.generation !== second;
+    }, { timeout: 60000 }).toBe(true);
+    await expect(dialog.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Hello from CodeRoom!' })).toBeVisible({ timeout: 45000 });
+  } finally {
+    if (room) try {
+      const base = `${api}/api/workspaces/${room}`;
+      const current = (await (await owner.request.get(`${base}/environment`, { headers })).json()).environment;
+      if (current?.status === 'ready') await owner.request.post(`${base}/environment/stop`, { headers, data: { generation: current.generation, requestId: crypto.randomUUID() } });
+    } catch { /* The isolated test service also cleans up. */ }
+    await owner.close();
+  }
+});
+
 test('owner runs a React starter and members see an isolated preview until access is removed', async ({ browser }) => {
   const owner = await browser.newContext(), member = await browser.newContext(), outsider = await browser.newContext(), anonymous = await browser.newContext();
   let room = '', generation = '';

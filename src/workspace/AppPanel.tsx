@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
 import { environmentActive, type EnvironmentView } from './environment';
+import { commandActive } from './command';
 
 type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
 type Project = { id: string; name: string };
@@ -49,8 +50,32 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
       const projectResponse = await fetch(`${endpoint}/project?projectId=${encodeURIComponent(project.id)}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) });
       const projectResult = await projectResponse.json(); if (!projectResponse.ok) throw new Error(projectResult.error ?? 'Could not identify the project runtime.');
       const projectRuntime = projectResult.runtime as 'react' | 'node';
-      let current = environment;
-      if (current && environmentActive(current.status) && (current.runtime !== projectRuntime || current.writable)) throw new Error('Stop the current environment before running a project with a different runtime or writable files.');
+      const read = async (url: string) => {
+        const response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) });
+        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read workspace status.');
+        return result;
+      };
+      let current = (await read(environmentEndpoint)).environment as EnvironmentView | null;
+      const activeApp = (await read(endpoint)).app as App;
+      if (current?.pendingChanges) throw new Error('Review or discard captured runtime changes before running another project.');
+      if (current && environmentActive(current.status) && current.writable) throw new Error('Stop the writable environment and review its changes before running an app preview.');
+      const switching = current && environmentActive(current.status) && (current.runtime !== projectRuntime || (activeApp.status !== 'stopped' && activeApp.generation === current.generation && activeApp.projectId !== project.id));
+      if (switching && current) {
+        if (current.status !== 'ready' || activeApp.status === 'starting') throw new Error('Wait for the current project or environment to finish starting before switching.');
+        const command = (await read(`${apiBase}/api/workspaces/${room}/commands`)).command;
+        if (command && commandActive(command.status)) throw new Error('Finish the active workspace command before switching projects.');
+        const previousGeneration = current.generation;
+        const stopped = await fetch(`${environmentEndpoint}/stop`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ generation: previousGeneration, requestId: crypto.randomUUID() }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+        const stopResult = await stopped.json(); if (!stopped.ok) throw new Error(stopResult.error ?? 'Could not stop the previous project environment.');
+        current = stopResult.environment as EnvironmentView;
+        for (let attempt = 0; attempt < 120 && current.status !== 'stopped'; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          current = (await read(environmentEndpoint)).environment as EnvironmentView;
+          if (current?.generation !== previousGeneration) throw new Error('Environment changed while switching projects.');
+          if (current.status === 'failed') throw new Error(current.error || 'Could not stop the previous project.');
+        }
+        if (current.status !== 'stopped') throw new Error('Previous project environment did not stop.');
+      }
       if (!current || !environmentActive(current.status)) {
         const response = await fetch(`${environmentEndpoint}/start`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), runtime: projectRuntime, writable: false }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
         const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not start the project environment.');
@@ -59,8 +84,7 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
       const generation = current.generation;
       for (let attempt = 0; attempt < 360 && current.status === 'starting'; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 500));
-        const response = await fetch(environmentEndpoint, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) });
-        const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not read project environment status.');
+        const result = await read(environmentEndpoint);
         current = result.environment as EnvironmentView;
         if (current?.generation !== generation) throw new Error('Environment changed while the project was starting.');
       }
@@ -111,14 +135,16 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const supported = runtime === 'react' || runtime === 'node';
   const ready = supported && environment?.status === 'ready' && app.status === 'ready' && app.generation === environment?.generation && app.runtime === runtime && !!app.url && new URL(app.url).origin !== location.origin;
   const previewUrl = ready ? `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
+  const selectedRunning = ready && app.projectId === projectId;
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder and select Run project to prepare its read-only environment and open the protected preview. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
+    <p className="library-description">Choose a project folder and select Run project to prepare its read-only environment and open the protected preview. Choose another project and select Run project again to switch after current commands finish. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
-    {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || app.status === 'ready'}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-      <button className="save-button" disabled={!enabled || busy || !projectId || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>
+    {owner && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      <button className="save-button" disabled={!enabled || busy || !projectId || selectedRunning} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>
       <button className="save-button" disabled={busy || !projectId || !supported || environment?.status !== 'ready' || !!environment?.writable || (app.status === 'ready' && app.generation === environment?.generation)} onClick={() => void start()}>{busy ? 'Starting app...' : runtime === 'node' ? 'Run Node app' : 'Run React app'}</button></div>}
-    {owner && ready && <button className="text-button" disabled={busy} onClick={() => void restart()}>{busy ? 'Applying saved edits...' : 'Restart with saved edits'}</button>}
+    {owner && ready && <p>Running: {projects.find(project => project.id === app.projectId)?.name ?? 'project'}</p>}
+    {owner && selectedRunning && <button className="text-button" disabled={busy} onClick={() => void restart()}>{busy ? 'Applying saved edits...' : 'Restart with saved edits'}</button>}
     {error && <p role="alert" className="file-error">{error}</p>}
     {app.error && <p role="alert" className="file-error">{app.error}</p>}
     <p role="status">App: {ready ? 'ready' : app.status}</p>

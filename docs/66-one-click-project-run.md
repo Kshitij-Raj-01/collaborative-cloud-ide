@@ -2,6 +2,8 @@
 
 In a saved shared workspace, open **Runtime**, choose a React or Node project folder, and click **Run project**. CodeRoom prepares a read-only environment and opens its protected app preview. The local Docker runtime image must be prepared once (`npm run runtime:setup -- --react` for React, or `npm run runtime:setup` for Node). Packages declared in `package.json` are installed into the existing dependency cache when the environment starts.
 
+If another read-only app is already running, the same action can switch projects after its current commands finish. See the [project switching walkthrough](68-switch-projects.md).
+
 ```mermaid
 sequenceDiagram
   participant Browser
