@@ -19,6 +19,7 @@ import { ImportProject } from './ImportProject';
 import { ProjectTemplatePicker } from './ProjectTemplate';
 import type { FindOptions } from '../editor/commands';
 import { planProjectImport, type ProjectEntry } from './import';
+import { projectTemplate, type ProjectTemplate } from './project-templates';
 
 const LOCAL_KEY = 'coderoom.workspace.local.v1';
 const SAMPLE = '// Your workspace starts here.\n\nconst message = "Hello World";\nconsole.log(message);\n';
@@ -295,9 +296,25 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
     setExpanded(current => new Set([...current, ...next.folderIds]));
     setForm(null); setError('');
   };
+  const createProject = async (kind: ProjectTemplate, folderName: string) => {
+    if (!room) { importProject(projectTemplate(kind), folderName); return; }
+    if (pending || sharing || exporting || !treeReady || connectionError) throw new Error('Wait for the shared workspace to reconnect before creating a project.');
+    setPending(true); setError('');
+    try {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/projects`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: treeRef.current.version, kind, folder: folderName }), signal: AbortSignal.timeout(15000) });
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error ?? 'Could not create project.');
+      accept(next);
+      setExpanded(current => new Set([...current, ...next.folderIds]));
+      setFolder(next.folderId);
+      setForm(null);
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Could not create project.'; setError(message); throw new Error(message); }
+    finally { setPending(false); }
+  };
   const explorer = <>
     <div className="files-heading"><strong>EXPLORER</strong><button className="icon-button" aria-label="New file" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'file' }); setName(''); }}><Plus size={17} /></button><button className="icon-button" aria-label="New folder" disabled={!treeReady || pending} onClick={() => { setForm({ kind: 'folder' }); setName(''); }}><FolderPlus size={17} /></button></div>
-    {!room && <><ProjectTemplatePicker enabled={treeReady && !pending && !sharing && !exporting} onCreate={importProject} /><ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} /></>}
+    <ProjectTemplatePicker enabled={treeReady && !pending && !sharing && !exporting && !connectionError} shared={!!room} onCreate={createProject} />
+    {!room && <ImportProject enabled={treeReady && !pending && !sharing && !exporting} onImport={importProject} />}
     {form && <form className="file-form" aria-label={form.kind === 'delete' ? 'Delete entry' : form.kind === 'move' ? 'Move entry' : 'File details'} onSubmit={event => {
       event.preventDefault();
       void mutate(form.kind === 'move' ? { type: 'move', id: form.target!, parentId: moveParent } : form.kind === 'delete' ? { type: 'delete', id: form.target! } : form.kind === 'rename' ? { type: 'rename', id: form.target!, name } : { type: 'create', kind: form.kind, parentId: folder, name });

@@ -1,10 +1,10 @@
 # React and Node starter projects
 
-Date: 2026-12-07. The immediate goal is a demonstrable React/Node project workflow within a one-week submission window. This document records the starter-file slice. Runtime and preview details are in the [React guide](61-react-app-preview.md) and [Node guide](62-node-web-preview.md).
+Date: 2026-12-07. The immediate goal is a demonstrable React/Node project workflow within a one-week submission window. This document records the starter-file slice. Direct creation in a team room is explained in the [shared starter walkthrough](67-shared-project-starters.md). Runtime and preview details are in the [React guide](61-react-app-preview.md) and [Node guide](62-node-web-preview.md).
 
 ## Current workflow
 
-In a local workspace, choose **New project**, select **React + TypeScript** or **Node.js**, enter a folder name, and choose **Create project**. The starter appears under that folder without changing existing files or undo history. Save draft to retain it locally; **Share this workspace** creates the collaborative server copy. A collision or workspace-size limit leaves files unchanged. The picker does not download packages or run commands.
+Choose **New project** in a local or shared workspace, select **React + TypeScript** or **Node.js**, enter a folder name, and choose **Create project**. A local starter appears without changing existing files or undo history; save the draft or share the workspace to collaborate. In a shared workspace, the server creates the whole starter atomically and all members see it without a separate share step. A collision, stale file-list version, or workspace-size limit leaves files unchanged. The picker does not download packages or run commands. Open Runtime and choose **Run project** to start a shared app.
 
 The React starter contains `package.json`, Vite configuration, HTML entry, TypeScript settings, React components and CSS. It uses the same pinned React/Vite versions as CodeRoom's local build. A generated sample was type checked and built with the existing local toolchain. The Node starter includes a dependency-free HTTP server at `src/server.js` and a CLI example at `src/index.js`. Select the CLI file and use **Run file**, or run the HTTP server in a read-only Node environment with its protected app preview.
 
@@ -22,4 +22,5 @@ Git and local-file npm dependencies, package lifecycle scripts, Next.js, unrestr
 - `project-templates.ts` declares bounded text files and pinned React dependencies.
 - `ProjectTemplate.tsx` collects the project type and destination folder.
 - `Workbench.tsx` reuses the atomic ZIP import planner, so new files are validated together and existing editor buffers remain untouched.
+- `server/workspaces.ts` uses the same planner for shared rooms, persists all new Yjs documents and tree metadata in one record, and rejects stale versions. Workspace membership is checked before and after the HTTP request body is read.
 - `project-templates.test.ts` checks integration with the workspace tree; the browser test checks creation, sharing and persistence across navigation.
