@@ -78,6 +78,7 @@ export class GithubPublisher {
     const branch = `coderoom/${room}-${createHash('sha256').update(projectId).digest('hex').slice(0, 12)}`;
     const lock = `${room}:${repository}:${projectId}`;
     if (this.busy.has(lock)) throw new AccessError('This GitHub publish is already in progress.', 409);
+    if (this.busy.size >= 2) throw new AccessError('Two GitHub publishes are already in progress. Retry shortly.', 429);
     this.busy.add(lock);
     try {
       authorize();
