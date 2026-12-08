@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../account/client';
+import { AgentProposal, type AgentProposalData } from './AgentProposal';
 
-type Proposal = { id: string; path: string; kind: 'edit' | 'file' | 'folder'; before: string; text: string; createdAt: number };
-type Status = { expiresAt: number | null; proposals: Proposal[] };
+type Status = { expiresAt: number | null; proposals: AgentProposalData[] };
 type ChatStatus = { connected: boolean; email: string | null };
 
 export function AgentPanel({ room, fileId, path }: { room: string; fileId: string | null; path: string }) {
@@ -119,6 +119,6 @@ export function AgentPanel({ room, fileId, path }: { room: string; fileId: strin
       </details>
       <h3>Proposed edits</h3>
       {!status.proposals.length && <p>No edits waiting for review.</p>}
-      {status.proposals.map(item => <section key={item.id} aria-label={`AI proposal for ${item.path}`} className="git-comparison"><h4>{item.kind === 'edit' ? 'Edit' : item.kind === 'file' ? 'New file' : 'New folder'}: {item.path}</h4><p className="library-description">Proposed {new Date(item.createdAt).toLocaleString()}. Approval checks that the current file or workspace tree still matches the proposal.</p><div><div><strong>Current at proposal time</strong><pre>{item.before || '(new entry)'}</pre></div><div><strong>Proposed</strong><pre>{item.text || '(empty folder)'}</pre></div></div><button className="save-button" disabled={busy} onClick={() => void act('/approve', { id: item.id })}>{item.kind === 'edit' ? 'Approve edit' : 'Approve creation'}</button><button className="text-button" disabled={busy} onClick={() => void act('/dismiss', { id: item.id })}>Dismiss</button></section>)}
+      {status.proposals.map(item => <AgentProposal key={item.id} item={item} busy={busy} approve={() => void act('/approve', { id: item.id })} dismiss={() => void act('/dismiss', { id: item.id })} />)}
     </dialog></>;
 }

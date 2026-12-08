@@ -108,7 +108,7 @@ With Git installed on the server, open Source control in a shared workspace to r
 
 ## Ask ChatGPT about a file
 
-In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, then choose **Edit open file**, **Create file beside open file**, or **Explain open file**. Edits and new files require your approval; explanations leave the code untouched. This local flow requires an eligible ChatGPT plan. See the [ChatGPT guide](docs/78-chatgpt-in-app.md).
+In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, then choose **Edit open file**, **Create file beside open file**, or **Explain open file**. Edits and new files show a line-by-line review before approval; explanations leave the code untouched. This local flow requires an eligible ChatGPT plan. See the [ChatGPT guide](docs/78-chatgpt-in-app.md) and [AI review guide](docs/81-ai-proposal-line-review.md).
 
 ## Connect an external AI agent
 

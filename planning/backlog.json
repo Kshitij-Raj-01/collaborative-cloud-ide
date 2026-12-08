@@ -776,5 +776,13 @@
     "status": "done",
     "requirements": ["FR-04", "FR-17"],
     "evidence": "Read-only ChatGPT task using one current file snapshot, bounded streamed response, session and membership rechecks, and plain-text answer. See docs/80-chatgpt-explain.md."
+  },
+  {
+    "id": "AI-REVIEW-DIFF-001",
+    "milestone": "M5",
+    "title": "Show bounded line differences and full-file versions before AI proposal approval",
+    "status": "done",
+    "requirements": ["FR-04", "FR-05", "FR-17"],
+    "evidence": "Existing line-diff renderer reused for AI edit and new-file proposals, with collapsed context, paged rows, full-version expansion and Chromium review checks. See docs/81-ai-proposal-line-review.md."
   }
 ]
