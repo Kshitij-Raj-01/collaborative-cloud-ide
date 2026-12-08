@@ -342,7 +342,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
   const projects = live.filter(entry => entry.kind === 'folder' && entry.parentId === null && live.some(child => child.parentId === entry.id && child.kind === 'file' && child.name === 'package.json')).map(entry => ({ id: entry.id, name: entry.name }));
-  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} onDiagnostic={(projectId, path, line, column) => {
+  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} projects={live.filter(entry => entry.kind === 'folder' && entry.parentId === null).map(entry => ({ id: entry.id, name: entry.name }))} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} onDiagnostic={(projectId, path, line, column) => {
     const project = live.find(entry => entry.id === projectId && entry.kind === 'folder' && entry.parentId === null);
     const target = project && live.find(entry => entry.kind === 'file' && entryPath(live, entry.id) === `${project.name}/${path}`);
     if (!target) { setError('This diagnostic file is no longer in the project. Run Check project again.'); return; }

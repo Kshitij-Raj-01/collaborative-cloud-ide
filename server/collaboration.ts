@@ -10,6 +10,8 @@ import { RunManager } from './runs';
 import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
+import { GithubPublisher } from './github';
+import { githubRequest } from './github-http';
 import { searchRequest } from './search-http';
 import { previewRequest } from './preview-http';
 import { EnvironmentManager } from './environments';
@@ -35,12 +37,14 @@ if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mo
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
 const runs = new RunManager(storage.directory);
 const workspaceGit = new WorkspaceGit(storage.directory);
+const github = new GithubPublisher();
 const environments = new EnvironmentManager(storage.directory);
 const commands = new CommandManager(storage.directory, environments);
 const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
+  if (filter.sessionHash) github.disconnect(filter.sessionHash);
   runs.revoke(filter);
   environments.revoke(filter);
   commands.revoke(filter);
@@ -88,6 +92,7 @@ const server = new Server<Context>({
       if (await commandRequest(request, response, commands, identities)) throw null;
       if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
+      if (await githubRequest(request, response, workspaces, workspaceGit, identities, github)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
@@ -134,6 +139,7 @@ const server = new Server<Context>({
 await server.listen();
 const expiry = setInterval(() => {
   if (!identities) return;
+  github.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
   runs.checkAccess();
   for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
 }, 5000);

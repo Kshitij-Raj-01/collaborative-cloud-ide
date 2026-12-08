@@ -11,7 +11,7 @@ Git must be installed on the collaboration server's PATH. Run `npm run dev`, sig
 3. Close the dialog, edit a file, then reopen source control or choose **Refresh changes**.
 4. Create another commit and inspect recent history. Reloading or restarting the collaboration server preserves it.
 
-Members can inspect changes and recent history; only owners can create commits. This local Git repository is separate from the GitHub repository used to develop CodeRoom. It never pushes project code to GitHub.
+Members can inspect changes and recent history; only owners can create commits. This local Git repository is separate from the GitHub repository used to develop CodeRoom. A committed project can now be published to a chosen GitHub repository through the [GitHub publishing workflow](76-github-publishing.md).
 
 ## Requirements and behavior
 
@@ -90,4 +90,4 @@ Run `npm run check`, `npm run build` and `npm run test:git`. The Git browser sui
 
 Model tests cover real object bytes, commit parents, restart-safe retries, deleted/renamed paths, attributes as data, literal filenames, concurrency rejection, lost authorization, unchanged commits, graceful shutdown and comparison bounds. Browser tests cover owner commits, member read-only capability, denied reads/writes, comparisons, preserved editor undo, uncertain-response retry without duplication, reload, Escape/focus-compatible dialogs, mobile/desktop layout, membership removal, logout and connection failure. CI runs the same suite.
 
-Staging subsets, history browsing beyond the latest ten entries, branches, checkout/reset, merges, remotes, credentials, GitHub push/pull and mutable filesystem reconciliation remain future work. The supplied local status/comparison/commit scope and source ZIP export complete TOOLS-001; broader workflows require new acceptance criteria.
+Staging subsets, history browsing beyond the latest ten entries, local checkout/reset, merges, remotes, GitHub import/pull and mutable filesystem reconciliation remain future work. GitHub publishing uses a separate GitHub commit based on the destination repository's history; it does not add a remote to the local bare repository. The supplied local status/comparison/commit scope and source ZIP export complete TOOLS-001; broader workflows require new acceptance criteria.
