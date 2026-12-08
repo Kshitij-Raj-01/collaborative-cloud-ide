@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run src/editor src/workspace",
     "test:browser": "node scripts/test-browser.mjs",
-    "test:auth": "playwright test --config playwright.auth.config.ts",
+    "test:auth": "node scripts/test-auth.mjs",
     "check": "npm run check:docs && npm run typecheck && npm test",
     "dev:web": "vite",
     "dev:sync": "tsx watch server/collaboration.ts",
