@@ -33,8 +33,8 @@ export class GithubOAuth {
     if (!this.allowedOrigins.has(origin)) throw new AccessError('Local editor origin required.', 403);
     if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(room)) throw new AccessError('Invalid workspace.', 400);
     this.pruneExpired();
-    if (this.pending.size >= maxPending) throw new AccessError('Too many GitHub connections in progress. Retry shortly.', 429);
     this.revoke(session);
+    if (this.pending.size >= maxPending) throw new AccessError('Too many GitHub connections in progress. Retry shortly.', 429);
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
