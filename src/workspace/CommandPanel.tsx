@@ -7,15 +7,17 @@ import type { EnvironmentView } from './environment';
 const InteractiveTerminal=lazy(()=>import('./InteractiveTerminal'));
 type State = { inputReady?:boolean; command: CommandView | null; history: CommandSummary[]; owner: boolean; recovering: boolean; recoveryError: string };
 type Pending = { interactive:boolean; stdin: string; command: string; generation: string; requestId: string };
-export function CommandPanel({ room, environment, owner }: { room: string; environment: EnvironmentView | null; owner: boolean }) {
+export function CommandPanel({ room, environment, owner, projects }: { room: string; environment: EnvironmentView | null; owner: boolean; projects: { id: string; name: string }[] }) {
   const [state, setState] = useState<State | null>(null); const [text, setText] = useState(''); const [busy, setBusy] = useState(false);
   const [interactive,setInteractive]=useState(false);
+  const [projectId,setProjectId]=useState(''); const [checking,setChecking]=useState(false);
   const [stdin,setStdin] = useState('');
   const [error, setError] = useState(''); const [connectionError, setConnectionError] = useState(''); const [retry, setRetry] = useState(false);
   const pending = useRef<Pending | null>(null); const controller = useRef<AbortController | null>(null); const mutating = useRef(false); const generation = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<CommandView | null>(null); const [reviewError, setReviewError] = useState('');
   const endpoint = `${apiBase}/api/workspaces/${room}/commands`;
+  useEffect(() => { if (!projects.some(project => project.id === projectId)) setProjectId(projects[0]?.id ?? ''); }, [projects, projectId]);
   useEffect(() => {
     const lifetime = new AbortController(); controller.current = lifetime; let reading = false;
     const refresh = async () => {
@@ -44,12 +46,12 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
     })();
     return () => lifetime.abort();
   }, [endpoint, selectedId, selectedKnown, selectedIsLatest]);
-  const submit = async (action: 'run' | 'cancel' | 'clear') => {
+  const submit = async (action: 'run' | 'cancel' | 'clear', preset?: string) => {
     if (mutating.current) return;
     if (action === 'clear' && !confirm('Clear saved commands and output? This ends retry protection for those requests. Workspace files and the environment stay available.')) return;
     mutating.current = true; ++generation.current; setBusy(true); setError('');
     try {
-      if (action === 'run') { pending.current ??= { interactive, stdin: interactive?'':runInput(stdin), command: text, generation: environment!.generation, requestId: crypto.randomUUID() }; setRetry(true); }
+      if (action === 'run') { pending.current ??= { interactive: preset ? false : interactive, stdin: preset ? '' : interactive?'':runInput(stdin), command: preset ?? text, generation: environment!.generation, requestId: crypto.randomUUID() }; setRetry(true); }
       const response = await fetch(action === 'run' ? endpoint : `${endpoint}/${action}`, { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'run' ? pending.current : action === 'cancel' ? { commandId: state?.command?.id } : {}), signal: AbortSignal.any([controller.current!.signal, AbortSignal.timeout(15000)]) });
       const result = await response.json();
       if (!response.ok) { if (action === 'run' && response.status < 500) { pending.current = null; setRetry(false); } throw new Error(result.error ?? 'Command request failed.'); }
@@ -60,6 +62,19 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
   const latest = state?.command; const active = !!latest && commandActive(latest.status);
   const reviewing = !!selectedId && selectedKnown && !selectedIsLatest;
   const command = reviewing ? (reviewed?.id === selectedId ? reviewed : null) : latest; const canRun = owner && state?.owner && environment?.status === 'ready' && !state.recovering && !state.recoveryError;
+  const checkProject = async () => {
+    if (!canRun || active || busy || retry || checking || !projectId) return;
+    setChecking(true); setError('');
+    try {
+      const response = await fetch(`${apiBase}/api/workspaces/${room}/app/project?projectId=${encodeURIComponent(projectId)}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Could not identify the project check.');
+      if (typeof result.checkCommand !== 'string' || !result.checkCommand || result.checkCommand.length > 2048) throw new Error('Project check is unavailable. Restart the local server.');
+      if (environment?.runtime !== result.runtime) throw new Error('Run this project first to start its matching runtime.');
+      setInteractive(false);
+      await submit('run', result.checkCommand);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Project check failed.'); }
+    finally { setChecking(false); }
+  };
   return <section className="workspace-commands" aria-label="Workspace commands">
     <h3>Commands</h3>
     <p className="library-description">Finite commands: 10 seconds. Interactive terminals: 60 seconds. Both have 64 KiB output limits. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
@@ -73,6 +88,8 @@ export function CommandPanel({ room, environment, owner }: { room: string; envir
         {retry && <button className="text-button" type="button" disabled={busy} onClick={() => void submit('run')}>Retry command</button>}
         {active && <button className="text-button" type="button" disabled={busy} onClick={() => void submit('cancel')}>Stop command &amp; environment</button>}
       </div>
+      {!!projects.length && <div className="runtime-controls"><label>Project to check<select aria-label="Project to check" value={projectId} onChange={event=>setProjectId(event.target.value)} disabled={checking || busy || retry}>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><button className="save-button" type="button" disabled={!canRun || active || busy || retry || checking || !projectId} onClick={()=>void checkProject()}>{checking ? 'Checking project...' : 'Check project'}</button></div>}
+      {!!projects.length && <p className="library-description">Quick check runs TypeScript without output for React or checks the Node entry file's syntax. Results appear in shared command output. The finite command limit is 10 seconds.</p>}
     </form> : state && <p>Members can view output. Only the owner can run commands.</p>}
     <p role="status">Latest command: <span data-testid="command-status">{latest?.status.replaceAll('_', ' ') ?? (state?.recovering ? 'recovering' : 'No command yet')}{latest?.exitCode !== null && latest?.exitCode !== undefined ? ` · Exit ${latest.exitCode}` : ''}</span></p>
     {!!state?.history.length && <label className="command-history">Command history

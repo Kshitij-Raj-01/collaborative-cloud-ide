@@ -42,7 +42,7 @@ export class AppManager {
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
     return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
-  projectRuntime(room: string, projectId: unknown): 'react' | 'node' {
+  projectInfo(room: string, projectId: unknown): { runtime: 'react' | 'node'; checkCommand: string } {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a project folder.', 400);
     const snapshot = this.workspaces.exportSnapshot(room);
     const folder = snapshot.entries.find(item => item.id === projectId && item.parentId === null && item.kind === 'folder' && !item.deleted);
@@ -52,10 +52,11 @@ export class AppManager {
     if (!packageFile) throw new AccessError('This folder has no package.json.', 400);
     let manifest: any;
     try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(packageFile.data)); } catch { throw new AccessError('Invalid package.json.', 400); }
-    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return 'react';
+    const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return { runtime: 'react', checkCommand: `cd ${quote(`/workspace/${folder.name}`)} && tsc --noEmit --project tsconfig.json` };
     const start = manifest?.scripts?.start;
     const match = typeof start === 'string' && /^node ([A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs))$/.exec(start);
-    if (match && !match[1].split('/').some(part => part === '.' || part === '..') && sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) return 'node';
+    if (match && !match[1].split('/').some(part => part === '.' || part === '..') && sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) return { runtime: 'node', checkCommand: `node --check ${quote(`/workspace/${folder.name}/${match[1]}`)}` };
     throw new AccessError('Use a React starter or a Node project with a direct node start script.', 400);
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {

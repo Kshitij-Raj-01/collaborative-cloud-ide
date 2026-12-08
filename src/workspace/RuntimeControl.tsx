@@ -59,7 +59,7 @@ function RuntimeView({ room, enabled, projects }: { room: string; enabled: boole
       {pending && !busy && <button className="text-button" onClick={() => void submit(pending)}>Retry runtime request</button>}
     </div> : state && <p>Only the owner can start or stop the environment.</p>}
     {environment?.error && <p role="status">{environment.error}</p>}
-    {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} />}
+    {state && <CommandPanel room={room} environment={environment ?? null} owner={state.owner} projects={projects} />}
     {state && <AppPanel room={room} environment={environment ?? null} projects={projects} enabled={enabled} />}
     <details className="runtime-metadata"><summary>Environment details and limits</summary>
       {environment && <dl className="runtime-details"><dt>Runtime</dt><dd>{environmentProfile(environment.runtime).label}</dd><dt>Saved files</dt><dd>{environment.fileCount}</dd>{environment.resumedFrom&&<><dt>Resumed from</dt><dd><code>{environment.resumedFrom}</code></dd></>}<dt>Base source snapshot</dt><dd><code>{environment.sourceHash.slice(0, 12)}</code></dd><dt>Session ends</dt><dd>{new Date(environment.expiresAt).toLocaleString()}</dd><dt>Started</dt><dd>{new Date(environment.createdAt).toLocaleString()}</dd></dl>}

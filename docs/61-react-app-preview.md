@@ -9,7 +9,7 @@ Date: 2026-12-07. This is the first end-to-end web app path for the fixed React 
 3. Open **Runtime**, choose **React + Vite**, leave **Writable runtime files** off, and **Start environment**. After it is ready, select the project folder and choose **Run React app**. The preview appears in the Runtime dialog and has its own local URL. **Show app logs** reads the container's bounded log tail.
 4. Saved edits to existing code files reload the preview automatically. Choose **Restart with saved edits** after changing dependencies, Vite configuration or the file tree. Stopping the environment ends the app and denies later preview requests.
 
-The React image is built from the checked-in lockfile by a separate explicit setup command. The fixed starter reuses that image without project dependency downloads. Additional declared packages are installed once per dependency set in a separate setup container; the running app remains offline. The project does not need a manual `npm install` inside CodeRoom.
+The React image is built from the checked-in lockfile by a separate explicit setup command. It includes the starter's pinned React and TypeScript tools and React type declarations for the [quick project check](69-project-quick-check.md). The fixed starter reuses that image without project dependency downloads. Additional declared packages are installed once per dependency set in a separate setup container; the running app remains offline. The project does not need a manual `npm install` inside CodeRoom.
 
 ## Boundaries and flow
 
