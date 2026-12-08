@@ -12,6 +12,7 @@ test('a user connects an external agent, reviews its proposed edit, and revokes 
   await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
   await page.getByRole('button', { name: 'AI agents', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'AI agents' });
+  await dialog.getByText('Advanced: connect Codex or Claude Code on this computer').click();
   await dialog.getByRole('button', { name: 'Create connection' }).click();
   const command = await dialog.getByLabel('Codex setup command').textContent();
   const token = /CODEROOM_AGENT_TOKEN='([\w-]{43})'/.exec(command ?? '')?.[1];

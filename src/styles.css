@@ -236,6 +236,10 @@ kbd { font-family: inherit; border: 1px solid #45566c; border-radius: 3px; paddi
 @media (prefers-color-scheme: light) { .run-output .run-stderr { color: #a82424; } }
 
 .source-control { width: min(900px, calc(100vw - 24px)); }
+.chatgpt-coding { padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.chatgpt-coding label { display: block; margin: 12px 0; }
+.chatgpt-coding select, .chatgpt-coding textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 9px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
+.chatgpt-coding textarea { min-height: 88px; resize: vertical; }
 .source-control h3 { font-size: 14px; margin-top: 20px; }
 .git-changes, .git-history { padding-left: 20px; font-size: 12px; }
 .git-changes li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }

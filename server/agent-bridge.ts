@@ -76,6 +76,10 @@ export class AgentBridge {
     this.authorizeHash(grant);
     return this.currentFile(grant.room, fileId);
   }
+  readForSession(sessionHash: string, room: string, fileId: string) {
+    const actor = this.identities.fromHash(sessionHash); this.identities.require(room, actor.id);
+    return this.currentFile(room, fileId);
+  }
   private currentFile(room: string, fileId: string) {
     const { path } = this.file(room, fileId);
     const live = this.live(room, fileId);
@@ -84,13 +88,20 @@ export class AgentBridge {
   }
   propose(grant: Grant, fileId: string, baseHash: string, text: string) {
     this.authorizeHash(grant);
+    return this.queueEdit(grant.sessionHash, grant.room, fileId, baseHash, text);
+  }
+  proposeForSession(sessionHash: string, room: string, fileId: string, baseHash: string, text: string) {
+    const actor = this.identities.fromHash(sessionHash); this.identities.require(room, actor.id);
+    return this.queueEdit(sessionHash, room, fileId, baseHash, text);
+  }
+  private queueEdit(sessionHash: string, room: string, fileId: string, baseHash: string, text: string) {
     if (!/^[a-f0-9]{64}$/.test(baseHash) || typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 100 * 1024) throw new AccessError('Invalid AI edit proposal.', 400);
-    const current = this.readFile(grant, fileId);
+    const current = this.currentFile(room, fileId);
     if (current.hash !== baseHash) throw new AccessError('File changed. Read it again before proposing an edit.', 409);
     if (current.text === text) throw new AccessError('Proposed text is unchanged.', 400);
     this.prune();
-    if ([...this.proposals.values()].filter(item => item.sessionHash === grant.sessionHash).length >= 4) throw new AccessError('Review existing AI proposals first.', 429);
-    const proposal: Proposal = { id: randomUUID(), sessionHash: grant.sessionHash, room: grant.room, kind: 'edit', fileId, path: current.path, baseHash, before: current.text, text, createdAt: Date.now() };
+    if ([...this.proposals.values()].filter(item => item.sessionHash === sessionHash).length >= 4) throw new AccessError('Review existing AI proposals first.', 429);
+    const proposal: Proposal = { id: randomUUID(), sessionHash, room, kind: 'edit', fileId, path: current.path, baseHash, before: current.text, text, createdAt: Date.now() };
     this.proposals.set(proposal.id, proposal);
     return { id: proposal.id, path: proposal.path, createdAt: proposal.createdAt };
   }

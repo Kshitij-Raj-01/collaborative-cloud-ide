@@ -4,7 +4,7 @@ CodeRoom exposes a local, workspace-scoped MCP endpoint for a user's own Codex o
 
 ## User flow
 
-1. Open a shared workspace and choose **AI agents → Create connection**.
+1. Open a shared workspace and choose **AI agents → Advanced: connect Codex or Claude Code on this computer → Create connection**.
 2. Copy the Codex or Claude Code setup command and run it in PowerShell on the same computer as the local CodeRoom server. Start the agent from that shell. Sign in to the chosen provider using its own supported sign-in flow.
 3. Ask the agent to use CodeRoom's `list_files` and `read_file` tools, then `propose_file_edit`. For new files or folders it calls `list_workspace`, then `propose_new_entry` with the current tree version. The proposed text appears in CodeRoom's AI agents panel beside the original text.
 4. Review the complete replacement and choose **Approve edit** or **Dismiss**. Approval rechecks the file hash and path against the live collaborative document. A concurrent teammate edit or rename rejects the proposal instead of overwriting it.
@@ -22,7 +22,7 @@ The one-hour connection token is shown only in the current panel state and is ne
 | Approval | Only the same CodeRoom session that connected the agent can review and approve its proposals. An edit requires the current live file hash and path to match; creation requires the workspace tree version to match. Approved text is applied to the Yjs document or a new entry and persisted. |
 | Budgets | 32 local connections, one hour per token, 120 MCP requests per minute per token, four pending proposals per session, 30-minute proposal retention, 100 KiB maximum file text. |
 
-This is a local-first connector. `127.0.0.1` is reachable only from the computer running CodeRoom. A remote teammate cannot use the copied local URL on their own computer; remote hosting requires HTTPS, an authenticated MCP gateway and a revised deployment security review. The current feature does not embed an AI chat panel or automatically run AI-generated code. It does not install Codex or Claude Code.
+This is a local-first connector. `127.0.0.1` is reachable only from the computer running CodeRoom. A remote teammate cannot use the copied local URL on their own computer; remote hosting requires HTTPS, an authenticated MCP gateway and a revised deployment security review. CodeRoom also offers a simpler in-app ChatGPT flow for one-file edits, described in [the ChatGPT guide](78-chatgpt-in-app.md). The external connector does not install Codex or Claude Code.
 
 ## Implementation
 

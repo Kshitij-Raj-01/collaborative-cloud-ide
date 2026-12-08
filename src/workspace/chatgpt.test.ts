@@ -1,0 +1,74 @@
+import { expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as Y from 'yjs';
+import { ChatGptConnection } from '../../server/chatgpt';
+import { AgentBridge } from '../../server/agent-bridge';
+import { IdentityStore } from '../../server/identity';
+import { WorkspaceStore } from '../../server/workspaces';
+import { initialTree } from './files';
+
+it('connects with one-time OAuth state and queues a reviewed ChatGPT edit', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'coderoom-chatgpt-'));
+  const workspaces = new WorkspaceStore();
+  const room = workspaces.import({ entries: initialTree().entries, contents: { main: 'hello\n' } });
+  const identities = new IdentityStore(join(directory, 'identity.json'), []);
+  const owner = await identities.register('owner@example.test', 'password-for-chatgpt-test');
+  const actor = identities.fromCookie(`coderoom_session=${owner.token}`); identities.own(room, actor);
+  const live = new Y.Doc(); live.getText('code').insert(0, 'hello\n');
+  const bridge = new AgentBridge(identities, workspaces, () => live);
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'access', refresh_token: 'refresh', id_token: 'signed-id-token', token_type: 'Bearer', scope: 'openid chatgpt.tokens.use.direct', expires_in: 3600 });
+    if (String(url).endsWith('/models')) return Response.json({ models: [{ slug: 'gpt-test', display_name: 'Test model', visibility: 'list' }] });
+    if (String(url).endsWith('/responses')) {
+      const content = JSON.stringify({ summary: 'Changed greeting', code: 'hello AI\n' });
+      return new Response(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: content })}\n\ndata: ${JSON.stringify({ type: 'response.completed' })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    return new Response(null, { status: 200 });
+  }) as typeof fetch;
+  try {
+    const chatgpt = new ChatGptConnection(directory, 1234, 5173, fakeFetch, async (_token, clientId, nonce) => {
+      expect(clientId).toBe('oaiapp_test'); expect(nonce).toHaveLength(43);
+      return { sub: 'chatgpt-user', email: 'user@example.test' };
+    });
+    const started = new URL(chatgpt.start(actor.sessionHash, actor.id, room, 'http://127.0.0.1:5173'));
+    expect(started.searchParams.get('client_id')).toBe('dynamic_agent_client');
+    expect(started.searchParams.get('code_challenge')).toHaveLength(43);
+    const query = new URLSearchParams({ state: started.searchParams.get('state')!, code: 'authorization-code', client_id: 'oaiapp_test' });
+    const callback = await chatgpt.finish(query, identities);
+    expect(new URL(callback).searchParams.get('chatgpt')).toBe('connected');
+    await expect(chatgpt.finish(query, identities)).rejects.toThrow(/expired/);
+    expect(chatgpt.status(actor.sessionHash)).toEqual({ connected: true, email: 'user@example.test' });
+    expect(await chatgpt.models(actor.sessionHash)).toEqual([{ slug: 'gpt-test', name: 'Test model' }]);
+    const result = await chatgpt.ask(actor.sessionHash, room, 'main', 'Change the greeting', 'gpt-test', identities, bridge);
+    expect(result.summary).toBe('Changed greeting');
+    expect(live.getText('code').toString()).toBe('hello\n');
+    expect(bridge.pending(actor.sessionHash, room)[0].text).toBe('hello AI\n');
+    bridge.approve(actor.sessionHash, room, result.proposal.id);
+    expect(live.getText('code').toString()).toBe('hello AI\n');
+    const inference = calls.find(call => call.url.endsWith('/responses'))!;
+    expect(JSON.parse(inference.init?.body as string)).toMatchObject({ store: false, stream: true, model: 'gpt-test' });
+    expect(inference.init?.headers).toMatchObject({ Authorization: 'Bearer access' });
+    const again = new URL(chatgpt.start(actor.sessionHash, actor.id, room, 'http://127.0.0.1:5173'));
+    expect(again.searchParams.get('client_id')).toBe('oaiapp_test');
+  } finally { live.destroy(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+it('rejects a mismatched account and never creates a connection', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'coderoom-chatgpt-reject-'));
+  const identities = new IdentityStore(join(directory, 'identity.json'), []);
+  const registered = await identities.register('owner@example.test', 'password-for-chatgpt-test');
+  const actor = identities.fromCookie(`coderoom_session=${registered.token}`);
+  identities.own('room-test', actor);
+  const fakeFetch = (async () => Response.json({ access_token: 'access', refresh_token: 'refresh', id_token: 'id', token_type: 'Bearer', scope: 'openid', expires_in: 3600 })) as typeof fetch;
+  try {
+    const chatgpt = new ChatGptConnection(directory, 1234, 5173, fakeFetch, async () => ({ sub: 'user', email: 'user@example.test' }));
+    const url = new URL(chatgpt.start(actor.sessionHash, actor.id, 'room-test', 'http://127.0.0.1:5173'));
+    const result = await chatgpt.finish(new URLSearchParams({ state: url.searchParams.get('state')!, code: 'code', client_id: 'oaiapp_test' }), identities);
+    expect(new URL(result).searchParams.get('chatgpt')).toBe('error');
+    expect(chatgpt.status(actor.sessionHash).connected).toBe(false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

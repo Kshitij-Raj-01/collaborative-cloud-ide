@@ -106,9 +106,13 @@ Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links
 
 With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. After one-time GitHub App setup, workspace owners can choose **Connect with GitHub**, select a repository, and publish a committed project to a dedicated GitHub branch. See the [source-control walkthrough](docs/18-workspace-source-control.md) and [GitHub publishing guide](docs/76-github-publishing.md). Run npm run test:git for isolated browser verification.
 
+## Ask ChatGPT to edit a file
+
+In a signed-in shared workspace, open a file and choose **AI agents → Continue with ChatGPT**. Sign in through OpenAI, select an available model, and describe the change. CodeRoom shows the proposed replacement for review; it applies only after you approve. This local flow requires an eligible ChatGPT plan. See the [ChatGPT guide](docs/78-chatgpt-in-app.md).
+
 ## Connect an external AI agent
 
-In a signed-in shared workspace, choose **AI agents → Create connection**, then copy the setup command for your own Codex or Claude Code app. The local MCP connection lets that app read workspace files and propose edits or new files/folders. CodeRoom applies a proposal only after you review it and approve; a concurrent file or tree change rejects it. Provider accounts stay in their own apps. See the [external AI agent guide](docs/77-external-ai-agents.md).
+In a signed-in shared workspace, choose **AI agents → Advanced: connect Codex or Claude Code on this computer → Create connection**, then copy the setup command for your own Codex or Claude Code app. The local MCP connection lets that app read workspace files and propose edits or new files/folders. CodeRoom applies a proposal only after you review it and approve; a concurrent file or tree change rejects it. Provider accounts stay in their own apps. See the [external AI agent guide](docs/77-external-ai-agents.md).
 
 ## Start a workspace environment
 
