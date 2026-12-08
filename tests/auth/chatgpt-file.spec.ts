@@ -27,3 +27,29 @@ test('selects a new file task and sends the filename with the AI request', async
   await expect(dialog.getByRole('status')).toContainText('Created helper');
   expect(payload).toMatchObject({ fileId: 'main', model: 'gpt-test', prompt: 'Add a helper function', newFileName: 'helper.ts' });
 });
+
+test('shows a read-only explanation without an edit proposal', async ({ page, context }) => {
+  const registered = await context.request.post(`${api}/api/auth/register`, { headers, data: { email: `ai-explain-${crypto.randomUUID()}@example.test`, password: `Test-only-${crypto.randomUUID()}` } });
+  expect(registered.status()).toBe(200);
+  const created = await context.request.post(`${api}/api/workspaces`, { headers, data: { entries: [{ id: 'main', parentId: null, name: 'main.ts', kind: 'file', deleted: false }], contents: { main: 'export const main = 1;\n' } } });
+  expect(created.status()).toBe(201);
+  const room = (await created.json()).room as string;
+  let payload: Record<string, unknown> | undefined;
+  await page.route(`**/api/workspaces/${room}/chatgpt**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/models')) return route.fulfill({ json: { models: [{ slug: 'gpt-test', name: 'Test model' }] } });
+    if (path.endsWith('/ask')) { payload = route.request().postDataJSON(); return route.fulfill({ json: { answer: 'This file exports the value 1.', path: 'main.ts' } }); }
+    return route.fulfill({ json: { connected: true, email: 'user@example.test' } });
+  });
+  await page.goto(`/?room=${room}`);
+  await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+  await page.getByRole('button', { name: 'AI agents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'AI agents' });
+  await dialog.getByLabel('Task').selectOption('explain');
+  await dialog.getByLabel('What do you want to understand?').fill('What does this file do?');
+  await dialog.getByRole('button', { name: 'Ask ChatGPT' }).click();
+  await expect(dialog.getByRole('region', { name: 'ChatGPT explanation' })).toContainText('This file exports the value 1.');
+  await expect(dialog.getByText('No edits waiting for review.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('export const main = 1;\n');
+  expect(payload).toMatchObject({ fileId: 'main', mode: 'explain', prompt: 'What does this file do?' });
+});

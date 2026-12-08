@@ -768,5 +768,13 @@
     "status": "done",
     "requirements": ["FR-02", "FR-05", "FR-17"],
     "evidence": "Task selector, validated sibling filename, one-file generation, queued creation, duplicate-name and stale-tree checks. See docs/79-chatgpt-new-file.md."
+  },
+  {
+    "id": "AI-EXPLAIN-001",
+    "milestone": "M5",
+    "title": "Answer questions about the open source file without changing code",
+    "status": "done",
+    "requirements": ["FR-04", "FR-17"],
+    "evidence": "Read-only ChatGPT task using one current file snapshot, bounded streamed response, session and membership rechecks, and plain-text answer. See docs/80-chatgpt-explain.md."
   }
 ]

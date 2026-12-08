@@ -4,7 +4,7 @@
 
 Open a shared workspace, open a source file, then choose **AI agents → Continue with ChatGPT**. Complete OpenAI's sign-in page. Back in CodeRoom, select a model, describe the change, and choose **Ask ChatGPT**. CodeRoom sends only the open file and request to the model. The response becomes a proposed full-file edit. Compare the original and proposed text and approve or dismiss it. Approval checks the live file hash and path again, so a teammate's intervening change cannot be overwritten.
 
-The in-app flow handles one file per request. It can edit the open file or create a sibling file after review. It does not run commands, edit several files at once, or silently apply AI output. External Codex and Claude Code connections remain under **Advanced** for broader agent workflows. See [new-file proposals](79-chatgpt-new-file.md).
+The in-app flow handles one file per request. It can edit the open file, create a sibling file after review, or [explain the open file](80-chatgpt-explain.md) without changing it. It does not run commands, edit several files at once, or silently apply AI output. External Codex and Claude Code connections remain under **Advanced** for broader agent workflows. See [new-file proposals](79-chatgpt-new-file.md).
 
 ## Connection and security
 

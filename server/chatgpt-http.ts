@@ -36,8 +36,12 @@ export async function chatgptRequest(request: IncomingMessage, response: ServerR
   if (action === 'disconnect') { const revoked = await chatgpt.disconnect(actor.sessionHash); response.end(JSON.stringify({ ok: true, revoked })); return true; }
   if (action === 'ask') {
     if (typeof data.fileId !== 'string' || typeof data.prompt !== 'string' || typeof data.model !== 'string') throw new AccessError('Choose a file, model and request.', 400);
+    const mode = data.mode ?? (data.newFileName === undefined ? 'edit' : 'create');
+    if (!['edit', 'create', 'explain'].includes(String(mode))) throw new AccessError('Choose a supported AI task.', 400);
     if (data.newFileName !== undefined && typeof data.newFileName !== 'string') throw new AccessError('Enter a valid new file name.', 400);
-    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge, data.newFileName))); return true;
+    if (mode === 'create' && typeof data.newFileName !== 'string') throw new AccessError('Enter a new file name.', 400);
+    if (mode !== 'create' && data.newFileName !== undefined) throw new AccessError('A new file name needs the create task.', 400);
+    response.end(JSON.stringify(await chatgpt.ask(actor.sessionHash, room, data.fileId, data.prompt, data.model, identities, bridge, data.newFileName, mode === 'explain'))); return true;
   }
   throw new AccessError('Unknown ChatGPT request.', 404);
 }
