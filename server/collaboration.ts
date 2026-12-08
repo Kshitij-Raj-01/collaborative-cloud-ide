@@ -11,7 +11,8 @@ import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
 import { GithubPublisher } from './github';
-import { githubRequest } from './github-http';
+import { GithubOAuth } from './github-oauth';
+import { githubCallbackRequest, githubRequest } from './github-http';
 import { searchRequest } from './search-http';
 import { previewRequest } from './preview-http';
 import { EnvironmentManager } from './environments';
@@ -38,6 +39,7 @@ const identities = legacyTests ? undefined : new IdentityStore(join(storage.dire
 const runs = new RunManager(storage.directory);
 const workspaceGit = new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
+const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG);
 const environments = new EnvironmentManager(storage.directory);
 const commands = new CommandManager(storage.directory, environments);
 const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
@@ -45,6 +47,7 @@ type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
 const revoke: Revoke = filter => {
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
+  if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);
   runs.revoke(filter);
   environments.revoke(filter);
   commands.revoke(filter);
@@ -81,6 +84,7 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
       if (await identityRequest(request, response, identities, origins, revoke)) throw null;
       if (!(request.url ?? '').startsWith('/api/')) return;
       if (storageFailed) {
@@ -92,7 +96,7 @@ const server = new Server<Context>({
       if (await commandRequest(request, response, commands, identities)) throw null;
       if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
-      if (await githubRequest(request, response, workspaces, workspaceGit, identities, github)) throw null;
+      if (await githubRequest(request, response, workspaces, workspaceGit, identities, github, githubOAuth)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
@@ -140,6 +144,7 @@ await server.listen();
 const expiry = setInterval(() => {
   if (!identities) return;
   github.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
+  githubOAuth.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
   runs.checkAccess();
   for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
 }, 5000);

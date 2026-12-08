@@ -104,7 +104,7 @@ Open an HTML file in a shared workspace and choose Preview HTML. Local CSS links
 
 ## Workspace source control
 
-With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. Workspace owners can also connect a GitHub personal access token, choose a repository, and publish a committed project to a dedicated GitHub branch. See the [source-control walkthrough](docs/18-workspace-source-control.md) and [GitHub publishing guide](docs/76-github-publishing.md). Run npm run test:git for isolated browser verification.
+With Git installed on the server, open Source control in a shared workspace to review changes, compare saved files and create owner-only local commits. After one-time GitHub App setup, workspace owners can choose **Connect with GitHub**, select a repository, and publish a committed project to a dedicated GitHub branch. See the [source-control walkthrough](docs/18-workspace-source-control.md) and [GitHub publishing guide](docs/76-github-publishing.md). Run npm run test:git for isolated browser verification.
 
 ## Start a workspace environment
 

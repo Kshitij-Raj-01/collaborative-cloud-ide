@@ -1,6 +1,9 @@
 import { createServer } from 'node:net';
+import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { concurrently } from 'concurrently';
+
+if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 function port(value) {
   const number = Number(value);

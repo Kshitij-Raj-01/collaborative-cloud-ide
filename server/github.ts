@@ -12,13 +12,14 @@ export type GithubConnection = { login: string; id: number };
 export type GithubRepository = { fullName: string; defaultBranch: string };
 
 export class GithubPublisher {
-  private readonly sessions = new Map<string, { token: string; account: GithubConnection }>();
+  private readonly sessions = new Map<string, { token: string; account: GithubConnection; expiresAt: number | null }>();
   private readonly busy = new Set<string>();
   constructor(private readonly transport: typeof fetch = fetch) {}
   disconnect(session: string) { this.sessions.delete(session); }
-  prune(active: (session: string) => boolean) { for (const session of this.sessions.keys()) if (!active(session)) this.sessions.delete(session); }
-  connection(session: string) { return this.sessions.get(session)?.account ?? null; }
+  prune(active: (session: string) => boolean) { for (const session of this.sessions.keys()) if (!this.connection(session) || !active(session)) this.sessions.delete(session); }
+  connection(session: string) { const value = this.sessions.get(session); if (value?.expiresAt && value.expiresAt <= Date.now()) { this.disconnect(session); return null; } return value?.account ?? null; }
   private credential(session: string) {
+    this.connection(session);
     const value = this.sessions.get(session);
     if (!value) throw new AccessError('Connect GitHub in Source control first.', 409);
     return value.token;
@@ -32,7 +33,7 @@ export class GithubPublisher {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       if (!response.ok) {
-        if (response.status === 401) throw new AccessError('GitHub rejected the token. Reconnect with a valid token.', 401);
+        if (response.status === 401) throw new AccessError('GitHub connection expired or was revoked. Connect again.', 401);
         if (response.status === 403) throw new AccessError('GitHub denied access or hit a rate limit. Check the token repository permissions.', 403);
         if (response.status === 404) throw new AccessError('GitHub repository or branch was not found. Check token access and initialize the repository with a README.', 404);
         if (response.status === 409 || response.status === 422) throw new AccessError('GitHub rejected the branch update. Refresh and check for a branch collision or changed repository.', 409);
@@ -44,12 +45,12 @@ export class GithubPublisher {
       throw new AccessError('Could not reach GitHub. Check the server network and retry.', 503);
     } finally { clearTimeout(timeout); }
   }
-  async connect(session: string, token: unknown) {
-    if (typeof token !== 'string' || !/^[\x21-\x7e]{20,255}$/.test(token) || /\s/.test(token)) throw new AccessError('Enter a valid GitHub personal access token.', 400);
+  async connect(session: string, token: unknown, expiresIn?: number) {
+    if (typeof token !== 'string' || !/^[\x21-\x7e]{20,255}$/.test(token) || /\s/.test(token)) throw new AccessError('GitHub returned an invalid access token.', 502);
     const user = await this.request(token, '/user');
     if (typeof user.login !== 'string' || !Number.isInteger(user.id)) throw new AccessError('GitHub returned an invalid account.', 502);
     const account = { login: user.login, id: user.id };
-    this.sessions.set(session, { token, account });
+    this.sessions.set(session, { token, account, expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : null });
     return account;
   }
   async repositories(session: string): Promise<GithubRepository[]> {
