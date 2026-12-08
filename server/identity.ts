@@ -52,7 +52,7 @@ export class IdentityStore {
   }
   recordAudit(room: string, identity: Identity, action: AuditAction, correlationId: unknown) {
     this.require(room, identity.id, true);
-    if (typeof correlationId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(correlationId)) throw new AccessError('Invalid management request ID.', 400);
+    if (typeof correlationId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(correlationId)) throw new AccessError('Invalid management request ID.', 400);
     return this.append(structuredClone(this.state), room, identity.id, action, undefined, correlationId);
   }
   private async hash(password: unknown, salt: string) {

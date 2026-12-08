@@ -72,6 +72,8 @@ it('records bounded, owner-only management events without passwords, tokens or c
   identities.revokeInvite('audit-room', owner, invite.invitation.id);
   identities.remove('audit-room', owner, member.id);
   const requestId = randomUUID();
+  expect(requestId.split('-').map(part => part.length)).toEqual([8, 4, 4, 4, 12]);
+  expect(() => identities.recordAudit('audit-room', owner, 'environment.start_requested', 'not-a-request-id')).toThrow('Invalid management request ID');
   identities.recordAudit('audit-room', owner, 'environment.start_requested', requestId);
   identities.recordAudit('audit-room', owner, 'environment.start_requested', requestId);
   expect(() => identities.audit('audit-room', member)).toThrow('access denied');
