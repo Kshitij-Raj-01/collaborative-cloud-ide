@@ -1,14 +1,14 @@
 import { MAX_BYTES,normalizeText } from '../editor/document';
 import type { WorkspaceSnapshot } from './snapshot';
 import { workspaceSources } from './source';
-export type RuntimeChoice = { path: string; version: 'editor' | 'runtime' } | {path:string;version:'merged';text:string};
+export type RuntimeChoice = { path: string; version: 'editor' | 'runtime' | 'auto' } | {path:string;version:'merged';text:string};
 export function mergedRuntimeText(value:unknown):string{
   if(typeof value!=='string')throw new Error('Merged file content must be text.');
   const text=normalizeText(value);if(text.includes('\0'))throw new Error('Merged file content cannot contain binary NUL bytes.');
   if(text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw new Error('Merged file exceeds 100 KiB of UTF-8 text.');return text;
 }
 export type RuntimeFileVersion = { kind: 'file' | 'folder'; text: string } | null;
-export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion; semantic?: { supported: boolean; editorChanged: string[]; runtimeChanged: string[]; overlapping: string[]; editorSyntaxErrors: number; runtimeSyntaxErrors: number; note: string } };
+export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion; semantic?: { supported: boolean; editorChanged: string[]; runtimeChanged: string[]; overlapping: string[]; editorSyntaxErrors: number; runtimeSyntaxErrors: number; note: string }; autoMerge?: { available: false; reason: string } | { available: true; text: string; editorDeclarations: string[]; runtimeDeclarations: string[] } };
 export type RuntimeChange = { path: string; action: 'create' | 'modify' | 'delete'; mergeable?:boolean; conflict: boolean; reason?: string };
 export type RuntimeReview = { generation: string; revision: string; changes: RuntimeChange[]; conflicts: boolean; error: string };
 // Text/path comparisons are exact. A rename is deliberately treated as delete + create.

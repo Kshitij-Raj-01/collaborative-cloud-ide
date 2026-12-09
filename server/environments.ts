@@ -8,6 +8,7 @@ import { ENVIRONMENT_LEASE_MS, environmentActive, environmentRuntime, type Envir
 import { AccessError, type Identity } from './identity';
 import { runtimeSnapshot } from './runtime-files';
 import { runtimeMerge, type RuntimeReview, type RuntimeChoice, type RuntimeComparison } from '../src/workspace/runtime-sync';
+import { autoSemanticMerge } from './semantic-conflict';
 import type { CommandTarget } from './command-docker';
 import { DependencyDocker, dependencyPlan, type DependencyPlan } from './app-dependencies';
 
@@ -296,7 +297,16 @@ export class EnvironmentManager {
     if (generation !== review.generation) throw new AccessError('Runtime changed. Review again.', 409);
     if (review.error || !job.record.baseline || !job.record.captured) throw new AccessError(review.error || 'No runtime capture is available.', 409);
     let plan;
-    try { plan = runtimeMerge(job.record.baseline, job.record.captured, current, choices as RuntimeChoice[]); } catch (error) { throw new AccessError((error as Error).message, 400); }
+    try {
+      if (!Array.isArray(choices)) throw new Error('Provide file choices as a list.');
+      const resolved = (choices as RuntimeChoice[]).map(choice => {
+        if (!choice || choice.version !== 'auto') return choice;
+        const merged = autoSemanticMerge(this.compare(room, choice.path, generation, revision, current));
+        if (!merged.available) throw new Error(`Cannot auto-merge ${choice.path}: ${merged.reason}`);
+        return { path: choice.path, version: 'merged' as const, text: merged.text };
+      });
+      plan = runtimeMerge(job.record.baseline, job.record.captured, current, resolved);
+    } catch (error) { throw new AccessError((error as Error).message, 400); }
     if (plan.conflicts) throw new AccessError('Runtime file choices leave unresolved conflicts or an invalid folder/case combination. Review and choose consistent versions.', 409);
     try { return runtimeSnapshot([...plan.files].map(([path, item]) => ({ path, ...item })), current); } catch (error) { throw new AccessError((error as Error).message,400); }
   }

@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AccessError, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import type { EnvironmentManager } from './environments';
-import { semanticConflictReview } from './semantic-conflict';
+import { semanticConflictReview, autoSemanticMerge } from './semantic-conflict';
 
 export async function environmentRequest(request: IncomingMessage, response: ServerResponse, store: WorkspaceStore, environments: EnvironmentManager, identities: IdentityStore | undefined, collaboration?: { live: (room: string, id: string) => Y.Doc | undefined; removed: (room: string, id: string) => void }): Promise<boolean> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -19,7 +19,7 @@ export async function environmentRequest(request: IncomingMessage, response: Ser
     if (url.searchParams.has('generation') && url.searchParams.get('generation') !== environments.status(room).environment?.generation) throw new AccessError('Runtime changed. Review again.', 409);
     if (match[2] === 'file') {
       const comparison = environments.compare(room,url.searchParams.has('path') ? url.searchParams.get('path') : /^\d{1,2}$/.test(url.searchParams.get('entry') ?? '') ? Number(url.searchParams.get('entry')) : undefined,url.searchParams.get('generation'),url.searchParams.get('revision'),store.exportSnapshot(room));
-      response.end(JSON.stringify({ ...comparison, semantic: semanticConflictReview(comparison) }));
+      response.end(JSON.stringify({ ...comparison, semantic: semanticConflictReview(comparison), autoMerge: autoSemanticMerge(comparison) }));
     }
     else if (match[2] === 'download') { const bytes = workspaceZip(environments.captured(room)); response.setHeader('Content-Type', 'application/zip'); response.setHeader('Content-Disposition', 'attachment; filename=runtime-workspace.zip'); response.end(Buffer.from(bytes)); }
     else response.end(JSON.stringify(environments.review(room, store.exportSnapshot(room))));

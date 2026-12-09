@@ -19,6 +19,8 @@ npm run backup:restore -- --file D:\Backups\coderoom-2026-12-09.crb --data D:\Co
 
 Restore only creates a new, nonexistent directory; it will not overwrite active data. Set `WORKSPACE_DATA_DIR` to the restored directory before restarting. The format uses AES-256-GCM with a scrypt-derived key, a per-backup random salt and nonce, and per-record SHA-256 checksums. It backs up workspace records and identity data, not ephemeral Docker containers, command sessions, GitHub OAuth app secrets, or local runtime working copies. A backup is valid only when `backup:verify` succeeds and a test restore opens the expected rooms.
 
+When `COLLABORATION_DATABASE=sqlite` is enabled, the same command backs up the committed database after checking integrity and checkpointing WAL. See [database mode](91-semantic-merge-database-scripts.md).
+
 ## Language assistance and terminals
 
 For JavaScript and TypeScript source files, the primary starts the bundled TypeScript 7 LSP server on demand. CodeRoom sends the current unsaved editor text and uses the LSP `textDocument/completion` response for suggestions. The first suggestion can be accepted with Tab or clicked; Escape dismisses it. Up to two workspace language-server processes run at once and idle ones close after two minutes. The server uses a generated project directory and does not install npm packages. The first version exposes completions only; diagnostics, hover, rename, other languages, snippets and automatic import edits are still future work.

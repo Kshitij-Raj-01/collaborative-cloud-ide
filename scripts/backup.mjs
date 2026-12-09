@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync, createHash }
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 
 const [action, ...args] = process.argv.slice(2);
 const option = name => { const at = args.indexOf(`--${name}`); return at < 0 ? undefined : args[at + 1]; };
@@ -12,15 +13,27 @@ const roomFile = /^[a-z0-9][a-z0-9-]{2,47}\.json$/;
 const digest = value => createHash('sha256').update(value).digest('hex');
 function fail(message) { throw new Error(message); }
 function entries(directory) {
-  const names = readdirSync(directory).filter(name => roomFile.test(name) || name === '_identity.json').sort();
   if (readdirSync(directory).some(name => name.endsWith('.lock'))) fail('Stop all CodeRoom servers and clear stale workspace locks before backup or restore.');
+  const databasePath = join(directory, '_coderoom.sqlite');
+  if (existsSync(databasePath)) {
+    const database = new DatabaseSync(databasePath, { timeout: 5000 });
+    try {
+      const result = database.prepare('PRAGMA integrity_check').get();
+      if (Object.values(result)[0] !== 'ok') fail('SQLite database failed integrity check.');
+      database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } finally { database.close(); }
+  }
+  const names = existsSync(databasePath) ? ['_coderoom.sqlite'] : readdirSync(directory).filter(name => roomFile.test(name) || name === '_identity.json').sort();
   return names.map(name => {
     const path = join(directory, name), stat = lstatSync(path);
     if (!stat.isFile() || stat.isSymbolicLink()) fail(`Unsafe backup entry: ${name}`);
     const content = readFileSync(path);
-    if (content.length > 16 * 1024 * 1024) fail(`Backup entry is too large: ${name}`);
-    const parsed = JSON.parse(content.toString('utf8'));
-    if (name === '_identity.json' ? parsed.version !== 1 || !Array.isArray(parsed.users) || !parsed.workspaces : !parsed.tree || !Array.isArray(parsed.tree.entries) || !parsed.documents) fail(`Invalid backup entry: ${name}`);
+    if (content.length > (name === '_coderoom.sqlite' ? 256 : 16) * 1024 * 1024) fail(`Backup entry is too large: ${name}`);
+    if (name === '_coderoom.sqlite') { if (!content.subarray(0, 16).equals(Buffer.from('SQLite format 3\0'))) fail('Invalid SQLite backup file.'); }
+    else {
+      const parsed = JSON.parse(content.toString('utf8'));
+      if (name === '_identity.json' ? parsed.version !== 1 || !Array.isArray(parsed.users) || !parsed.workspaces : !parsed.tree || !Array.isArray(parsed.tree.entries) || !parsed.documents) fail(`Invalid backup entry: ${name}`);
+    }
     return { name, sha256: digest(content), content: content.toString('base64') };
   });
 }
@@ -35,11 +48,11 @@ function open() {
   if (backup.version !== 1 || !Array.isArray(backup.entries) || backup.entries.length > 257) fail('Invalid backup manifest.');
   const names = new Set();
   for (const entry of backup.entries) {
-    if (!entry || !(roomFile.test(entry.name) || entry.name === '_identity.json') || names.has(entry.name)) fail('Invalid backup filename.');
+    if (!entry || !(roomFile.test(entry.name) || entry.name === '_identity.json' || entry.name === '_coderoom.sqlite') || names.has(entry.name)) fail('Invalid backup filename.');
     names.add(entry.name);
     const content = Buffer.from(entry.content, 'base64');
-    if (content.length > 16 * 1024 * 1024 || digest(content) !== entry.sha256) fail(`Backup checksum failed: ${entry.name}`);
-    JSON.parse(content.toString('utf8'));
+    if (content.length > (entry.name === '_coderoom.sqlite' ? 256 : 16) * 1024 * 1024 || digest(content) !== entry.sha256) fail(`Backup checksum failed: ${entry.name}`);
+    if (entry.name !== '_coderoom.sqlite') JSON.parse(content.toString('utf8'));
   }
   return backup;
 }

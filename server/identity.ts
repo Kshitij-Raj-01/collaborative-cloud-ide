@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import type { InvitationSummary } from '../src/account/invitations';
+import type { WorkspaceStorage } from './storage';
 
 type User = { id: string; email: string; salt: string; passwordHash: string };
 type Session = { hash: string; userId: string; expiresAt: number };
@@ -24,12 +25,13 @@ async function derive(password: unknown, salt: string): Promise<Buffer> {
 export class IdentityStore {
   private state: State = { version: 1, users: [], sessions: [], workspaces: {}, invitations: [], audit: [] };
   private hashing = 0;
-  constructor(private readonly path: string, private readonly legacyRooms: string[]) {
+  constructor(private readonly path: string, private readonly legacyRooms: string[], private readonly database?: WorkspaceStorage) {
     this.refresh();
   }
   refresh() {
-    if (existsSync(this.path)) {
-      const value = JSON.parse(readFileSync(this.path, 'utf8'));
+    const source = this.database ? this.database.readIdentity() : existsSync(this.path) ? readFileSync(this.path, 'utf8') : undefined;
+    if (source) {
+      const value = JSON.parse(source);
       if (value.version !== 1 || !Array.isArray(value.users) || !Array.isArray(value.sessions) || !value.workspaces || typeof value.workspaces !== 'object') throw new Error('Identity storage is invalid. Restore a backup before starting.');
       if (value.invitations !== undefined && !Array.isArray(value.invitations)) throw new Error('Invitation storage is invalid. Restore a backup before starting.');
       if (value.audit !== undefined && (!Array.isArray(value.audit) || value.audit.length > 512 || value.audit.some((event: AuditEvent) => !event || typeof event !== 'object' || typeof event.id !== 'string' || typeof event.at !== 'number' || typeof event.room !== 'string' || typeof event.actorId !== 'string' || typeof event.action !== 'string' || typeof event.correlationId !== 'string'))) throw new Error('Audit storage is invalid. Restore a backup before starting.');
@@ -38,6 +40,7 @@ export class IdentityStore {
   }
   get firstAccount() { return this.state.users.length === 0; }
   private commit(next: State) {
+    if (this.database) { this.database.writeIdentity(JSON.stringify(next)); this.state = next; return; }
     const temporary = `${this.path}.${randomUUID()}.tmp`;
     try {
       writeFileSync(temporary, JSON.stringify(next), { encoding: 'utf8', flush: true, mode: 0o600 });

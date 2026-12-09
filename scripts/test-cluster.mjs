@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import * as Y from 'yjs';
@@ -10,6 +10,7 @@ import { WorkspaceStore } from '../server/workspaces.ts';
 const root = resolve('.');
 mkdirSync(join(root, 'work'), { recursive: true });
 const directory = mkdtempSync(join(root, 'work', 'cluster-'));
+const sqlite = process.env.DATABASE_TEST === '1';
 const docker = process.platform === 'win32' ? 'docker.exe' : 'docker';
 const container = `coderoom-redis-${crypto.randomUUID()}`;
 const children = [];
@@ -35,6 +36,7 @@ function server(portValue, webPort, extraWebPort, redisPort, primaryPort) {
   return launch(primaryPort ? 'replica' : 'primary', ['--import', 'tsx', 'server/collaboration.ts'], {
     COLLABORATION_PORT: String(portValue), COLLABORATION_WEB_PORT: String(webPort), COLLABORATION_EXTRA_WEB_PORTS: String(extraWebPort),
     COLLABORATION_REDIS_HOST: '127.0.0.1', COLLABORATION_REDIS_PORT: String(redisPort),
+    ...(sqlite ? { COLLABORATION_DATABASE: 'sqlite' } : {}),
     ...(primaryPort ? { COLLABORATION_PRIMARY_PORT: String(primaryPort) } : {}), WORKSPACE_DATA_DIR: directory,
   });
 }
@@ -99,10 +101,11 @@ try {
     const left = await a.getByRole('textbox', { name: 'Code editor' }).inputValue(), right = await b.getByRole('textbox', { name: 'Code editor' }).inputValue();
     return left === right && left.includes('A') && left.includes('B');
   }, { timeout: 10000 }).toBe(true);
-  const imported = new Y.Doc(); Y.applyUpdate(imported, new WorkspaceStore(new WorkspaceStorage(directory, true)).loadDocument(room));
+  const external = new WorkspaceStorage(directory, true, sqlite);
+  const imported = new Y.Doc(); Y.applyUpdate(imported, new WorkspaceStore(external).loadDocument(room));
   imported.getText('code').delete(0, imported.getText('code').length);
   imported.getText('code').insert(0, 'server import');
-  new WorkspaceStorage(directory, true).writeDocument(room, 'main', Y.encodeStateAsUpdate(imported)); imported.destroy();
+  external.writeDocument(room, 'main', Y.encodeStateAsUpdate(imported)); imported.destroy(); external.close();
   await Promise.all([expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('server import', { timeout: 10000 }), expect(b.getByRole('textbox', { name: 'Code editor' })).toHaveValue('server import', { timeout: 10000 })]);
   secondary.child.kill(); await delay(1000);
   secondary = server(replicaPort, replicaWeb, primaryWeb, redisPort, primaryPort);
@@ -116,7 +119,8 @@ try {
   const forbidden = await member.request.get(`http://127.0.0.1:${replicaPort}/api/workspaces/${room}/files`, { headers: { Origin: `http://127.0.0.1:${replicaWeb}` } });
   if (forbidden.status() !== 404) throw new Error(`Replica allowed revoked access: ${forbidden.status()}`);
   await delay(300);
-  const record = JSON.parse(readFileSync(join(directory, `${room}.json`), 'utf8'));
+  const checkStorage = new WorkspaceStorage(directory, true, sqlite);
+  const record = checkStorage.read(room); checkStorage.close();
   const document = new Y.Doc(); Y.applyUpdate(document, Buffer.from(record.documents.main, 'base64'));
   if (document.getText('code').toString() !== 'after restart') throw new Error('Shared document was not durable after replica restart.');
   document.destroy();
@@ -125,7 +129,7 @@ try {
   await ready(`http://127.0.0.1:${primaryPort}/`, main);
   await expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 });
   await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('after restart');
-  console.log(`Two-server sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
+  console.log(`Two-server ${sqlite ? 'SQLite ' : ''}sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
 } catch (error) {
   console.error('Primary log:', main?.logs()); console.error('Replica log:', secondary?.logs());
   throw error;

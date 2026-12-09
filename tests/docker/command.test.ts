@@ -37,6 +37,21 @@ it('executes inside the real workspace with separated output, verified exits and
   commands.start('test-room', generation, 'cat /tmp/coderoom-command; printf " नमस्ते 🌍"', randomUUID(), actor, () => {});
   const next = await finished(commands); expect(next.status).toBe('succeeded'); expect(next.stdout).toBe('persistent नमस्ते 🌍'); expect(next.exitCode).toBe(0);
 }, 60000);
+it('runs a saved npm script inside the prepared Node environment', async () => {
+  const directory = mkdtempSync(join(root, 'script-'));
+  const environments = new EnvironmentManager(directory), commands = new CommandManager(directory, environments);
+  fixtures.push({ directory, environments, commands });
+  const started = environments.start('test-room', { entries: [
+    { id: 'project', name: 'project', parentId: null, kind: 'folder', deleted: false },
+    { id: 'package', name: 'package.json', parentId: 'project', kind: 'file', deleted: false },
+    { id: 'entry', name: 'main.js', parentId: 'project', kind: 'file', deleted: false },
+  ], contents: { package: JSON.stringify({ name: 'project', version: '1.0.0', scripts: { test: 'node main.js' } }), entry: 'setTimeout(() => console.log("package script works"), 21000)' } }, randomUUID(), actor, () => {});
+  await vi.waitFor(() => expect(environments.status('test-room').environment?.status).toBe('ready'), { timeout: 25000 });
+  await vi.waitFor(() => expect(commands.status('test-room').recovering).toBe(false));
+  commands.start('test-room', started.generation, "cd '/workspace/project' && npm run test", randomUUID(), actor, () => {}, '', false, false, true);
+  const result = await vi.waitFor(() => { const value = commands.status('test-room').command!; expect(['preparing', 'running', 'stopping']).not.toContain(value.status); return value; }, { timeout: 40000 });
+  expect(result.status).toBe('succeeded'); expect(result.stdout).toContain('package script works');
+}, 60000);
 it('cancelling a foreground command removes its environment before reporting cancellation', async () => {
   const { commands, environments, generation } = await setup();
   const run = commands.start('test-room', generation, 'printf started; sleep 30', randomUUID(), actor, () => {});
