@@ -18,29 +18,39 @@ export class WorkspaceStore {
   private readonly metadata = new Map<string, WorkspaceMetadata>();
   constructor(private readonly storage?: WorkspaceStorage) {
     for (const room of storage?.rooms() ?? []) {
-      const record = storage!.read(room);
-      if (!record.tree || !Number.isInteger(record.tree.version) || !Array.isArray(record.tree.entries) || !record.documents || typeof record.documents !== 'object') throw new Error(`Invalid stored workspace: ${room}. Restore a backup before starting.`);
-      this.trees.set(room, record.tree);
-      this.documents.set(room, record.documents);
-      const metadata = record.metadata ?? { name: 'Untitled workspace', nameVersion: 0, updatedAt: new Date(0).toISOString() };
-      if (validateWorkspaceName(metadata.name) !== metadata.name || !Number.isSafeInteger(metadata.nameVersion) || metadata.nameVersion < 0 || !Number.isFinite(Date.parse(metadata.updatedAt))) throw new Error(`Invalid stored workspace details: ${room}.`);
-      this.metadata.set(room, metadata);
+      this.applyRecord(room, storage!.read(room));
+    }
+  }
+  private applyRecord(room: string, record: WorkspaceRecord) {
+    if (!record.tree || !Number.isInteger(record.tree.version) || !Array.isArray(record.tree.entries) || !record.documents || typeof record.documents !== 'object') throw new Error(`Invalid stored workspace: ${room}. Restore a backup before starting.`);
+    this.trees.set(room, record.tree);
+    this.documents.set(room, record.documents);
+    const metadata = record.metadata ?? { name: 'Untitled workspace', nameVersion: 0, updatedAt: new Date(0).toISOString() };
+    if (validateWorkspaceName(metadata.name) !== metadata.name || !Number.isSafeInteger(metadata.nameVersion) || metadata.nameVersion < 0 || !Number.isFinite(Date.parse(metadata.updatedAt))) throw new Error(`Invalid stored workspace details: ${room}.`);
+    this.metadata.set(room, metadata);
+  }
+  sync(room?: string) {
+    if (!this.storage?.shared) return;
+    const rooms = room ? [room] : this.storage.rooms();
+    for (const name of rooms) {
+      try { this.applyRecord(name, this.storage.read(name)); }
+      catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') continue; throw error; }
     }
   }
   private commit(room: string, record: WorkspaceRecord) {
     const metadata = { ...(record.metadata ?? this.metadata.get(room) ?? { name: 'Untitled workspace', nameVersion: 0 }), updatedAt: new Date().toISOString() };
-    this.storage?.write(room, { ...record, metadata });
-    this.trees.set(room, record.tree);
-    this.documents.set(room, record.documents);
-    this.metadata.set(room, metadata);
+    const saved = { ...record, metadata };
+    this.applyRecord(room, this.storage?.write(room, saved) ?? saved);
   }
   summary(room: string): WorkspaceSummary {
+    this.sync(room);
     const metadata = this.metadata.get(room);
     const tree = this.trees.get(room);
     if (!metadata || !tree) throw new Error('Workspace not found.');
     return { ...metadata, room, fileCount: tree.entries.filter(entry => entry.kind === 'file' && !entry.deleted).length };
   }
   list(): WorkspaceSummary[] {
+    this.sync();
     return [...this.trees.keys()].map(room => this.summary(room)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.room.localeCompare(b.room));
   }
   rename(room: string, expectedVersion: number, value: unknown): WorkspaceSummary {
@@ -72,10 +82,12 @@ export class WorkspaceStore {
   }
   saveDocument(name: string, state: Uint8Array) {
     const { room, fileId } = this.resolveDocument(name);
+    if (this.storage?.shared) { this.applyRecord(room, this.storage.writeDocument(room, fileId, state)); return; }
     this.commit(room, { tree: this.get(room), documents: { ...this.documents.get(room), [fileId]: Buffer.from(state).toString('base64') } });
   }
   get(room: string): FileTree {
     if (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(room)) throw new Error('Invalid room name.');
+    this.sync(room);
     let tree = this.trees.get(room);
     if (!tree) {
       if (this.trees.size >= 32) throw new Error('Local workspace limit reached (32).');
@@ -125,6 +137,7 @@ export class WorkspaceStore {
     return { ...planned.tree, folderId: planned.folderId, folderIds: planned.folderIds, workspace: this.summary(room) };
   }
   exportSnapshot(room: string): WorkspaceSnapshot {
+    this.sync(room);
     // No get(): exporting an unknown room must not create it.
     const tree = this.trees.get(room);
     if (!tree) throw new Error('Workspace not found.');

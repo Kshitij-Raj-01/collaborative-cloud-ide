@@ -25,8 +25,11 @@ export class IdentityStore {
   private state: State = { version: 1, users: [], sessions: [], workspaces: {}, invitations: [], audit: [] };
   private hashing = 0;
   constructor(private readonly path: string, private readonly legacyRooms: string[]) {
-    if (existsSync(path)) {
-      const value = JSON.parse(readFileSync(path, 'utf8'));
+    this.refresh();
+  }
+  refresh() {
+    if (existsSync(this.path)) {
+      const value = JSON.parse(readFileSync(this.path, 'utf8'));
       if (value.version !== 1 || !Array.isArray(value.users) || !Array.isArray(value.sessions) || !value.workspaces || typeof value.workspaces !== 'object') throw new Error('Identity storage is invalid. Restore a backup before starting.');
       if (value.invitations !== undefined && !Array.isArray(value.invitations)) throw new Error('Invitation storage is invalid. Restore a backup before starting.');
       if (value.audit !== undefined && (!Array.isArray(value.audit) || value.audit.length > 512 || value.audit.some((event: AuditEvent) => !event || typeof event !== 'object' || typeof event.id !== 'string' || typeof event.at !== 'number' || typeof event.room !== 'string' || typeof event.actorId !== 'string' || typeof event.action !== 'string' || typeof event.correlationId !== 'string'))) throw new Error('Audit storage is invalid. Restore a backup before starting.');

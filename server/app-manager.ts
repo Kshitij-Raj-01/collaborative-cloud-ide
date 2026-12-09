@@ -22,7 +22,7 @@ export class AppManager {
   private readonly launching = new Set<string>();
   private readonly syncing = new Set<string>();
   private readonly timer: ReturnType<typeof setInterval>;
-  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker()) {
+  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker(), private readonly extraWebPorts: number[] = []) {
     this.timer = setInterval(() => void this.refresh(), 750); this.timer.unref();
   }
   private async refresh() {
@@ -127,7 +127,7 @@ export class AppManager {
       // The preview is a distinct origin and the iframe cannot navigate its parent.
       response.setHeader('Content-Type', result.type);
       response.setHeader('Content-Length', result.body.length);
-      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors http://127.0.0.1:${this.webPort} http://localhost:${this.webPort}`);
+      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors ${[this.webPort, ...this.extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]).join(' ')}`);
       response.writeHead(result.status).end(request.method === 'HEAD' ? undefined : result.body);
     } catch (error) {
       const status = error instanceof AccessError ? error.status : 502;

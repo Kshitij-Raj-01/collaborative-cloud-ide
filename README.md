@@ -78,6 +78,8 @@ npm run dev
 
 Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collaboration server together. Click Share this workspace to copy your current files, or Create shared room for an empty room. Open the room URL in another local browser session. Shared rooms persist under data/workspaces; see [sharing and storage](docs/11-sharing-and-storage.md), [collaboration setup](docs/08-local-collaboration.md) and [local-editor behavior](docs/07-local-editor.md).
 
+For the optional two-process collaboration demo, run `npm run test:cluster` with Docker Desktop available. It verifies cross-node editing and recovery; see [local two-server synchronization](docs/78-local-multi-server-sync.md) for setup and limits.
+
 ```sh
 npm run check
 ```
