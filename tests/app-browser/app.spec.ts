@@ -283,6 +283,37 @@ test('React CSS hot update preserves component state across saved edits', async 
   }
 });
 
+test('Node project debugger pauses, sets a breakpoint and inspects a value', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    await register(owner);
+    const project = planProjectImport(initialTree(), { main: '' }, projectTemplate('node'), 'node-debug');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('combobox', { name: 'Environment runtime' }).selectOption('node');
+    await dialog.getByRole('button', { name: 'Start environment', exact: true }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('ready', { timeout: 60000 });
+    generation = (await (await owner.request.get(`${api}/api/workspaces/${room}/environment`, { headers })).json()).environment.generation;
+    await dialog.getByRole('button', { name: 'Debug Node project' }).click();
+    await expect(dialog.getByLabel('Interactive terminal')).toBeVisible({ timeout: 15000 });
+    await expect(dialog.getByLabel('Command standard output', { exact: true })).toContainText('Break on start', { timeout: 15000 });
+    await dialog.getByLabel('Breakpoint line').fill('3');
+    await dialog.getByRole('button', { name: 'Set breakpoint' }).click();
+    await dialog.getByLabel('Debugger expression').fill('process.version');
+    await dialog.getByRole('button', { name: 'Inspect value' }).click();
+    await expect(dialog.getByLabel('Command standard output', { exact: true })).toContainText('v24.', { timeout: 15000 });
+    await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Stop command & environment' }).click();
+    await expect(dialog.getByTestId('environment-status')).toHaveText('stopped', { timeout: 20000 });
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Cleanup on service shutdown. */ }
+    await owner.close();
+  }
+});
+
 test('Node HTTP starter runs from a direct entry script and keeps its preview private', async ({ browser }) => {
   const owner = await browser.newContext(), outsider = await browser.newContext();
   let room = '', generation = '';
