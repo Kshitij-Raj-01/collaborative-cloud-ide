@@ -28,7 +28,7 @@ export default function InteractiveTerminal({room,command,canInput}:{room:string
       finally{current.busy=false;}
     };
     retrySend.current=()=>{setError('');void pump(true);};
-    enqueue.current=text=>{if(!current.canInput||current.error)return;const queued=new TextEncoder().encode(current.queue+(current.pending?.data??'')+text).length;if(current.total+queued>TERMINAL_INPUT_BYTES){setError('Terminal input limit reached (8 KiB). Start a new terminal.');return;}current.queue+=text;};
+    enqueue.current=text=>{if(!current.canInput||current.error)return;const queued=new TextEncoder().encode(current.queue+(current.pending?.data??'')+text).length;if(current.total+queued>TERMINAL_INPUT_BYTES){setError('Terminal input limit reached (64 KiB). Start a new terminal.');return;}current.queue+=text;};
     const timer=setInterval(()=>void pump(),100);
     return()=>{controller.abort();clearInterval(timer);enqueue.current=()=>{};retrySend.current=()=>{};};
   },[endpoint,command.id]);
@@ -49,7 +49,7 @@ export default function InteractiveTerminal({room,command,canInput}:{room:string
   useEffect(()=>{const terminal=term.current;if(!terminal)return;terminal.options.disableStdin=!canInput||!!error;terminal.textarea?.setAttribute('aria-readonly',String(!canInput||!!error));if(!canInput)terminal.resize(command.columns??80,command.rows??24);else fit.current?.fit();},[canInput,error,command.columns,command.rows]);
   useEffect(()=>{const terminal=term.current;if(!terminal)return;const output=command.stdout;if(!output.startsWith(previous.current)){terminal.reset();previous.current='';}const extra=output.slice(previous.current.length);previous.current=output;if(extra)terminal.write(extra);},[command.stdout]);
   return <section aria-label="Interactive terminal" className="interactive-terminal">
-    <p className="library-description">Live PTY · {command.debug ? `${DEBUG_TIMEOUT_MS / 60000} minutes` : '60 seconds'} · 64 KiB output · 8 KiB input / 512 batches. Input can be echoed into shared output. Only the starting session can type.</p>
+    <p className="library-description">Live PTY · {command.debug ? `${DEBUG_TIMEOUT_MS / 60000} minutes` : '10 minutes maximum, 2 minutes idle'} · {command.debug ? '64' : '512'} KiB output · 64 KiB input / 4096 batches. Input can be echoed into shared output. Only the starting session can type.</p>
     {command.debug && <div aria-label="Node debugger controls"><p className="library-description">Paused on entry. Set a breakpoint, then Continue. The terminal shows source lines and inspected values.</p>
       <div className="runtime-controls">{[['Continue','cont'],['Next','next'],['Step in','step'],['Step out','out'],['Call stack','backtrace'],['Source','list(5)']] .map(([label,value])=><button key={label} className="text-button" disabled={!canInput||!!error} onClick={()=>enqueue.current(`${value}\r`)}>{label}</button>)}</div>
       <div className="runtime-controls"><label>Breakpoint line<input aria-label="Breakpoint line" inputMode="numeric" value={breakLine} onChange={event=>setBreakLine(event.target.value)} /></label><button className="text-button" disabled={!canInput||!!error||!/^[1-9]\d{0,5}$/.test(breakLine)} onClick={()=>enqueue.current(`sb(${Number(breakLine)})\r`)}>Set breakpoint</button></div>

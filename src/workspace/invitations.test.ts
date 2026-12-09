@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -66,13 +66,12 @@ it('does not publish membership or consume a use if persistence fails, and reads
   const { path, identities, owner, guest } = await setup();
   const invite = identities.invite('test-room', owner, 24, 1);
   const beforeAudit = identities.audit('test-room', owner);
-  // The collision is inside this test's uniquely created temporary directory.
-  mkdirSync(`${path}.tmp`);
+  const failure = vi.spyOn(identities as unknown as { commit: (value: unknown) => void }, 'commit').mockImplementation(() => { throw new Error('Disk unavailable.'); });
   expect(() => identities.redeemInvite(guest, invite.token)).toThrow();
   expect(identities.role('test-room', guest.id)).toBeNull();
   expect(identities.invitations('test-room', owner)[0].useCount).toBe(0);
   expect(identities.audit('test-room', owner)).toEqual(beforeAudit);
-  rmSync(`${path}.tmp`, { recursive: true });
+  failure.mockRestore();
   identities.redeemInvite(guest, invite.token);
   const previous = JSON.parse(readFileSync(path, 'utf8')); delete previous.invitations;
   delete previous.audit;

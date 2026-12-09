@@ -14,10 +14,10 @@
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src/editor src/workspace src/extensions server/semantic-conflict.test.ts server/preview-hmr.test.ts",
+    "test": "vitest run src/editor src/workspace src/extensions server/semantic-conflict.test.ts server/preview-hmr.test.ts server/language.test.ts",
     "test:browser": "node scripts/test-browser.mjs",
     "test:auth": "node scripts/test-auth.mjs",
-    "check": "npm run check:docs && npm run typecheck && npm test",
+    "check": "npm run check:docs && npm run typecheck && npm test && npm run test:backup",
     "dev:web": "vite",
     "dev:sync": "tsx watch server/collaboration.ts",
     "runtime:setup": "node scripts/setup-runtime.mjs",
@@ -28,7 +28,11 @@
     "test:environment": "playwright test --config playwright.environment.config.ts",
     "test:commands": "playwright test --config playwright.commands.config.ts",
     "test:app": "playwright test --config playwright.app.config.ts",
-    "test:cluster": "node --import tsx scripts/test-cluster.mjs"
+    "test:cluster": "node --import tsx scripts/test-cluster.mjs",
+    "backup:create": "node scripts/backup.mjs create",
+    "backup:verify": "node scripts/backup.mjs verify",
+    "backup:restore": "node scripts/backup.mjs restore",
+    "test:backup": "node --test scripts/backup.test.mjs"
   },
   "dependencies": {
     "@babel/parser": "7.29.2",
@@ -43,6 +47,7 @@
     "lucide-react": "1.84.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "typescript": "7.0.2",
     "yjs": "13.6.33",
     "zod": "4.6.7"
   },
@@ -54,7 +59,6 @@
     "@vitejs/plugin-react": "6.3.0",
     "concurrently": "10.0.7",
     "tsx": "4.23.15",
-    "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.2"
   }

@@ -118,13 +118,15 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   useEffect(() => {
     if (!room || invalid) return;
     const controller = new AbortController();
-    let busy = false;
+    let busy = false, etag = '';
     const refresh = async () => {
       if (busy) return;
       busy = true;
       try {
-        const response = await fetch(endpoint, { credentials: 'include', signal: controller.signal, cache: 'no-store' });
+        const response = await fetch(endpoint, { credentials: 'include', signal: controller.signal, cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} });
+        if (response.status === 304) { setConnectionError(''); return; }
         if (!response.ok) throw new Error('Could not load workspace files.');
+        etag = response.headers.get('ETag') ?? '';
         const next = await response.json() as FileTree;
         if (next.version < treeRef.current.version) throw new Error('The server workspace reset. Download open buffers, then refresh.');
         accept(next);
@@ -133,7 +135,7 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
       } finally { busy = false; }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 750);
+    const timer = setInterval(() => void refresh(), 1500);
     return () => { controller.abort(); clearInterval(timer); };
   }, [endpoint, invalid, room]);
 

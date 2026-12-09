@@ -93,11 +93,11 @@ export function CommandPanel({ room, environment, owner, projects, onDiagnostic 
   };
   return <section className="workspace-commands" aria-label="Workspace commands">
     <h3>Commands</h3>
-    <p className="library-description">Finite commands: 10 seconds. Interactive terminals: 60 seconds; Node debugger sessions: 5 minutes. All have 64 KiB output limits. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
+    <p className="library-description">Finite commands: 10 seconds. Interactive terminals: 10 minutes maximum and 2 minutes idle; Node debugger sessions: 5 minutes. Terminals keep up to 512 KiB output; other commands keep 64 KiB. Commands and output are shared with members and use the environment's current working files. Writable commands identify their initial base snapshot.</p>
     {(connectionError || error || state?.recoveryError) && <p role="alert" className="file-error">{connectionError || error || state?.recoveryError}</p>}
     {owner && state?.owner ? <form className="file-form" onSubmit={event => { event.preventDefault(); void submit('run'); }}>
       <label>Workspace command<textarea aria-label="Workspace command" value={text} onChange={event => setText(event.target.value)} maxLength={2048} rows={2} placeholder={interactive ? '/bin/sh -i' : environment?.runtime === 'python' ? 'python -E -s -B -u main.py' : 'node main.ts'} disabled={busy || retry} /></label>
-      <label><input type="checkbox" aria-label="Interactive terminal mode" checked={interactive} disabled={busy||retry||active} onChange={event=>setInteractive(event.target.checked)}/> Interactive terminal mode (60 seconds; live keystrokes)</label>
+      <label><input type="checkbox" aria-label="Interactive terminal mode" checked={interactive} disabled={busy||retry||active} onChange={event=>setInteractive(event.target.checked)}/> Interactive terminal mode (10 minutes maximum; live keystrokes)</label>
       <label>Command standard input<textarea aria-label="Command standard input" value={stdin} onChange={event=>setStdin(event.target.value)} rows={3} placeholder="Optional input sent before execution, then EOF" disabled={busy || retry || interactive} /></label>
       <p className="library-description">{new TextEncoder().encode(stdin.replace(/\r\n?/g,'\n')).length} / {RUN_INPUT_BYTES} UTF-8 bytes. Captured with this request; a program can print input into shared output.</p>
       <div className="runtime-controls"><button className="save-button" type="submit" disabled={!canRun || active || busy || retry || !text.trim()}>Run command</button>

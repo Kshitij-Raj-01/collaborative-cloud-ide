@@ -7,7 +7,7 @@ import type { EnvironmentEngine } from '../../server/environment-docker';
 import { CommandManager } from '../../server/commands';
 import { terminalChunk } from './terminal-input';
 import { DockerOutput, commandArguments, type CommandEngine, type CommandTarget, type DockerExec } from '../../server/command-docker';
-import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, TERMINAL_TIMEOUT_MS, commandActive } from './command';
+import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, TERMINAL_TIMEOUT_MS, TERMINAL_IDLE_TIMEOUT_MS, TERMINAL_INPUT_BYTES, commandActive } from './command';
 const root = resolve('work/command-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'session-a', legacyOwner: false };
 class ExecEngine implements CommandEngine {
@@ -142,12 +142,12 @@ it('sends terminal input once per receipt, restricts control to the starting ses
   await commands.resize('test-room',first.id,100,30,actor);expect(engine.sizes).toEqual([[100,30]]);
   await expect(commands.resize('test-room',first.id,0,10,actor)).rejects.toThrow('size');
   await expect(commands.resize('test-room',first.id,101,30,actor)).rejects.toThrow('rate limit');
-  for(let i=0;i<3;i++)await commands.input('test-room',first.id,randomUUID(),'x'.repeat(2048),actor);
+  for(let i=0;i<Math.floor((TERMINAL_INPUT_BYTES-7)/2048);i++)await commands.input('test-room',first.id,randomUUID(),'x'.repeat(2048),actor);
   await expect(commands.input('test-room',first.id,randomUUID(),'x'.repeat(2048),actor)).rejects.toThrow('limit reached');
   expect(commands.result('test-room',first.id)).not.toHaveProperty('inputs');
   expect(commands.status('test-room').history[0]).not.toHaveProperty('inputs');
   commands.cancel('test-room',first.id);await finished(commands);
-  await commands.input('test-room',first.id,key,'héllo\r',actor);expect(engine.liveInputs).toHaveLength(4);
+  await commands.input('test-room',first.id,key,'héllo\r',actor);expect(engine.liveInputs).toHaveLength(1+Math.floor((TERMINAL_INPUT_BYTES-7)/2048));
 });
 it('deduplicates in-flight terminal input and stops after uncertain delivery without replaying bytes',async()=>{
   const {commands,engine,generation}=await setup();engine.hold=true;
@@ -158,10 +158,13 @@ it('deduplicates in-flight terminal input and stops after uncertain delivery wit
   engine.input=async()=>{throw new Error('broken transport');};const failedId=randomUUID();await expect(commands.input('test-room',first.id,failedId,'uncertain',actor)).rejects.toThrow('could not be confirmed');
   await finished(commands);await expect(commands.input('test-room',first.id,failedId,'uncertain',actor)).rejects.toThrow('uncertain');
 });
-it('uses a 60-second budget only for interactive commands and preserves UTF-8 input chunk boundaries',async()=>{
-  const {commands,engine,generation}=await setup();engine.hold=true;vi.useFakeTimers();
+it('keeps an interactive terminal past one minute, then stops it after idle time',async()=>{
+  vi.useFakeTimers();const {commands,engine,generation}=await setup();engine.hold=true;
   commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);await vi.waitFor(()=>expect(commands.status('test-room').command?.status).toBe('running'));
-  await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS+100);expect(commands.status('test-room').command?.status).toBe('running');
-  await vi.advanceTimersByTimeAsync(TERMINAL_TIMEOUT_MS);expect((await finished(commands)).status).toBe('timed_out');vi.useRealTimers();
+  await vi.advanceTimersByTimeAsync(61000);expect(commands.status('test-room').command?.status).toBe('running');
+  await vi.advanceTimersByTimeAsync(TERMINAL_IDLE_TIMEOUT_MS-61000+1000);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect((await finished(commands)).status).toBe('timed_out');vi.useRealTimers();
+  expect(TERMINAL_TIMEOUT_MS).toBeGreaterThan(TERMINAL_IDLE_TIMEOUT_MS);
   const chunk=terminalChunk('x'.repeat(2047)+'🌍z');expect(chunk.data.length).toBe(2047);expect(chunk.rest).toBe('🌍z');expect(terminalChunk(chunk.rest).data).toBe('🌍z');
 });

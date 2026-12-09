@@ -6,6 +6,7 @@ import { documentName as nameForFile } from '../src/workspace/files';
 import { WorkspaceStorage } from './storage';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { writeFileSync, unlinkSync } from 'node:fs';
 import { AccessError, IdentityStore } from './identity';
 import { identityRequest, type Revoke } from './identity-http';
 import { RunManager } from './runs';
@@ -28,6 +29,7 @@ import { agentMcpRequest, agentRequest } from './agent-http';
 import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 import { proxyToPrimary } from './cluster-proxy';
+import { LanguageManager, languageRequest } from './language';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -41,10 +43,13 @@ if (extraWebPorts.some(value => !Number.isInteger(value) || value < 1024 || valu
 const origins = new Set([webPort, ...extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]));
 const redisHost = process.env.COLLABORATION_REDIS_HOST;
 const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
+const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
+if (!Number.isInteger(maxConnections) || maxConnections < 16 || maxConnections > 128) throw new Error('COLLABORATION_MAX_CONNECTIONS must be 16–128.');
 const primaryPort = process.env.COLLABORATION_PRIMARY_PORT ? Number(process.env.COLLABORATION_PRIMARY_PORT) : undefined;
 if (redisHost && (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 65535)) throw new Error('Invalid Redis port.');
 if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) || primaryPort < 1024 || primaryPort > 65535 || primaryPort === port)) throw new Error('Replica needs Redis and a distinct primary port.');
 const replica = primaryPort !== undefined;
+const languages = replica ? undefined : new LanguageManager();
 const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost);
 // Servers sharing a workspace directory use the same Redis channel namespace.
 const redisPrefix = `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
@@ -98,7 +103,7 @@ const server = new Server<Context>({
   async onConnect({ documentName, requestHeaders, instance }) {
     if (storageFailed) throw new Error('Workspace storage unavailable. Keep local copies and restart the server.');
     if (!origins.has(requestHeaders.get('origin') ?? '')) throw new Error('Local editor origin required');
-    if (instance.getConnectionsCount() >= 16) throw new Error('Local connection limit reached');
+    if (instance.getConnectionsCount() >= maxConnections) throw new Error('Server connection limit reached');
 
   },
   async onAuthenticate({ documentName, requestHeaders }) {
@@ -132,6 +137,7 @@ const server = new Server<Context>({
       if (await agentRequest(request, response, identities, agentBridge)) throw null;
       if (await chatgptRequest(request, response, identities, chatgpt, agentBridge)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
+      if (languages && await languageRequest(request, response, workspaces, identities, origins, languages)) throw null;
       if (previewRequest(request, response, workspaces, identities)) throw null;
       const actor = identities?.fromCookie(request.headers.cookie);
       if (await workspaceRequest(request, response, workspaces, origins, (room, id) => {
@@ -150,6 +156,10 @@ const server = new Server<Context>({
     workspaces.resolveDocument(documentName);
   },
   async connected({ connection, context, socketId, documentName }) {
+    if (active.size >= maxConnections) {
+      connection.close({ code: 4429, reason: 'Server connection limit reached. Close another tab.' });
+      return;
+    }
     // Two authentications can race while the eighth slot is still connecting.
     if (context.userId && userConnectionCount(context.userId) >= MAX_USER_CONNECTIONS) {
       connection.close({ code: 4429, reason: 'Account connection limit reached. Close another tab.' });
@@ -181,6 +191,10 @@ const server = new Server<Context>({
 });
 
 await server.listen();
+// Offline backups require a quiescent data directory. Keep a marker until the
+// process finishes shutdown; a crash leaves it behind for operator inspection.
+const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.lock`);
+writeFileSync(activeMarker, String(process.pid), { flag: 'wx', mode: 0o600 });
 const expiry = setInterval(() => {
   if (!identities) return;
   if (replica) identities.refresh();
@@ -208,5 +222,5 @@ const sharedRefresh = redisHost ? setInterval(() => {
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => { try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(0); }); });
 }

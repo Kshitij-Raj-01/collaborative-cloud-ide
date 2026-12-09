@@ -21,6 +21,18 @@ export class CollaborationSession {
     private readonly stateChanged: (state: ConnectionState, ready: boolean) => void,
     private readonly peopleChanged: (people: Participant[]) => void,
   ) {
+    const service = new URL(import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`);
+    service.protocol = service.protocol === 'wss:' ? 'https:' : 'http:';
+    let checkingAccess = false;
+    const verifyAccess = async () => {
+      if (checkingAccess || this.rejected || !navigator.onLine) return;
+      checkingAccess = true;
+      try {
+        const response = await fetch(new URL(`/api/workspaces/${room.split('~')[0]}/files`, service), { credentials: 'include', signal: AbortSignal.timeout(3000), cache: 'no-store' });
+        if (response.status === 401 || response.status === 403 || response.status === 404) { this.rejected = true; this.socket.disconnect(); this.report(); }
+      } catch { /* A network outage is still a recoverable disconnection. */ }
+      finally { checkingAccess = false; }
+    };
     this.socket = new HocuspocusProviderWebsocket({
       url: import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`,
       autoConnect: false,
@@ -32,10 +44,11 @@ export class CollaborationSession {
       name: room,
       token: 'session-cookie',
       document: model.doc,
-      onDisconnect: () => { this.connected = false; this.synced = false; this.report(); },
+      onDisconnect: () => { this.connected = false; this.synced = false; this.report(); void verifyAccess(); },
       onClose: ({ event }) => {
-        if (event.reason === 'Session or workspace access ended.') { this.rejected = true; this.socket.disconnect(); }
+        if (event.code === 4401 || event.reason === 'Session or workspace access ended.') { this.rejected = true; this.socket.disconnect(); }
         this.connected = false; this.synced = false; this.report();
+        if (!this.rejected) void verifyAccess();
       },
       onStatus: ({ status }) => { this.connected = status === 'connected'; if (!this.connected) this.synced = false; this.report(); },
       onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },

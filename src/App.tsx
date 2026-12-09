@@ -32,6 +32,7 @@ import { QuickOpen } from './workspace/QuickOpen';
 import type { FileBuffer } from './workspace/buffer';
 import type { ReactNode } from 'react';
 import { indent, literalMatches, newline, literalReplacements, type FindOptions } from './editor/commands';
+import { apiBase } from './account/client';
 
 function selectionOf(input: HTMLTextAreaElement): Selection {
   return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
@@ -75,6 +76,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [replaceNotice, setReplaceNotice] = useState('');
   const [composingUI, setComposingUI] = useState(false);
   const [jsonDiagnostic,setJsonDiagnostic]=useState<{fileId:string;source:string;result:JsonValidation}|null>(null);
+  const [suggestions, setSuggestions] = useState<{ label: string; insertText: string; detail?: string }[]>([]);
   const [, setHistoryRevision] = useState(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const numbers = useRef<HTMLDivElement>(null);
@@ -93,6 +95,30 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const line = text.slice(0, selection.start).split('\n').length;
   const column = selection.start - (text.slice(0, selection.start).lastIndexOf('\n') + 1) + 1;
   const lineCount = text.split('\n').length;
+
+  useEffect(() => {
+    setSuggestions([]);
+    if (!room || !file || !/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i.test(file.name) || !ready || composingUI || selection.start !== selection.end || connection !== 'synced') return;
+    const before = text.slice(0, selection.start);
+    if (!/(?:\.|[A-Za-z_$][\w$]{1,})$/.test(before)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`${apiBase}/api/workspaces/${room}/language/completions`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId: file.id, text, offset: selection.start }), signal: controller.signal });
+        if (response.ok && !controller.signal.aborted) setSuggestions((await response.json()).suggestions ?? []);
+      } catch { /* Language assistance is optional; typing must continue. */ }
+    }, 450);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [room, file?.id, file?.name, text, selection.start, selection.end, ready, composingUI, connection]);
+
+  const acceptSuggestion = (item: { label: string; insertText: string }) => {
+    const input = textarea.current;
+    if (!input || !file || !ready || composing.current || selection.start !== selection.end) return;
+    const before = model.value.slice(0, selection.start), prefix = /[\w$]*$/.exec(before)?.[0] ?? '';
+    const start = selection.start - prefix.length, end = selection.start, after = { start: start + item.insertText.length, end: start + item.insertText.length };
+    try { model.replace({ start, end, text: item.insertText }, selectionOf(input), after, true); restoreSelection(after); input.focus(); setSuggestions([]); setError(''); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not insert suggestion.'); }
+  };
 
   const restoreSelection = (next?: Selection) => {
     const input = textarea.current;
@@ -552,6 +578,8 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
               onScroll={event => { if (numbers.current) numbers.current.scrollTop = event.currentTarget.scrollTop; }}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+                if (suggestions.length && event.key === 'Escape') { event.preventDefault(); setSuggestions([]); return; }
+                if (suggestions.length && event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); acceptSuggestion(suggestions[0]); return; }
                 const modifier = event.ctrlKey || event.metaKey;
                 const typedPair:WrapPair|null=event.key==='('?'()':event.key==='['?'[]':event.key==='{'?'{}':null;
                 if(!modifier&&!event.altKey&&!event.currentTarget.readOnly){
@@ -583,6 +611,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
               }} />
             <SyntaxLayer textarea={textarea} text={text} language={colorLanguage} enabled={!composingUI} />
             <PresenceOverlay textarea={textarea} text={text} participants={participants} enabled={!!room && ready && !composingUI && connection !== 'disconnected' && connection !== 'rejected'} />
+            {!!suggestions.length && <div className="code-suggestions" role="listbox" aria-label="Code suggestions">{suggestions.slice(0, 8).map((item, index) => <button key={`${item.label}-${index}`} type="button" role="option" aria-selected={index === 0} onPointerDown={event => event.preventDefault()} onClick={() => acceptSuggestion(item)}><strong>{item.label}</strong>{item.detail && <small>{item.detail}</small>}</button>)}</div>}
             </div>
           </div>}
           {runtime(!!room && !!file && ready && connection === 'synced' && !composingUI && !initial.invalid)}

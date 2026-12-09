@@ -67,9 +67,30 @@ try {
   await Promise.all([a.goto(`http://127.0.0.1:${primaryWeb}/?room=${room}`), b.goto(`http://127.0.0.1:${replicaWeb}/?room=${room}`)]);
   await Promise.all([expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 }), expect(b.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 })]);
   await Promise.all([expect(a.getByLabel('Collaborators')).toContainText('2 in this session', { timeout: 10000 }), expect(b.getByLabel('Collaborators')).toContainText('2 in this session', { timeout: 10000 })]);
+  await a.getByRole('textbox', { name: 'Code editor' }).fill('const greeting = 1;\ngree');
+  await expect(a.getByRole('listbox', { name: 'Code suggestions' })).toContainText('greeting', { timeout: 15000 });
+  await a.getByRole('option').filter({ hasText: 'greeting' }).first().click();
+  await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('const greeting = 1;\ngreeting');
+  await expect(b.getByRole('textbox', { name: 'Code editor' })).toHaveValue('const greeting = 1;\ngreeting');
   await a.getByRole('textbox', { name: 'Code editor' }).fill('owner edit');
   await b.getByRole('textbox', { name: 'Code editor' }).waitFor();
   await expect(b.getByRole('textbox', { name: 'Code editor' })).toHaveValue('owner edit', { timeout: 10000 });
+  if (process.env.TEAM_LOAD_TEST === '1') {
+    const peers = [];
+    for (let index = 0; index < 22; index++) {
+      const context = await browser.newContext(), user = await register(context);
+      const added = await owner.request.post(`${base}/api/workspaces/${room}/members`, { headers, data: { email: user.email } });
+      if (added.status() !== 200) throw new Error(`Team member ${index + 1} could not join: ${await added.text()}`);
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${index % 2 ? primaryWeb : replicaWeb}/?room=${room}`);
+      peers.push({ context, page });
+    }
+    await expect(a.getByLabel('Collaborators')).toContainText('24 in this session', { timeout: 20000 });
+    await a.getByRole('textbox', { name: 'Code editor' }).fill('24-user convergence');
+    await Promise.all(peers.map(({ page }) => expect(page.getByRole('textbox', { name: 'Code editor' })).toHaveValue('24-user convergence', { timeout: 20000 })));
+    await Promise.all(peers.map(({ context }) => context.close()));
+    await expect(a.getByLabel('Collaborators')).toContainText('2 in this session', { timeout: 20000 });
+  }
   await b.getByRole('textbox', { name: 'Code editor' }).fill('member edit');
   await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('member edit', { timeout: 10000 });
   await Promise.all([a.getByRole('textbox', { name: 'Code editor' }).press('End'), b.getByRole('textbox', { name: 'Code editor' }).press('End')]);
@@ -104,7 +125,7 @@ try {
   await ready(`http://127.0.0.1:${primaryPort}/`, main);
   await expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 });
   await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('after restart');
-  console.log('Two-server sync, restart, persistence and revocation passed.');
+  console.log(`Two-server sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
 } catch (error) {
   console.error('Primary log:', main?.logs()); console.error('Replica log:', secondary?.logs());
   throw error;

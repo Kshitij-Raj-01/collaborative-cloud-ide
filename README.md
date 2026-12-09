@@ -80,6 +80,8 @@ Open http://127.0.0.1:5173/. `npm run dev` starts the editor and local collabora
 
 For the optional two-process collaboration demo, run `npm run test:cluster` with Docker Desktop available. It verifies cross-node editing and recovery; see [local two-server synchronization](docs/78-local-multi-server-sync.md) for setup and limits.
 
+CodeRoom now offers local 24-user test coverage, encrypted offline backup commands, longer interactive terminals, and TypeScript/JavaScript LSP-backed autocomplete. See [team capacity, backup, and language assistance](docs/90-team-scale-backup-language.md) for commands and limits.
+
 ```sh
 npm run check
 ```
