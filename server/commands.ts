@@ -6,11 +6,11 @@ import { runInput } from '../src/workspace/run';
 import { CommandDocker, type CommandEngine, type DockerExec } from './command-docker';
 import { EnvironmentManager } from './environments';
 import { AccessError, type Identity } from './identity';
-import { COMMAND_TIMEOUT_MS, COMMAND_OUTPUT_BYTES, TERMINAL_TIMEOUT_MS, DEBUG_TIMEOUT_MS, TERMINAL_INPUT_BYTES, TERMINAL_MESSAGE_BYTES, TERMINAL_INPUT_MESSAGES, commandActive, type CommandStatus, type CommandView, type CommandSummary } from '../src/workspace/command';
+import { COMMAND_TIMEOUT_MS, COMMAND_OUTPUT_BYTES, TERMINAL_TIMEOUT_MS, TERMINAL_IDLE_TIMEOUT_MS, TERMINAL_OUTPUT_BYTES, DEBUG_TIMEOUT_MS, TERMINAL_INPUT_BYTES, TERMINAL_MESSAGE_BYTES, TERMINAL_INPUT_MESSAGES, commandActive, type CommandStatus, type CommandView, type CommandSummary } from '../src/workspace/command';
 
 type InputReceipt = {id:string;hash:string;bytes:number;delivered:boolean};
 type Record = CommandView & { inputs?:InputReceipt[]; stdin?: string; requestId: string; requestedBy: string; sequence: number; stopId: string; cleanupPending: boolean; exec?: DockerExec };
-type Job = { record: Record; actor?: Identity; authorize?: () => void; task?: Promise<void>; reason?: CommandStatus; stopTask?: Promise<void>; inputTask?:Promise<void>; inputId?:string; resizeAt?:number; resizing?:boolean };
+type Job = { record: Record; actor?: Identity; authorize?: () => void; task?: Promise<void>; reason?: CommandStatus; stopTask?: Promise<void>; inputTask?:Promise<void>; inputId?:string; resizeAt?:number; resizing?:boolean; lastActivityAt?:number };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const statuses = ['preparing', 'running', 'stopping', 'succeeded', 'failed', 'cancelled', 'timed_out', 'output_limit', 'interrupted'];
 export class CommandManager {
@@ -25,7 +25,7 @@ export class CommandManager {
     for (const file of readdirSync(this.root).filter(value => /^[a-f0-9-]{36}\.json$/.test(value))) {
       const id = file.slice(0, -5); const path = this.path(id); if (lstatSync(path).isSymbolicLink() || !lstatSync(path).isFile()) throw new Error('Invalid command record path.');
       const record: Record = JSON.parse(readFileSync(path, 'utf8'));
-      if (record.id !== id || typeof record.requestId !== 'string' || typeof record.stopId !== 'string' || typeof record.generation !== 'string' || typeof record.room !== 'string' || typeof record.sourceHash !== 'string' || typeof record.createdAt !== 'string' || (record.finishedAt !== null && typeof record.finishedAt !== 'string') || typeof record.cleanupPending !== 'boolean' || !uuid.test(record.requestId) || !uuid.test(record.stopId) || !uuid.test(record.generation) || !/^[a-z0-9][a-z0-9-]{2,47}$/.test(record.room) || !statuses.includes(record.status) || typeof record.command !== 'string' || !record.command.trim() || record.command.includes('\0') || Buffer.byteLength(record.command) > 2048 || !Number.isSafeInteger(record.sequence) || record.sequence < 1 || typeof record.requestedBy !== 'string' || typeof record.stdout !== 'string' || typeof record.stderr !== 'string' || record.stdout.length + record.stderr.length > COMMAND_OUTPUT_BYTES || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isFinite(Date.parse(record.createdAt)) || (record.finishedAt !== null && !Number.isFinite(Date.parse(record.finishedAt))) || (record.exitCode !== null && (!Number.isInteger(record.exitCode) || record.exitCode < 0 || record.exitCode > 255)) || (record.exec && (typeof record.exec.id !== 'string' || typeof record.exec.containerId !== 'string' || !/^[a-f0-9]{64}$/.test(record.exec.id) || !/^[a-f0-9]{64}$/.test(record.exec.containerId)))) throw new Error('Invalid stored command.');
+      if (record.id !== id || typeof record.requestId !== 'string' || typeof record.stopId !== 'string' || typeof record.generation !== 'string' || typeof record.room !== 'string' || typeof record.sourceHash !== 'string' || typeof record.createdAt !== 'string' || (record.finishedAt !== null && typeof record.finishedAt !== 'string') || typeof record.cleanupPending !== 'boolean' || !uuid.test(record.requestId) || !uuid.test(record.stopId) || !uuid.test(record.generation) || !/^[a-z0-9][a-z0-9-]{2,47}$/.test(record.room) || !statuses.includes(record.status) || typeof record.command !== 'string' || !record.command.trim() || record.command.includes('\0') || Buffer.byteLength(record.command) > 2048 || !Number.isSafeInteger(record.sequence) || record.sequence < 1 || typeof record.requestedBy !== 'string' || typeof record.stdout !== 'string' || typeof record.stderr !== 'string' || record.stdout.length + record.stderr.length > (record.interactive ? TERMINAL_OUTPUT_BYTES : COMMAND_OUTPUT_BYTES) || typeof record.error !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceHash) || !Number.isFinite(Date.parse(record.createdAt)) || (record.finishedAt !== null && !Number.isFinite(Date.parse(record.finishedAt))) || (record.exitCode !== null && (!Number.isInteger(record.exitCode) || record.exitCode < 0 || record.exitCode > 255)) || (record.exec && (typeof record.exec.id !== 'string' || typeof record.exec.containerId !== 'string' || !/^[a-f0-9]{64}$/.test(record.exec.id) || !/^[a-f0-9]{64}$/.test(record.exec.containerId)))) throw new Error('Invalid stored command.');
       record.stdin = runInput(record.stdin);
       if(record.interactive!==undefined && typeof record.interactive!=='boolean')throw new Error('Invalid stored terminal mode.');
       if(record.debug!==undefined && typeof record.debug!=='boolean')throw new Error('Invalid stored debugger mode.');
@@ -35,7 +35,7 @@ export class CommandManager {
     this.recovery = this.recover();
     this.timer = setInterval(() => {
       if (this.recovering || this.closing) return;
-      for (const job of this.jobs.values()) if (commandActive(job.record.status) && !job.reason) try { job.authorize?.(); this.environments.execution(job.record.room, job.record.generation); } catch { this.stop(job, 'cancelled'); }
+      for (const job of this.jobs.values()) if (commandActive(job.record.status) && !job.reason) try { job.authorize?.(); this.environments.execution(job.record.room, job.record.generation); if (job.record.interactive && !job.record.debug && job.record.status === 'running' && Date.now() - (job.lastActivityAt ?? Date.now()) >= TERMINAL_IDLE_TIMEOUT_MS) this.stop(job, 'timed_out'); } catch { this.stop(job, 'cancelled'); }
     }, 1000); this.timer.unref();
   }
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid command ID.'); return join(this.root, `${id}.json`); }
@@ -91,9 +91,10 @@ export class CommandManager {
     if(record.status!=='running'||!record.exec||!this.engine.inputReady?.(record.exec)||!this.engine.input)throw new AccessError('Terminal input is not ready.',409);
     this.environments.execution(room,record.generation);
     if(job.inputTask)throw new AccessError('Wait for the previous input batch.',409);
-    if(record.inputs.length>=TERMINAL_INPUT_MESSAGES||record.inputs.reduce((sum,item)=>sum+item.bytes,0)+Buffer.byteLength(data)>TERMINAL_INPUT_BYTES)throw new AccessError('Terminal input limit reached (8 KiB / 512 batches).',429);
+    if(record.inputs.length>=TERMINAL_INPUT_MESSAGES||record.inputs.reduce((sum,item)=>sum+item.bytes,0)+Buffer.byteLength(data)>TERMINAL_INPUT_BYTES)throw new AccessError('Terminal input limit reached (64 KiB / 4096 batches).',429);
     const item:InputReceipt={id:messageId,hash,bytes:Buffer.byteLength(data),delivered:false};record.inputs.push(item);job.inputId=messageId;
     const task=(async()=>{try{this.persist(job);await this.engine.input!(record.exec!,data);item.delivered=true;this.persist(job);}catch(error){this.stop(job,'cancelled');throw new AccessError('Input delivery could not be confirmed. Terminal stopped; do not replay it in a new session.',503);}})();
+    job.lastActivityAt = Date.now();
     job.inputTask=task;try{await task;return receipt();}finally{if(job.inputTask===task){job.inputTask=undefined;job.inputId=undefined;}}
   }
   async resize(room:string,id:unknown,columns:unknown,rows:unknown,actor:Identity){
@@ -132,16 +133,16 @@ export class CommandManager {
     for (const job of this.jobs.values()) if ((!filter.room || filter.room === job.record.room) && (!filter.userId || filter.userId === job.record.requestedBy) && (!filter.sessionHash || filter.sessionHash === job.actor?.sessionHash)) this.stop(job, 'cancelled');
   }
   private async execute(job: Job) {
-    const record = job.record; const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') }; let remaining = COMMAND_OUTPUT_BYTES;
+    const record = job.record; const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') }; let remaining = record.interactive ? TERMINAL_OUTPUT_BYTES : COMMAND_OUTPUT_BYTES;
     let timer: ReturnType<typeof setTimeout> | undefined; let uncertain = false; let terminal: CommandStatus = 'failed';
     try {
       job.authorize!(); this.environments.bindCommandSession(record.room, record.generation, job.actor!, job.authorize!);
       record.exec = await this.engine.create(this.environments.execution(record.room, record.generation), record.command, record.stdin ?? '', !!record.interactive); this.persist(job);
       job.authorize!(); if (job.reason) return;
-      record.status = 'running'; record.cleanupPending = true; this.persist(job); uncertain = true;
+      record.status = 'running'; record.cleanupPending = true; job.lastActivityAt = Date.now(); this.persist(job); uncertain = true;
       timer = setTimeout(() => this.stop(job, 'timed_out'), record.debug ? DEBUG_TIMEOUT_MS : record.interactive ? TERMINAL_TIMEOUT_MS : COMMAND_TIMEOUT_MS);
       await this.engine.start(record.exec, (stream, bytes) => {
-        if (job.reason) return; const accepted = bytes.subarray(0, remaining); remaining -= accepted.length; record[stream] += decoders[stream].write(accepted);
+        if (job.reason) return; job.lastActivityAt = Date.now(); const accepted = bytes.subarray(0, remaining); remaining -= accepted.length; record[stream] += decoders[stream].write(accepted);
         if (accepted.length < bytes.length || !remaining) this.stop(job, 'output_limit');
       });
       if (job.reason) return;

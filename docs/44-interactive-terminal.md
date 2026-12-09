@@ -8,7 +8,7 @@ Start a Node or Python environment, enter a command in Runtime, enable Interacti
 
 A shell retains its directory and shell state within that one command session. `cd /tmp` affects later lines in that shell, unlike separate finite commands. `exit` ends the shell. Normal exit or a foreground Ctrl+C that ends the initial command leaves the environment available. In an interactive shell, Ctrl+C normally interrupts only its current foreground job; the shell can keep running. Stop command & environment always removes the whole generation.
 
-Interactive sessions are limited to 60 seconds from execution start, 64 KiB combined PTY output, 8 KiB input and 512 input batches. The environment still has its 15-minute lease and existing memory/CPU/process/no-network policy. Finite commands keep their 10-second limit and pre-supplied input. Interactive mode ignores the retained finite input field and submits empty initial stdin; the server rejects combining nonempty initial input with interactive mode.
+Interactive sessions are limited to 10 minutes from execution start, two minutes without input or output, 512 KiB combined PTY output, 64 KiB input and 4096 input batches. The environment still has its 15-minute lease and existing memory/CPU/process/no-network policy. Finite commands keep their 10-second limit and pre-supplied input. Interactive mode ignores the retained finite input field and submits empty initial stdin; the server rejects combining nonempty initial input with interactive mode.
 
 Only the owner session that started a terminal can send input or resize it. Other sessions, including another login for the same owner account, receive read-only output. Members cannot start/control/resize. Output and terminal history are shared with members; PTY echo can expose typed input. Treat it as shared project output, not a secret-entry channel.
 
@@ -55,7 +55,7 @@ sequenceDiagram
 | Receipt | UUID, SHA-256 of exact UTF-8 data, byte count and delivered flag; raw keystrokes are not stored separately |
 | Input wire limit | 16 KiB to accommodate JSON escapes; other existing request bounds remain |
 
-A terminal shares the existing per-room active-command slot and global command limits. It cannot run alongside a finite command in the same workspace. The Docker upgrade accepts only the expected 101 response and bounds transport duration to 70 seconds; the application deadline remains 60 seconds. PTY stdout and stderr are merged by the terminal, while finite command output remains demultiplexed. The existing exec inspect verifies command/container identity and exit status.
+A terminal shares the existing per-room active-command slot and global command limits. It cannot run alongside a finite command in the same workspace. The Docker upgrade accepts only the expected 101 response and bounds transport duration to 11 minutes; the application deadline remains 10 minutes. PTY stdout and stderr are merged by the terminal, while finite command output remains demultiplexed. The existing exec inspect verifies command/container identity and exit status.
 
 ## Retry, lifecycle and failure rules
 

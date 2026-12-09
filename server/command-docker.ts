@@ -59,7 +59,7 @@ class DockerApi {
       let stream: Socket | undefined, settled = false, ended = false;
       const req = request({socketPath,path:`/exec/${exec.id}/start`,method:'POST',agent:false,headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload),Connection:'Upgrade',Upgrade:'tcp'}});
       const finish = (error?: Error) => { if(settled) return; settled=true;clearTimeout(timer);if(error){stream?.destroy();reject(error);}else resolve(); };
-      const timer=setTimeout(()=>{stream?.destroy();req.destroy();finish(new Error('Terminal transport exceeded its control timeout.'));},70000);
+      const timer=setTimeout(()=>{stream?.destroy();req.destroy();finish(new Error('Terminal transport exceeded its control timeout.'));},11*60*1000);
       req.on('error',finish);req.on('response',response=>{response.resume();finish(new Error(`Terminal upgrade failed (${response.statusCode}).`));});
       req.on('upgrade',(response,socket,head)=>{
         stream=socket;

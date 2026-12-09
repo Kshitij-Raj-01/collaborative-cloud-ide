@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import type { InvitationSummary } from '../src/account/invitations';
 
 type User = { id: string; email: string; salt: string; passwordHash: string };
@@ -38,8 +38,19 @@ export class IdentityStore {
   }
   get firstAccount() { return this.state.users.length === 0; }
   private commit(next: State) {
-    writeFileSync(`${this.path}.tmp`, JSON.stringify(next), { encoding: 'utf8', flush: true, mode: 0o600 });
-    renameSync(`${this.path}.tmp`, this.path); this.state = next;
+    const temporary = `${this.path}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(temporary, JSON.stringify(next), { encoding: 'utf8', flush: true, mode: 0o600 });
+      for (let attempt = 0; ; attempt++) {
+        try { renameSync(temporary, this.path); break; }
+        catch (error) {
+          const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+          if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES') || attempt >= 19) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+        }
+      }
+      this.state = next;
+    } finally { if (existsSync(temporary)) unlinkSync(temporary); }
   }
   private append(next: State, room: string, actorId: string, action: AuditAction, targetId?: string, correlationId: string = randomUUID()) {
     const prior = next.audit.find(item => item.room === room && item.actorId === actorId && item.action === action && item.correlationId === correlationId);

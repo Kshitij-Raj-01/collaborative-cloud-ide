@@ -227,7 +227,14 @@ export async function workspaceRequest(
       response.end(Buffer.from(bytes)); return true;
     }
     if (request.method === 'GET' && importing) { response.end(JSON.stringify({ workspaces: store.list().filter(item => !access || access.identities.role(item.room, access.actor.id)).map(item => ({ ...item, ...(access ? { role: access.identities.role(item.room, access.actor.id) } : {}) })) })); return true; }
-    if (request.method === 'GET' && match) { const tree = store.get(room!); response.end(JSON.stringify({ ...tree, workspace: store.summary(room!) })); return true; }
+    if (request.method === 'GET' && match) {
+      const tree = store.get(room!), workspace = store.summary(room!);
+      const etag = `"${tree.version}-${workspace.nameVersion}"`;
+      response.setHeader('ETag', etag);
+      response.setHeader('Cache-Control', 'private, no-cache');
+      if (request.headers['if-none-match'] === etag) { response.writeHead(304).end(); return true; }
+      response.end(JSON.stringify({ ...tree, workspace })); return true;
+    }
     if (request.method !== 'POST') { response.writeHead(405).end(); return true; }
     if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('JSON required.');
     let size = 0;
