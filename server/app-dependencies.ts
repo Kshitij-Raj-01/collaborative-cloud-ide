@@ -5,6 +5,7 @@ import { DockerEngine } from './docker';
 import { RUNTIME_IMAGE } from '../src/workspace/run';
 import type { SourceEntry } from '../src/workspace/source';
 import type { EnvironmentRuntime } from '../src/workspace/environment';
+import { sandboxRuntimeArgs } from './container-policy';
 
 const executable = process.platform === 'win32' ? 'docker.exe' : 'docker';
 const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -65,14 +66,14 @@ export class DependencyDocker {
     if (!existing.includes(plan.volume) && existing.length >= 32) throw new Error('Local dependency cache limit reached (32 volumes). Remove an unused CodeRoom dependency volume before adding more packages.');
     await call(['volume', 'create', '--label', 'com.coderoom.dependencies=1', plan.volume]);
     const mount = `type=volume,source=${plan.volume},target=/deps/node_modules`;
-    const check = await call(['run', '--rm', '--network', 'none', '--read-only', '--mount', `type=volume,source=${plan.volume},target=/node_modules,readonly`, image, 'node', '-e', `const fs=require('node:fs');const names=${JSON.stringify(names)};process.stdout.write(fs.existsSync('/node_modules/.coderoom-ready-${plan.hash}')&&names.every(name=>fs.existsSync('/node_modules/'+name+'/package.json'))?'ready':'missing')`]);
+    const check = await call(['run', '--rm', ...sandboxRuntimeArgs(), '--network', 'none', '--read-only', '--mount', `type=volume,source=${plan.volume},target=/node_modules,readonly`, image, 'node', '-e', `const fs=require('node:fs');const names=${JSON.stringify(names)};process.stdout.write(fs.existsSync('/node_modules/.coderoom-ready-${plan.hash}')&&names.every(name=>fs.existsSync('/node_modules/'+name+'/package.json'))?'ready':'missing')`]);
     if (check === 'ready') return plan.volume;
     try {
       const manifest = Buffer.from(plan.manifest).toString('base64');
-      const output = await call(['run', '--rm', '--network', 'bridge', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128', '--memory', '768m', '--memory-swap', '768m', '--cpus', '1', '--tmpfs', '/tmp:rw,nosuid,size=128m', '--tmpfs', '/deps:rw,nosuid,size=8m', '--mount', mount, '--workdir', '/deps', image, 'sh', '-c', `node -e "require('node:fs').writeFileSync('/deps/package.json',Buffer.from(process.argv[1],'base64'))" ${manifest} && npm install --ignore-scripts --no-audit --no-fund --package-lock=false --loglevel=error --registry=https://registry.npmjs.org --cache=/tmp/npm-cache && node -e ${JSON.stringify(verify)} && du -sm /deps/node_modules | cut -f1`], 180000);
+      const output = await call(['run', '--rm', ...sandboxRuntimeArgs(), '--network', 'bridge', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128', '--memory', '768m', '--memory-swap', '768m', '--cpus', '1', '--tmpfs', '/tmp:rw,nosuid,size=128m', '--tmpfs', '/deps:rw,nosuid,size=8m', '--mount', mount, '--workdir', '/deps', image, 'sh', '-c', `node -e "require('node:fs').writeFileSync('/deps/package.json',Buffer.from(process.argv[1],'base64'))" ${manifest} && npm install --ignore-scripts --no-audit --no-fund --package-lock=false --loglevel=error --registry=https://registry.npmjs.org --cache=/tmp/npm-cache && node -e ${JSON.stringify(verify)} && du -sm /deps/node_modules | cut -f1`], 180000);
       const size = Number(output.split(/\r?\n/).at(-1));
       if (!Number.isInteger(size) || size > 256) throw new Error('Installed dependencies exceed the 256 MiB limit.');
-      await call(['run', '--rm', '--network', 'none', '--mount', mount, image, 'node', '-e', `require('node:fs').writeFileSync('/deps/node_modules/.coderoom-ready-${plan.hash}','ready')`]);
+      await call(['run', '--rm', ...sandboxRuntimeArgs(), '--network', 'none', '--mount', mount, image, 'node', '-e', `require('node:fs').writeFileSync('/deps/node_modules/.coderoom-ready-${plan.hash}','ready')`]);
       return plan.volume;
     } catch (error) {
       await call(['volume', 'rm', plan.volume]).catch(() => {});

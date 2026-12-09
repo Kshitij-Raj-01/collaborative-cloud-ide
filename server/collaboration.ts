@@ -32,6 +32,7 @@ import { proxyToPrimary } from './cluster-proxy';
 import { LanguageManager, languageRequest } from './language';
 import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
 import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
+import { sandboxRuntimeArgs } from './container-policy';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -48,6 +49,8 @@ if (browserOrigin) origins.add(browserOrigin);
 const registrationEmails = registrationAllowlist(process.env.COLLABORATION_REGISTRATION_EMAILS);
 if (process.env.COLLABORATION_SECURE_COOKIES !== undefined && !['0', '1'].includes(process.env.COLLABORATION_SECURE_COOKIES)) throw new Error('COLLABORATION_SECURE_COOKIES must be 0 or 1.');
 const secureCookies = process.env.COLLABORATION_SECURE_COOKIES === '1';
+// Validate before opening HTTP/WS ports, rather than waiting for the first job.
+sandboxRuntimeArgs();
 if (browserOrigin && (!secureCookies || registrationEmails === undefined)) throw new Error('Public origin requires secure cookies and an explicit registration allowlist.');
 const previewDomain = configuredPreviewDomain(process.env.COLLABORATION_PREVIEW_DOMAIN, browserOrigin);
 const previewPort = Number(process.env.COLLABORATION_PREVIEW_PORT ?? 1235);

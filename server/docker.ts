@@ -1,4 +1,4 @@
-import { proxyEnvironmentArgs } from './container-policy';
+import { proxyEnvironmentArgs, sandboxRuntimeArgs } from './container-policy';
 import { execFile, spawn } from 'node:child_process';
 import { RUNTIME_IMAGE, PYTHON_RUNTIME_IMAGE, REACT_RUNTIME_IMAGE, fileRuntime } from '../src/workspace/run';
 
@@ -19,7 +19,7 @@ function command(args: string[]): Promise<string> {
 export function dockerCreateArgs(name: string, image: string, directory: string, path: string, instance: string): string[] {
   const runtime = fileRuntime(path);
   if (!runtime) throw new Error('Unsupported file runtime.');
-  return ['create', '--interactive', '--name', name, '--label', `com.coderoom.instance=${instance}`, '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, ...runtime.command, `/workspace/${path}`];
+  return ['create', '--interactive', '--name', name, '--label', `com.coderoom.instance=${instance}`, ...sandboxRuntimeArgs(), '--network', 'none', ...proxyEnvironmentArgs(), '--ipc', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--memory-swap', '128m', '--cpus', '1', '--user', '1000:1000', '--init', '--ulimit', 'nofile=128:128', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--mount', `type=bind,source=${directory},target=/workspace,readonly`, '--workdir', '/workspace', image, ...runtime.command, `/workspace/${path}`];
 }
 export class DockerEngine implements RuntimeEngine {
   async image(path?: string) {

@@ -65,3 +65,11 @@ The current local Docker runner is an implementation behind the existing
 `RuntimeEngine` and `EnvironmentEngine` interfaces, not hostile-tenant
 isolation. Public self-service requires a separate security review and stronger
 worker isolation before registration can be opened.
+
+On a Linux worker with [gVisor `runsc` installed as a Docker runtime](https://gvisor.dev/docs/user_guide/quick_start/docker/),
+`COLLABORATION_SANDBOX_RUNTIME=runsc` selects it for file jobs, project
+environments, and dependency preparation. An invalid runtime value stops the
+server at startup; a missing `runsc` installation makes container creation
+fail. This option does not separate the Docker daemon from the web process,
+provide global quotas, or replace a dedicated worker host. Keep the public
+origin registration allowlist enabled.
