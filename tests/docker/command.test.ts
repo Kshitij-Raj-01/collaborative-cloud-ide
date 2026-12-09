@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { EnvironmentDocker } from '../../server/environment-docker';
 import { EnvironmentManager } from '../../server/environments';
 import { CommandManager } from '../../server/commands';
+import { TERMINAL_OUTPUT_BYTES, TERMINAL_TIMEOUT_MS } from '../../src/workspace/command';
 const root = resolve('work/command-docker'); mkdirSync(root, { recursive: true });
 const fixtures: { directory: string; environments: EnvironmentManager; commands: CommandManager }[] = [];
 const actor = { id: 'owner', email: 'test@example.test', sessionHash: 'test-session', legacyOwner: false };
@@ -139,12 +140,19 @@ it('delivers Ctrl+C without killing the environment and stops the generation on 
   await vi.waitFor(()=>expect(commands.status('test-room').command?.stdout).toContain('READY'),{timeout:10000});await commands.input('test-room',job.id,randomUUID(),'\x03',actor);
   const result=await finished(commands);expect(result.status).toBe('failed');expect(result.exitCode).not.toBe(0);expect(environments.status('test-room').environment?.status).toBe('ready');
   commands.start('test-room',generation,`node -e 'while(true)process.stdout.write("x".repeat(4096))'`,randomUUID(),actor,()=>{},'',true);
-  const flood=await finished(commands);expect(flood.status).toBe('output_limit');expect(Buffer.byteLength(flood.stdout)).toBeLessThanOrEqual(65536);expect(environments.generationStopped('test-room',generation)).toBe(true);
+  const flood=await finished(commands);expect(flood.status).toBe('output_limit');expect(Buffer.byteLength(flood.stdout)).toBeLessThanOrEqual(TERMINAL_OUTPUT_BYTES);expect(environments.generationStopped('test-room',generation)).toBe(true);
 },30000);
 
-it('enforces the real 60-second terminal deadline and closes its owned generation',async()=>{
-  const {commands,environments,generation}=await setup();commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);
-  await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true),{timeout:10000});
-  await vi.waitFor(()=>expect(commands.status('test-room').command?.status).toBe('timed_out'),{timeout:70000});
-  expect(environments.generationStopped('test-room',generation)).toBe(true);
-},90000);
+it('enforces the terminal deadline and closes its owned generation',async()=>{
+  const timeoutSpy=vi.spyOn(globalThis,'setTimeout');
+  try {
+    const {commands,environments,generation}=await setup();commands.start('test-room',generation,'cat',randomUUID(),actor,()=>{},'',true);
+    await vi.waitFor(()=>expect(commands.status('test-room',actor.sessionHash).inputReady).toBe(true),{timeout:10000});
+    const deadline=timeoutSpy.mock.calls.find(([,delay])=>delay===TERMINAL_TIMEOUT_MS);
+    expect(deadline).toBeDefined();
+    if (typeof deadline?.[0] !== 'function') throw new Error('Terminal deadline callback was not registered.');
+    deadline[0]();
+    await vi.waitFor(()=>expect(commands.status('test-room').command?.status).toBe('timed_out'),{timeout:15000});
+    expect(environments.generationStopped('test-room',generation)).toBe(true);
+  } finally {timeoutSpy.mockRestore();}
+},30000);
