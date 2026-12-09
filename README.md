@@ -82,6 +82,8 @@ For the optional two-process collaboration demo, run `npm run test:cluster` with
 
 CodeRoom now offers local 24-user test coverage, encrypted offline backup commands, longer interactive terminals, and TypeScript/JavaScript LSP-backed autocomplete. See [team capacity, backup, and language assistance](docs/90-team-scale-backup-language.md) for commands and limits.
 
+Automatic declaration-level merge proposals, richer runtime comparisons, an opt-in transactional SQLite mode, and one-click saved package scripts are described in [semantic merge, database mode, and package scripts](docs/91-semantic-merge-database-scripts.md).
+
 ```sh
 npm run check
 ```

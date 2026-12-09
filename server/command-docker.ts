@@ -74,7 +74,9 @@ class DockerApi {
     const socketPath = await this.socket; const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const req = request({ socketPath, path, method: payload === undefined ? 'GET' : 'POST', agent: false, headers: { 'Content-Type': 'application/json', ...(payload === undefined ? {} : { 'Content-Length': Buffer.byteLength(payload) }) } });
-      const timer = setTimeout(() => req.destroy(new Error('Docker API control timeout.')), output ? 20000 : 5000);
+      // Package scripts may run for two minutes; CommandManager still owns the
+      // earlier per-job deadline and stops the environment when it expires.
+      const timer = setTimeout(() => req.destroy(new Error('Docker API control timeout.')), output ? 130000 : 5000);
       const fail = (error: Error) => { clearTimeout(timer); reject(error); };
       req.on('error', fail);
       req.on('upgrade', (_response, socket) => { socket.destroy(); fail(new Error('Unexpected Docker transport upgrade.')); });

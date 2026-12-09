@@ -5,7 +5,7 @@ import { AccessError, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import type { EnvironmentManager } from './environments';
 import { workspaceSources } from '../src/workspace/source';
-import { reactCheckCommand, nodeCheckCommand } from '../src/workspace/project-check';
+import { reactCheckCommand, nodeCheckCommand, packageScriptNames, packageScriptCommand } from '../src/workspace/project-check';
 import { AppDocker } from './app-docker';
 import { PreviewBudget } from './preview-budget';
 import { viteHandshake } from './preview-hmr';
@@ -52,7 +52,7 @@ export class AppManager {
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
     return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, hmr: session.hmr, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
-  projectInfo(room: string, projectId: unknown): { runtime: 'react' | 'node'; checkCommand: string; debugFileId?: string } {
+  projectInfo(room: string, projectId: unknown): { runtime: 'react' | 'node'; checkCommand: string; debugFileId?: string; scripts: string[] } {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a project folder.', 400);
     const snapshot = this.workspaces.exportSnapshot(room);
     const folder = snapshot.entries.find(item => item.id === projectId && item.parentId === null && item.kind === 'folder' && !item.deleted);
@@ -62,12 +62,25 @@ export class AppManager {
     if (!packageFile) throw new AccessError('This folder has no package.json.', 400);
     let manifest: any;
     try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(packageFile.data)); } catch { throw new AccessError('Invalid package.json.', 400); }
-    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return { runtime: 'react', checkCommand: reactCheckCommand(folder.name) };
+    const scripts = packageScriptNames(manifest);
+    if (manifest && Object.entries(fixed).every(([name, version]) => (manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) === version)) return { runtime: 'react', checkCommand: reactCheckCommand(folder.name), scripts };
     const start = manifest?.scripts?.start;
     const match = typeof start === 'string' && /^node ([A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs))$/.exec(start);
     const entry = match && !match[1].split('/').some(part => part === '.' || part === '..') ? sources.find(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`) : undefined;
-    if (entry && match) return { runtime: 'node', checkCommand: nodeCheckCommand(folder.name, match[1]), debugFileId: entry.id };
+    if (entry && match) return { runtime: 'node', checkCommand: nodeCheckCommand(folder.name, match[1]), debugFileId: entry.id, scripts };
     throw new AccessError('Use a React starter or a Node project with a direct node start script.', 400);
+  }
+  projectScript(room: string, projectId: unknown, name: unknown, generation: unknown): string {
+    if (typeof name !== 'string') throw new AccessError('Choose a package script.', 400);
+    if (typeof generation !== 'string') throw new AccessError('Start the matching project environment first.', 409);
+    const info = this.projectInfo(room, projectId);
+    if (!info.scripts.includes(name)) throw new AccessError('Package script changed or is unavailable. Refresh the project.', 409);
+    const snapshot = this.workspaces.exportSnapshot(room), sources = workspaceSources(snapshot);
+    const hash = createHash('sha256');
+    for (const item of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([item.path, item.kind, createHash('sha256').update(item.data).digest('hex')]));
+    if (hash.digest('hex') !== this.environments.execution(room, generation).sourceHash || this.environments.status(room).environment?.runtime !== info.runtime) throw new AccessError('Saved project files changed after the environment started. Restart the matching environment first.', 409);
+    const folder = snapshot.entries.find(item => item.id === projectId)!.name;
+    return packageScriptCommand(folder, name);
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a React project folder.', 400);

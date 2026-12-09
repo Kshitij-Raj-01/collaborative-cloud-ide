@@ -50,14 +50,16 @@ if (redisHost && (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 6
 if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) || primaryPort < 1024 || primaryPort > 65535 || primaryPort === port)) throw new Error('Replica needs Redis and a distinct primary port.');
 const replica = primaryPort !== undefined;
 const languages = replica ? undefined : new LanguageManager();
-const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost);
+const databaseMode = process.env.COLLABORATION_DATABASE ?? 'json';
+if (!['json', 'sqlite'].includes(databaseMode)) throw new Error('COLLABORATION_DATABASE must be json or sqlite.');
+const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost, databaseMode === 'sqlite');
 // Servers sharing a workspace directory use the same Redis channel namespace.
 const redisPrefix = `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
 const workspaces = new WorkspaceStore(storage);
 // Existing editor regression tests explicitly use isolated, non-default ports.
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mode is forbidden on the normal development ports.');
-const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
+const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database ? storage : undefined);
 const runs = replica ? undefined : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
@@ -130,7 +132,7 @@ const server = new Server<Context>({
       }
       if (await runRequest(request, response, workspaces, runs!, identities)) throw null;
       if (await environmentRequest(request, response, workspaces, environments!, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
-      if (await commandRequest(request, response, commands!, identities, workspaces)) throw null;
+      if (await commandRequest(request, response, commands!, identities, workspaces, apps)) throw null;
       if (apps && await appRequest(request, response, apps, environments!, identities)) throw null;
       if (await gitRequest(request, response, workspaces, workspaceGit!, identities)) throw null;
       if (await githubRequest(request, response, workspaces, workspaceGit!, identities, github, githubOAuth)) throw null;
@@ -222,5 +224,5 @@ const sharedRefresh = redisHost ? setInterval(() => {
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => { try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(0); }); });
+  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => { storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(0); }); });
 }

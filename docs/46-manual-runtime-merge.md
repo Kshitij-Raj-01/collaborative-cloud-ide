@@ -6,6 +6,8 @@ Date: 2026-12-04.
 
 An owner can combine editor and captured runtime text in one file instead of choosing only one version. After a writable environment stops, open Runtime, choose Review runtime changes, and select Use merged text for a file. Compare shows the original snapshot, current editor and captured runtime. Copy editor to merged draft or Copy runtime to merged draft explicitly replaces the draft with that version; then edit the result and choose Import reviewed changes.
 
+For eligible JavaScript and TypeScript files, CodeRoom can now also propose a conservative [automatic declaration-level merge](91-semantic-merge-database-scripts.md). The owner reviews its proposed text before importing.
+
 Import asks for confirmation for every merged path, including a safe runtime change manually overridden with merged text. Cancelling preserves the draft. Empty text is valid and creates an empty file, including when the runtime deleted the original. The operation uses the existing atomic import and updates connected collaborators. Existing file paths retain their IDs. Imported changes do not become local editor undo entries; the existing Yjs selective undo behavior still applies to users' earlier edits.
 
 Drafts exist only in component memory. Refreshing review, closing Runtime, changing the active editor view or reloading discards them. They are not collaborative or autosaved drafts. A failed import keeps them visible for correction, but refreshing a stale review clears them. Download runtime ZIP retains the captured runtime version; it does not include an unimported merged draft.

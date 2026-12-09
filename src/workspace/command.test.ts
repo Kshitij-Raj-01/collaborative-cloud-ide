@@ -7,7 +7,7 @@ import type { EnvironmentEngine } from '../../server/environment-docker';
 import { CommandManager } from '../../server/commands';
 import { terminalChunk } from './terminal-input';
 import { DockerOutput, commandArguments, type CommandEngine, type CommandTarget, type DockerExec } from '../../server/command-docker';
-import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, TERMINAL_TIMEOUT_MS, TERMINAL_IDLE_TIMEOUT_MS, TERMINAL_INPUT_BYTES, commandActive } from './command';
+import { COMMAND_OUTPUT_BYTES, COMMAND_TIMEOUT_MS, PACKAGE_SCRIPT_TIMEOUT_MS, TERMINAL_TIMEOUT_MS, TERMINAL_IDLE_TIMEOUT_MS, TERMINAL_INPUT_BYTES, commandActive } from './command';
 const root = resolve('work/command-models'); mkdirSync(root, { recursive: true });
 const actor = { id: 'owner', email: 'owner@example.test', sessionHash: 'session-a', legacyOwner: false };
 class ExecEngine implements CommandEngine {
@@ -167,4 +167,13 @@ it('keeps an interactive terminal past one minute, then stops it after idle time
   expect((await finished(commands)).status).toBe('timed_out');vi.useRealTimers();
   expect(TERMINAL_TIMEOUT_MS).toBeGreaterThan(TERMINAL_IDLE_TIMEOUT_MS);
   const chunk=terminalChunk('x'.repeat(2047)+'🌍z');expect(chunk.data.length).toBe(2047);expect(chunk.rest).toBe('🌍z');expect(terminalChunk(chunk.rest).data).toBe('🌍z');
+});
+it('allows a package script past the finite-command deadline but bounds its lifetime', async () => {
+  vi.useFakeTimers(); const { commands, engine, generation } = await setup(); engine.hold = true;
+  commands.start('test-room', generation, 'npm run build', randomUUID(), actor, () => {}, '', false, false, true);
+  await vi.waitFor(() => expect(commands.status('test-room').command?.status).toBe('running'));
+  await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS + 1000);
+  expect(commands.status('test-room').command?.status).toBe('running');
+  await vi.advanceTimersByTimeAsync(PACKAGE_SCRIPT_TIMEOUT_MS);
+  expect((await finished(commands)).status).toBe('timed_out');
 });
