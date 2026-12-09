@@ -1,9 +1,11 @@
 import { Server } from '@hocuspocus/server';
+import { Redis } from '@hocuspocus/extension-redis';
 import * as Y from 'yjs';
 import { WorkspaceStore, workspaceRequest } from './workspaces';
 import { documentName as nameForFile } from '../src/workspace/files';
 import { WorkspaceStorage } from './storage';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { AccessError, IdentityStore } from './identity';
 import { identityRequest, type Revoke } from './identity-http';
 import { RunManager } from './runs';
@@ -25,6 +27,7 @@ import { AgentBridge } from './agent-bridge';
 import { agentMcpRequest, agentRequest } from './agent-http';
 import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
+import { proxyToPrimary } from './cluster-proxy';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -33,24 +36,34 @@ const webPort = Number(process.env.COLLABORATION_WEB_PORT ?? 5173);
 for (const value of [port, webPort]) {
   if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new Error('Invalid local development port');
 }
-const origins = new Set([`http://127.0.0.1:${webPort}`, `http://localhost:${webPort}`]);
-const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces');
+const extraWebPorts = (process.env.COLLABORATION_EXTRA_WEB_PORTS ?? '').split(',').filter(Boolean).map(Number);
+if (extraWebPorts.some(value => !Number.isInteger(value) || value < 1024 || value > 65535)) throw new Error('Invalid extra web port.');
+const origins = new Set([webPort, ...extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]));
+const redisHost = process.env.COLLABORATION_REDIS_HOST;
+const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
+const primaryPort = process.env.COLLABORATION_PRIMARY_PORT ? Number(process.env.COLLABORATION_PRIMARY_PORT) : undefined;
+if (redisHost && (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 65535)) throw new Error('Invalid Redis port.');
+if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) || primaryPort < 1024 || primaryPort > 65535 || primaryPort === port)) throw new Error('Replica needs Redis and a distinct primary port.');
+const replica = primaryPort !== undefined;
+const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost);
+// Servers sharing a workspace directory use the same Redis channel namespace.
+const redisPrefix = `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
 const workspaces = new WorkspaceStore(storage);
 // Existing editor regression tests explicitly use isolated, non-default ports.
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mode is forbidden on the normal development ports.');
 const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room));
-const runs = new RunManager(storage.directory);
-const workspaceGit = new WorkspaceGit(storage.directory);
+const runs = replica ? undefined : new RunManager(storage.directory);
+const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
 const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG);
-const chatgpt = identities ? new ChatGptConnection(storage.directory, port, webPort) : undefined;
-const environments = new EnvironmentManager(storage.directory);
-const commands = new CommandManager(storage.directory, environments);
-const apps = identities ? new AppManager(workspaces, environments, identities, webPort) : undefined;
+const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory, port, webPort) : undefined;
+const environments = replica ? undefined : new EnvironmentManager(storage.directory);
+const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
+const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts) : undefined;
 let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string };
-const active = new Map<string, { room: string; context: Context; close: () => void }>();
+const active = new Map<string, { room: string; documentName: string; context: Context; close: () => void }>();
 const MAX_USER_CONNECTIONS = 8;
 const userConnectionCount = (userId: string) => [...active.values()].filter(item => item.context.userId === userId).length;
 const revoke: Revoke = filter => {
@@ -59,13 +72,15 @@ const revoke: Revoke = filter => {
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
   if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);
   if (filter.sessionHash) chatgpt?.disconnect(filter.sessionHash);
-  runs.revoke(filter);
-  environments.revoke(filter);
-  commands.revoke(filter);
+  runs?.revoke(filter);
+  environments?.revoke(filter);
+  commands?.revoke(filter);
   for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
 };
 let storageFailed = false;
 const server = new Server<Context>({
+  name: `coderoom-${port}-${process.pid}`,
+  extensions: redisHost ? [new Redis({ host: redisHost, port: redisPort, prefix: redisPrefix })] : [],
   port,
   address: '127.0.0.1',
   quiet: true,
@@ -88,6 +103,7 @@ const server = new Server<Context>({
   },
   async onAuthenticate({ documentName, requestHeaders }) {
     const room = documentName.split('~')[0];
+    if (replica) { identities?.refresh(); workspaces.sync(room); }
     const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
     if (actor) identities!.require(room, actor.id);
     workspaces.resolveDocument(documentName);
@@ -96,6 +112,7 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      if (replica) { await proxyToPrimary(request, response, primaryPort!); throw null; }
       if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
       if (await agentMcpRequest(request, response, agentBridge, port)) throw null;
       if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
@@ -106,12 +123,12 @@ const server = new Server<Context>({
         response.writeHead(503).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
         throw null;
       }
-      if (await runRequest(request, response, workspaces, runs, identities)) throw null;
-      if (await environmentRequest(request, response, workspaces, environments, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
-      if (await commandRequest(request, response, commands, identities, workspaces)) throw null;
-      if (apps && await appRequest(request, response, apps, environments, identities)) throw null;
-      if (await gitRequest(request, response, workspaces, workspaceGit, identities)) throw null;
-      if (await githubRequest(request, response, workspaces, workspaceGit, identities, github, githubOAuth)) throw null;
+      if (await runRequest(request, response, workspaces, runs!, identities)) throw null;
+      if (await environmentRequest(request, response, workspaces, environments!, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
+      if (await commandRequest(request, response, commands!, identities, workspaces)) throw null;
+      if (apps && await appRequest(request, response, apps, environments!, identities)) throw null;
+      if (await gitRequest(request, response, workspaces, workspaceGit!, identities)) throw null;
+      if (await githubRequest(request, response, workspaces, workspaceGit!, identities, github, githubOAuth)) throw null;
       if (await agentRequest(request, response, identities, agentBridge)) throw null;
       if (await chatgptRequest(request, response, identities, chatgpt, agentBridge)) throw null;
       if (await searchRequest(request, response, workspaces, identities)) throw null;
@@ -128,6 +145,7 @@ const server = new Server<Context>({
   },
   async beforeHandleMessage({ documentName, context }) {
     if (storageFailed) throw new Error('Workspace storage unavailable.');
+    if (replica) identities?.refresh();
     if (identities) { const actor = identities.fromHash(context.sessionHash ?? ''); identities.require(documentName.split('~')[0], actor.id); }
     workspaces.resolveDocument(documentName);
   },
@@ -137,7 +155,7 @@ const server = new Server<Context>({
       connection.close({ code: 4429, reason: 'Account connection limit reached. Close another tab.' });
       return;
     }
-    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
+    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], documentName, context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
     // Ask each already connected peer to republish its own presence, instead of
     // trusting stale equal-clock entries on the reconnecting client.
     connection.document.broadcastStateless('presence:refresh');
@@ -165,13 +183,30 @@ const server = new Server<Context>({
 await server.listen();
 const expiry = setInterval(() => {
   if (!identities) return;
+  if (replica) identities.refresh();
   github.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
   githubOAuth.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
-  runs.checkAccess();
-  for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); } catch { item.close(); }
+  runs?.checkAccess();
+  for (const item of active.values()) try { const actor = identities.fromHash(item.context.sessionHash ?? ''); identities.require(item.room, actor.id); workspaces.resolveDocument(item.documentName); } catch { item.close(); }
 }, 5000);
 expiry.unref();
+// Imports can change a persisted document while it is open only on the other
+// node. Reconcile the shared snapshot into each live Y.Doc; Yjs applies only
+// missing updates and Redis forwards the resulting delta.
+const sharedRefresh = redisHost ? setInterval(() => {
+  if (storageFailed) return;
+  for (const documentName of new Set([...active.values()].map(item => item.documentName))) {
+    try {
+      const live = server.hocuspocus.documents.get(documentName), saved = workspaces.loadDocument(documentName);
+      if (live && saved) Y.applyUpdate(live, saved, 'shared-storage');
+    } catch (error) {
+      console.error('Shared document refresh failed', error);
+      server.hocuspocus.closeConnections(documentName);
+    }
+  }
+}, 1000) : undefined;
+sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); void commands.shutdown().then(() => Promise.all([runs.shutdown(), workspaceGit.shutdown(), environments.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
+  process.once(signal, () => { apps?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => process.exit(0)); });
 }
