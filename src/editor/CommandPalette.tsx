@@ -18,12 +18,13 @@ export function CommandPalette({ actions, enabled }: { actions: EditorAction[]; 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   useEffect(() => { if (visible && selected) document.getElementById(`${listId}-${selected.id}`)?.scrollIntoView({ block: 'nearest' }); }, [visible, selected?.id, listId]);
   const choose = (id: string) => {
-    if (composing.current || !latest.current.enabled || !latest.current.actions.some(action => action.id === id && action.enabled)) return;
+    const action = latest.current.actions.find(item => item.id === id);
+    if (composing.current || !latest.current.enabled || !action?.enabled) return;
     dialog.current?.close(); cancelAnimationFrame(frame.current);
     // Let native dialog focus restoration finish before invoking the handler.
     frame.current = requestAnimationFrame(() => {
-      frame.current = 0; if (document.querySelector('dialog[open]')) return; const action = latest.current.actions.find(item => item.id === id);
-      if (latest.current.enabled && action?.enabled) action.run();
+      frame.current = 0; if (document.querySelector('dialog[open]')) return;
+      if (latest.current.enabled) action.run();
     });
   };
   return <><button className="text-button" aria-label="Command palette" title="Command palette (Ctrl+Shift+P)" disabled={!enabled} onClick={show}>Commands</button>
