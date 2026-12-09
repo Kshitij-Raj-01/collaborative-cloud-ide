@@ -8,7 +8,7 @@ export function mergedRuntimeText(value:unknown):string{
   if(text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw new Error('Merged file exceeds 100 KiB of UTF-8 text.');return text;
 }
 export type RuntimeFileVersion = { kind: 'file' | 'folder'; text: string } | null;
-export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion };
+export type RuntimeComparison = { path: string; revision: string; baseline: RuntimeFileVersion; editor: RuntimeFileVersion; runtime: RuntimeFileVersion; semantic?: { supported: boolean; editorChanged: string[]; runtimeChanged: string[]; overlapping: string[]; editorSyntaxErrors: number; runtimeSyntaxErrors: number; note: string } };
 export type RuntimeChange = { path: string; action: 'create' | 'modify' | 'delete'; mergeable?:boolean; conflict: boolean; reason?: string };
 export type RuntimeReview = { generation: string; revision: string; changes: RuntimeChange[]; conflicts: boolean; error: string };
 // Text/path comparisons are exact. A rename is deliberately treated as delete + create.
