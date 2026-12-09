@@ -4,6 +4,8 @@ import * as Y from 'yjs';
 import { WorkspaceStore, workspaceRequest } from './workspaces';
 import { documentName as nameForFile } from '../src/workspace/files';
 import { WorkspaceStorage } from './storage';
+import { PostgresStore } from './postgres-store';
+import { holdResponseUntilFlush } from './postgres-response';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { writeFileSync, unlinkSync } from 'node:fs';
@@ -74,15 +76,16 @@ if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) |
 const replica = primaryPort !== undefined || !!remotePrimary;
 const languages = replica ? undefined : new LanguageManager();
 const databaseMode = process.env.COLLABORATION_DATABASE ?? 'json';
-if (!['json', 'sqlite'].includes(databaseMode)) throw new Error('COLLABORATION_DATABASE must be json or sqlite.');
-const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost, databaseMode === 'sqlite');
+if (!['json', 'sqlite', 'postgres'].includes(databaseMode)) throw new Error('COLLABORATION_DATABASE must be json, sqlite or postgres.');
+const postgres = databaseMode === 'postgres' ? await PostgresStore.open(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', process.env.COLLABORATION_DATABASE_URL ?? '') : undefined;
+const storage = postgres ?? new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost, databaseMode === 'sqlite');
 // Servers sharing a workspace directory use the same Redis channel namespace.
 const redisPrefix = clusterId ? `coderoom:${clusterId}` : `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
 const workspaces = new WorkspaceStore(storage);
 // Existing editor regression tests explicitly use isolated, non-default ports.
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mode is forbidden on the normal development ports.');
-const identities = legacyTests || cluster ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database ? storage : undefined);
+const identities = legacyTests || cluster ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database || postgres ? storage : undefined);
 const runs = replica ? undefined : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
@@ -127,11 +130,13 @@ const server = new Server<Context>({
   },
   async onConnect({ documentName, requestHeaders, instance }) {
     if (storageFailed) throw new Error('Workspace storage unavailable. Keep local copies and restart the server.');
+    postgres?.health();
     if (!origins.has(requestHeaders.get('origin') ?? '')) throw new Error('Local editor origin required');
     if (instance.getConnectionsCount() >= maxConnections) throw new Error('Server connection limit reached');
 
   },
   async onAuthenticate({ documentName, requestHeaders }) {
+    postgres?.health();
     const room = documentName.split('~')[0];
     if (cluster) {
       const actor = await cluster.authorize(documentName, { cookie: requestHeaders.get('cookie') ?? '' });
@@ -147,7 +152,13 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      if (postgres && request.method === 'POST') holdResponseUntilFlush(response, () => postgres.flush(), error => {
+        storageFailed = true;
+        console.error('PostgreSQL write failed. Stop serving and inspect the database.', error);
+        instance.closeConnections();
+      });
       controlResponseHeaders(response);
+      postgres?.health();
       if (!localControlHost(request.headers.host, port)) throw new AccessError('Invalid local host.', 403);
       const inferredOrigin = sameOriginSafeFetch(request, browserOrigin);
       if (inferredOrigin) request.headers.origin = inferredOrigin;
@@ -187,6 +198,7 @@ const server = new Server<Context>({
   },
   async beforeHandleMessage({ documentName, context }) {
     if (storageFailed) throw new Error('Workspace storage unavailable.');
+    postgres?.health();
     if (cluster) { await cluster.authorize(documentName, { sessionHash: context.sessionHash ?? '' }); return; }
     if (replica) identities?.refresh();
     if (identities) { const actor = identities.fromHash(context.sessionHash ?? ''); identities.require(documentName.split('~')[0], actor.id); }
@@ -209,6 +221,7 @@ const server = new Server<Context>({
   },
   async onDisconnect({ socketId, documentName }) { active.delete(`${socketId}:${documentName}`); },
   async onLoadDocument({ documentName, document }) {
+    postgres?.health();
     const state = cluster ? await cluster.load(documentName) : workspaces.loadDocument(documentName);
     if (state?.length) Y.applyUpdate(document, state);
     // Empty shared documents start empty. Never seed a browser's local draft
@@ -219,6 +232,7 @@ const server = new Server<Context>({
       if (cluster) await cluster.save(documentName, Y.encodeStateAsUpdate(document));
       else if (redisHost) mergeDocumentState(workspaces, documentName, Y.encodeStateAsUpdate(document));
       else workspaces.saveDocument(documentName, Y.encodeStateAsUpdate(document));
+      await postgres?.flush();
     } catch (error) {
       // Hocuspocus does not await onChange for a durable acknowledgement.
       // Stop accepting work after a failed write instead of silently continuing.
@@ -236,6 +250,7 @@ if (previewDomain) await apps?.listenGateway(previewPort);
 const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.lock`);
 writeFileSync(activeMarker, String(process.pid), { flag: 'wx', mode: 0o600 });
 const expiry = setInterval(() => {
+  try { postgres?.health(); } catch { storageFailed = true; server.hocuspocus.closeConnections(); return; }
   if (cluster) {
     for (const item of active.values()) void cluster.authorize(item.documentName, { sessionHash: item.context.sessionHash ?? '' }).catch(() => item.close());
     return;
@@ -269,5 +284,5 @@ const sharedRefresh = redisHost ? setInterval(() => {
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(() => server.destroy()).then(() => { storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(0); }); });
+  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(async () => { try { await postgres?.shutdown(); } catch (error) { console.error('PostgreSQL shutdown failed', error); process.exitCode = 1; } }).then(() => server.destroy()).then(() => { storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(process.exitCode ?? 0); }).catch(error => { console.error('Shutdown failed', error); process.exitCode = 1; }); });
 }

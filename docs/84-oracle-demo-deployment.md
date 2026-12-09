@@ -44,9 +44,12 @@ registrations.
 
 ## Scaling boundary
 
-The current optional two-process mode uses Redis for Yjs updates and presence,
-but shares one local workspace directory. The primary process still owns API
-operations and Docker runtimes. Its per-process connection, command and
+The current two-process mode uses Redis for Yjs updates and presence. A remote
+replica can use its own local data directory and ask the primary to authorize
+and persist documents. An opt-in PostgreSQL mode stores the primary's accounts,
+workspaces and Yjs documents on a network database (see the
+[migration guide](92-postgresql-network-database.md)). The primary still owns
+API operations and Docker runtimes. Its per-process connection, command and
 environment caps protect a small VM; they are not global quotas.
 
 For a future public service, retain the single HTTPS ingress but separate:
