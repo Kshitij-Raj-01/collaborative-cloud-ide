@@ -762,6 +762,14 @@
     "evidence": "Eight established document connections per signed-in account under the existing global 16 cap; authentication and connected-time checks, peer admission and slot recovery browser coverage. See docs/88-fair-collaboration-connections.md."
   },
   {
+    "id": "PREVIEW-BUDGET-001",
+    "milestone": "M5",
+    "title": "Bound protected preview requests and distinct container fetches per account",
+    "status": "done",
+    "requirements": ["FR-08", "FR-10", "FR-12"],
+    "evidence": "Membership-gated 120-request/minute budget per account, eight concurrent distinct fetches per account and 24 per preview; account isolation and HTTP 429 coverage. See docs/89-preview-request-budgets.md."
+  },
+  {
     "id": "AI-MCP-001",
     "milestone": "M5",
     "title": "Connect external Codex or Claude Code clients to a scoped CodeRoom workspace with reviewable edits",
