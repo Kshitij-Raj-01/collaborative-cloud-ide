@@ -11,7 +11,16 @@ type Status = 'queued' | 'leased' | 'stopping' | 'succeeded' | 'failed' | 'cance
 export type ClaimedRun = { id: string; room: string; requestedBy: string; sessionHash: string; fileId: string; requestId: string; snapshot: WorkspaceSnapshot; input: string; view: RunView };
 type Row = { id: string; room: string; request_id: string; requested_by: string; session_hash: string; status: Status; view: RunView; payload: { snapshot: WorkspaceSnapshot; input: string } | null };
 
+function quota(name: string, fallback: number, maximum: number): number {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < 1 || value > maximum) throw new Error(`${name} must be 1–${maximum}.`);
+  return value;
+}
+
 export class RuntimeQueue {
+  private readonly globalActive = quota('CODEROOM_GLOBAL_ACTIVE_RUNS', 8, 128);
+  private readonly accountActive = quota('CODEROOM_ACCOUNT_ACTIVE_RUNS', 2, 16);
+  private readonly accountQueued = quota('CODEROOM_ACCOUNT_QUEUED_RUNS', 4, 64);
   private constructor(private readonly pool: Pool) {}
   static async open(url: string) {
     const pool = new Pool({ ...postgresUrl(url), max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
@@ -58,6 +67,8 @@ export class RuntimeQueue {
       if (Number(counts.rows[0].total) >= 10000 || Number(counts.rows[0].room_count) >= 100) throw new AccessError('Run history is full. Clear completed runs before starting more.', 429);
       const active = await client.query('SELECT 1 FROM coderoom_runtime_jobs WHERE room=$1 AND status IN (\'queued\', \'leased\', \'stopping\')', [room]);
       if (active.rows.length) throw new AccessError('A run is already active in this workspace.', 409);
+      const accountPending = await client.query<{ count: string }>("SELECT count(*) FROM coderoom_runtime_jobs WHERE requested_by=$1 AND status='queued'", [actor.id]);
+      if (Number(accountPending.rows[0].count) >= this.accountQueued) throw new AccessError('Too many queued runs for this account. Wait for one to finish.', 429);
       authorize();
       await client.query('INSERT INTO coderoom_runtime_jobs(id,room,request_id,requested_by,session_hash,status,view,payload) VALUES($1,$2,$3,$4,$5,\'queued\',$6::jsonb,$7::jsonb)', [id, room, requestId, actor.id, actor.sessionHash, JSON.stringify(view), JSON.stringify({ snapshot, input: stdin })]);
       await client.query('COMMIT');
@@ -102,15 +113,23 @@ export class RuntimeQueue {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize claims across every worker so the global active count and
+      // the selected row cannot race, even on different hosts.
+      await client.query('SELECT pg_advisory_xact_lock(1884697104)');
       const expired = await client.query<{ id: string }>(`UPDATE coderoom_runtime_jobs SET status='interrupted',
         view=view || jsonb_build_object('status','interrupted','finishedAt',$1::text,'error','Worker lease expired; run the file again.'),
         payload=NULL, lease_owner=NULL, lease_until=NULL, updated_at=now()
         WHERE status IN ('leased','stopping') AND lease_until < now() RETURNING id`, [new Date().toISOString()]);
       if (expired.rows.length) console.warn(`Recovered ${expired.rows.length} expired runtime lease(s).`);
+      const activeCount = await client.query<{ count: string }>("SELECT count(*) FROM coderoom_runtime_jobs WHERE status IN ('leased','stopping')");
+      if (Number(activeCount.rows[0].count) >= this.globalActive) { await client.query('COMMIT'); return null; }
       const claim = await client.query<Row>(`UPDATE coderoom_runtime_jobs SET status='leased', lease_owner=$1,
         lease_until=now()+interval '15 seconds', attempts=attempts+1, updated_at=now()
-        WHERE id=(SELECT id FROM coderoom_runtime_jobs WHERE status='queued' ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1)
-        RETURNING *`, [workerId]);
+        WHERE id=(SELECT queued.id FROM coderoom_runtime_jobs AS queued WHERE queued.status='queued'
+          AND (SELECT count(*) FROM coderoom_runtime_jobs AS running WHERE running.requested_by=queued.requested_by
+            AND running.status IN ('leased','stopping')) < $2
+          ORDER BY queued.created_at, queued.id FOR UPDATE OF queued SKIP LOCKED LIMIT 1)
+        RETURNING *`, [workerId, this.accountActive]);
       await client.query('COMMIT');
       const row = claim.rows[0];
       if (!row) return null;

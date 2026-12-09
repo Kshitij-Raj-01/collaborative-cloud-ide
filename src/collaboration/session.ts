@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import type { EditorDocument, Selection } from '../editor/document';
 import { serviceUrl } from './service-url';
 
-export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'rejected';
+export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'limited' | 'rejected';
 export type Participant = { id: number; name: string; selection?: Selection };
 export const ROOM_PATTERN = /^[a-z0-9][a-z0-9-]{2,47}$/;
 
@@ -15,6 +15,8 @@ export class CollaborationSession {
   private initialized = false;
   private pending = 0;
   private rejected = false;
+  private limited = false;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly model: EditorDocument,
@@ -53,9 +55,18 @@ export class CollaborationSession {
         if (!this.rejected) void verifyAccess();
       },
       onStatus: ({ status }) => { this.connected = status === 'connected'; if (!this.connected) this.synced = false; this.report(); },
-      onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },
+      onSynced: ({ state }) => { this.synced = state; if (state) { this.initialized = true; this.limited = false; } this.report(); },
       onUnsyncedChanges: ({ number }) => { this.pending = number; this.report(); },
-      onAuthenticationFailed: () => { this.rejected = true; this.report(); this.socket.disconnect(); },
+      onAuthenticationFailed: ({ reason }) => {
+        if (['account-capacity', 'cluster-capacity', 'admission-unavailable'].includes(reason)) {
+          this.limited = true;
+          this.socket.disconnect();
+          this.report();
+          if (!this.retryTimer) this.retryTimer = setTimeout(() => { this.retryTimer = undefined; if (navigator.onLine && !this.rejected) void this.socket.connect(); }, 3000);
+          return;
+        }
+        this.rejected = true; this.report(); this.socket.disconnect();
+      },
       onStateless: ({ payload }) => {
         if (payload === 'presence:refresh') {
           const awareness = this.provider.awareness;
@@ -80,7 +91,7 @@ export class CollaborationSession {
   private goOnline = (): void => { if (!this.rejected) void this.socket.connect(); };
 
   private report(): void {
-    const state = this.rejected ? 'rejected' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
+    const state = this.rejected ? 'rejected' : this.limited ? 'limited' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
     this.stateChanged(state, this.initialized);
     if (!this.connected) this.peopleChanged([]);
     else if (this.synced) this.reportPeople();
@@ -114,6 +125,7 @@ export class CollaborationSession {
   };
 
   destroy(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     window.removeEventListener('offline', this.goOffline);
     window.removeEventListener('online', this.goOnline);
     this.model.doc.off('afterTransaction', this.reportPeople);

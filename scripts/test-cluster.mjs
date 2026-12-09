@@ -41,6 +41,7 @@ function server(portValue, webPort, extraWebPort, redisPort, primaryPort) {
   return launch(primaryPort ? 'replica' : 'primary', ['--import', 'tsx', 'server/collaboration.ts'], {
     COLLABORATION_PORT: String(portValue), COLLABORATION_WEB_PORT: String(webPort), COLLABORATION_EXTRA_WEB_PORTS: String(extraWebPort),
     COLLABORATION_REDIS_HOST: '127.0.0.1', COLLABORATION_REDIS_PORT: String(redisPort),
+    ...(process.env.GLOBAL_ADMISSION_TEST === '1' ? { COLLABORATION_GLOBAL_CONNECTIONS: '2', COLLABORATION_ACCOUNT_CONNECTIONS: '2' } : {}),
     ...(remote ? { COLLABORATION_CLUSTER_SECRET: clusterSecret, COLLABORATION_CLUSTER_ID: clusterId } : {}),
     ...(sqlite ? { COLLABORATION_DATABASE: 'sqlite' } : {}),
     ...(primaryPort ? remote ? { COLLABORATION_REMOTE_PRIMARY_URL: `http://127.0.0.1:${primaryPort}` } : { COLLABORATION_PRIMARY_PORT: String(primaryPort) } : {}), WORKSPACE_DATA_DIR: primaryPort ? replicaDirectory : directory,
@@ -71,10 +72,28 @@ try {
   const room = (await created.json()).room;
   const invited = await owner.request.post(`${base}/api/workspaces/${room}/members`, { headers, data: { email: teammate.email } });
   if (invited.status() !== 200) throw new Error(`Invite failed: ${await invited.text()}`);
-  const a = await owner.newPage(), b = await member.newPage();
+  const a = await owner.newPage(); let b = await member.newPage();
   await Promise.all([a.goto(`http://127.0.0.1:${primaryWeb}/?room=${room}`), b.goto(`http://127.0.0.1:${replicaWeb}/?room=${room}`)]);
   await Promise.all([expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 }), expect(b.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 })]);
   await Promise.all([expect(a.getByLabel('Collaborators')).toContainText('2 in this session', { timeout: 10000 }), expect(b.getByLabel('Collaborators')).toContainText('2 in this session', { timeout: 10000 })]);
+  if (process.env.GLOBAL_ADMISSION_TEST === '1') {
+    const overGlobal = await owner.newPage();
+    await overGlobal.goto(`http://127.0.0.1:${replicaWeb}/?room=${room}`);
+    await expect(overGlobal.getByTestId('connection-status')).toHaveText('Connection limit reached - retrying shortly', { timeout: 15000 });
+    await overGlobal.close();
+    await b.close();
+    const secondOwner = await owner.newPage();
+    await secondOwner.goto(`http://127.0.0.1:${replicaWeb}/?room=${room}`);
+    await expect(secondOwner.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 15000 });
+    const overAccount = await owner.newPage();
+    await overAccount.goto(`http://127.0.0.1:${primaryWeb}/?room=${room}`);
+    await expect(overAccount.getByTestId('connection-status')).toHaveText('Connection limit reached - retrying shortly', { timeout: 15000 });
+    await overAccount.close();
+    await secondOwner.close();
+    b = await member.newPage();
+    await b.goto(`http://127.0.0.1:${replicaWeb}/?room=${room}`);
+    await expect(b.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 15000 });
+  }
   await a.getByRole('textbox', { name: 'Code editor' }).fill('const greeting = 1;\ngree');
   await expect(a.getByRole('listbox', { name: 'Code suggestions' })).toContainText('greeting', { timeout: 15000 });
   await a.getByRole('option').filter({ hasText: 'greeting' }).first().click();
@@ -116,7 +135,7 @@ try {
   secondary.child.kill(); await delay(1000);
   secondary = server(replicaPort, replicaWeb, primaryWeb, redisPort, primaryPort);
   await ready(`http://127.0.0.1:${replicaPort}/`, secondary);
-  await expect(b.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 });
+  await expect(b.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: process.env.GLOBAL_ADMISSION_TEST === '1' ? 30000 : 20000 });
   await a.getByRole('textbox', { name: 'Code editor' }).fill('after restart');
   await expect(b.getByRole('textbox', { name: 'Code editor' })).toHaveValue('after restart', { timeout: 10000 });
   const removed = await owner.request.post(`${base}/api/workspaces/${room}/members/remove`, { headers, data: { userId: teammate.id } });
@@ -135,7 +154,7 @@ try {
   await ready(`http://127.0.0.1:${primaryPort}/`, main);
   await expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 });
   await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('after restart');
-  console.log(`Two-server ${remote ? 'remote replica ' : ''}${sqlite ? 'SQLite ' : ''}sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
+  console.log(`Two-server ${remote ? 'remote replica ' : ''}${sqlite ? 'SQLite ' : ''}sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}${process.env.GLOBAL_ADMISSION_TEST === '1' ? ' with shared connection quotas' : ''}.`);
 } catch (error) {
   console.error('Primary log:', main?.logs()); console.error('Replica log:', secondary?.logs());
   throw error;

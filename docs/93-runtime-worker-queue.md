@@ -6,6 +6,8 @@ Start the primary first so it upgrades PostgreSQL schema v1 to v2, then start on
 
 Workers claim jobs using PostgreSQL row locks and `SKIP LOCKED`, hold a 15-second lease, and renew it while publishing bounded output and status. A graceful stop cancels its active run. If a worker dies, its local RunManager recovers and removes owned containers when that worker host restarts; another worker marks the expired queue entry `interrupted` rather than replaying possibly executed code. The owner can submit a new request ID to retry. Completed rows retain bounded output and discard the source payload. Worker-local completed checkpoints are removed after the database result is saved. One active job per room, 100 history rows per room and 10,000 global rows bound this initial queue. Clear completed history through the existing UI to reclaim rows.
 
+Claims now also respect PostgreSQL-backed global and per-account active limits, and enqueue respects a per-account pending limit. See [global admission and quotas](94-global-admission-quotas.md) for settings and the focused concurrency test.
+
 Use `npm run test:runtime:worker` with Docker Desktop and the fixed `node:24-alpine` image to verify durable enqueue, idempotency, separate-process execution, output persistence, cancellation, forced worker death, expired-lease recovery and logout revocation. `npm run test:postgres` verifies upgrading a v1 PostgreSQL schema to the queue-bearing v2 schema.
 
 ## Boundary

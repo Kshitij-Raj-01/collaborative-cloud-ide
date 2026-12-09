@@ -38,6 +38,7 @@ import { LanguageManager, languageRequest } from './language';
 import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
 import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
 import { sandboxRuntimeArgs } from './container-policy';
+import { connectionQuota, GlobalAdmission, type AdmissionResult } from './global-admission';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -64,6 +65,8 @@ const redisHost = process.env.COLLABORATION_REDIS_HOST;
 const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
 const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
 if (!Number.isInteger(maxConnections) || maxConnections < 16 || maxConnections > 128) throw new Error('COLLABORATION_MAX_CONNECTIONS must be 16–128.');
+const globalConnections = connectionQuota(process.env.COLLABORATION_GLOBAL_CONNECTIONS, 'COLLABORATION_GLOBAL_CONNECTIONS', 256, 10000);
+const accountConnections = connectionQuota(process.env.COLLABORATION_ACCOUNT_CONNECTIONS, 'COLLABORATION_ACCOUNT_CONNECTIONS', 8, 32);
 const primaryPort = process.env.COLLABORATION_PRIMARY_PORT ? Number(process.env.COLLABORATION_PRIMARY_PORT) : undefined;
 const remotePrimary = primaryEndpoint(process.env.COLLABORATION_REMOTE_PRIMARY_URL);
 const clusterKey = clusterSecret(process.env.COLLABORATION_CLUSTER_SECRET);
@@ -82,6 +85,7 @@ const postgres = databaseMode === 'postgres' ? await PostgresStore.open(process.
 const storage = postgres ?? new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost, databaseMode === 'sqlite');
 // Servers sharing a workspace directory use the same Redis channel namespace.
 const redisPrefix = clusterId ? `coderoom:${clusterId}` : `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
+const admission = redisHost ? new GlobalAdmission(redisHost, redisPort, redisPrefix, globalConnections, accountConnections) : undefined;
 const workspaces = new WorkspaceStore(storage);
 // Existing editor regression tests explicitly use isolated, non-default ports.
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
@@ -100,10 +104,16 @@ const environments = replica || queueMode ? undefined : new EnvironmentManager(s
 const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
 const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts, previewDomain, browserOrigin) : undefined;
 let agentBridge: AgentBridge | undefined;
-type Context = { sessionHash?: string; userId?: string };
-const active = new Map<string, { room: string; documentName: string; context: Context; close: () => void }>();
-const MAX_USER_CONNECTIONS = 8;
+type Context = { sessionHash?: string; userId?: string; admission?: Extract<AdmissionResult, { status: 'accepted' }> };
+const active = new Map<string, { room: string; documentName: string; context: Context; admission?: Extract<AdmissionResult, { status: 'accepted' }>; close: () => void; retry: () => void }>();
 const userConnectionCount = (userId: string) => [...active.values()].filter(item => item.context.userId === userId).length;
+const admit = async (userId: string) => {
+  let result: AdmissionResult | undefined;
+  try { result = await admission?.acquire(userId); }
+  catch { throw Object.assign(new Error('Shared admission unavailable.'), { reason: 'admission-unavailable' }); }
+  if (result && result.status !== 'accepted') throw Object.assign(new Error('Connection capacity reached.'), { reason: result.status === 'account_limit' ? 'account-capacity' : 'cluster-capacity' });
+  return result;
+};
 const revoke: Revoke = async filter => {
   apps?.revoke(filter);
   if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
@@ -145,15 +155,15 @@ const server = new Server<Context>({
     const room = documentName.split('~')[0];
     if (cluster) {
       const actor = await cluster.authorize(documentName, { cookie: requestHeaders.get('cookie') ?? '' });
-      if (userConnectionCount(actor.userId) >= MAX_USER_CONNECTIONS) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
-      return { sessionHash: actor.sessionHash, userId: actor.userId };
+      if (!admission && userConnectionCount(actor.userId) >= accountConnections) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
+      return { sessionHash: actor.sessionHash, userId: actor.userId, admission: await admit(actor.userId) };
     }
     if (replica) { identities?.refresh(); workspaces.sync(room); }
     const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
     if (actor) identities!.require(room, actor.id);
     workspaces.resolveDocument(documentName);
-    if (actor && userConnectionCount(actor.id) >= MAX_USER_CONNECTIONS) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
-    return actor ? { sessionHash: actor.sessionHash, userId: actor.id } : {};
+    if (!admission && actor && userConnectionCount(actor.id) >= accountConnections) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
+    return actor ? { sessionHash: actor.sessionHash, userId: actor.id, admission: await admit(actor.id) } : {};
   },
   async onRequest({ request, response, instance }) {
     try {
@@ -211,21 +221,28 @@ const server = new Server<Context>({
     workspaces.resolveDocument(documentName);
   },
   async connected({ connection, context, socketId, documentName }) {
+    const retry = () => connection.webSocket.close(4429, 'Connection capacity reached. Retry shortly.');
     if (active.size >= maxConnections) {
-      connection.close({ code: 4429, reason: 'Server connection limit reached. Close another tab.' });
+      retry();
       return;
     }
     // Two authentications can race while the eighth slot is still connecting.
-    if (context.userId && userConnectionCount(context.userId) >= MAX_USER_CONNECTIONS) {
-      connection.close({ code: 4429, reason: 'Account connection limit reached. Close another tab.' });
+    if (context.userId && userConnectionCount(context.userId) >= accountConnections) {
+      retry();
       return;
     }
-    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], documentName, context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
+    active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], documentName, context, admission: context.admission, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }), retry });
     // Ask each already connected peer to republish its own presence, instead of
     // trusting stale equal-clock entries on the reconnecting client.
     connection.document.broadcastStateless('presence:refresh');
   },
-  async onDisconnect({ socketId, documentName }) { active.delete(`${socketId}:${documentName}`); },
+  async onDisconnect({ socketId, documentName, context }) {
+    const key = `${socketId}:${documentName}`;
+    const item = active.get(key);
+    active.delete(key);
+    const lease = item?.admission ?? context.admission;
+    if (lease) await admission?.release(lease.id, lease.userId).catch(() => { /* Lease expires if Redis is unavailable. */ });
+  },
   async onLoadDocument({ documentName, document }) {
     postgres?.health();
     const state = cluster ? await cluster.load(documentName) : workspaces.loadDocument(documentName);
@@ -249,6 +266,7 @@ const server = new Server<Context>({
   },
 });
 
+await admission?.ready();
 await server.listen();
 if (previewDomain) await apps?.listenGateway(previewPort);
 // Offline backups require a quiescent data directory. Keep a marker until the
@@ -257,6 +275,7 @@ const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.loc
 writeFileSync(activeMarker, String(process.pid), { flag: 'wx', mode: 0o600 });
 const expiry = setInterval(() => {
   try { postgres?.health(); } catch { storageFailed = true; server.hocuspocus.closeConnections(); return; }
+  if (admission) for (const item of active.values()) if (item.admission) void admission.renew(item.admission.id, item.admission.userId).then(valid => { if (!valid) item.retry(); }).catch(() => item.retry());
   if (cluster) {
     for (const item of active.values()) void cluster.authorize(item.documentName, { sessionHash: item.context.sessionHash ?? '' }).catch(() => item.close());
     return;
@@ -290,5 +309,5 @@ const sharedRefresh = redisHost ? setInterval(() => {
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(async () => { try { await postgres?.shutdown(); } catch (error) { console.error('PostgreSQL shutdown failed', error); process.exitCode = 1; } }).then(() => server.destroy()).then(() => { storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(process.exitCode ?? 0); }).catch(error => { console.error('Shutdown failed', error); process.exitCode = 1; }); });
+  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); clearInterval(expiry); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(async () => { try { await postgres?.shutdown(); } catch (error) { console.error('PostgreSQL shutdown failed', error); process.exitCode = 1; } }).then(() => server.destroy()).then(async () => { if (admission) { await Promise.allSettled([...active.values()].map(item => item.admission && admission.release(item.admission.id, item.admission.userId))); admission.close(); } storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(process.exitCode ?? 0); }).catch(error => { console.error('Shutdown failed', error); process.exitCode = 1; }); });
 }

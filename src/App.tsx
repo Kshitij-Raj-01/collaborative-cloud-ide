@@ -485,6 +485,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     : connection === 'synced' ? 'Synced to local server'
     : connection === 'syncing' ? 'Synchronizing...'
     : connection === 'rejected' ? 'Room connection rejected'
+    : connection === 'limited' ? 'Connection limit reached - retrying shortly'
     : connection === 'disconnected' ? 'Disconnected - edits held in this tab'
     : 'Connecting to local server...';
 
