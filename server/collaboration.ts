@@ -28,7 +28,8 @@ import { AgentBridge } from './agent-bridge';
 import { agentMcpRequest, agentRequest } from './agent-http';
 import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
-import { proxyToPrimary } from './cluster-proxy';
+import { proxyToPrimary, proxyToRemotePrimary } from './cluster-proxy';
+import { clusterRpcRequest, clusterSecret, ClusterRpcClient, mergeDocumentState, primaryEndpoint } from './cluster-rpc';
 import { LanguageManager, languageRequest } from './language';
 import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
 import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
@@ -60,20 +61,26 @@ const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
 const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
 if (!Number.isInteger(maxConnections) || maxConnections < 16 || maxConnections > 128) throw new Error('COLLABORATION_MAX_CONNECTIONS must be 16–128.');
 const primaryPort = process.env.COLLABORATION_PRIMARY_PORT ? Number(process.env.COLLABORATION_PRIMARY_PORT) : undefined;
+const remotePrimary = primaryEndpoint(process.env.COLLABORATION_REMOTE_PRIMARY_URL);
+const clusterKey = clusterSecret(process.env.COLLABORATION_CLUSTER_SECRET);
+const clusterId = process.env.COLLABORATION_CLUSTER_ID;
+if (clusterId !== undefined && !/^[a-z0-9][a-z0-9-]{2,63}$/.test(clusterId)) throw new Error('Invalid COLLABORATION_CLUSTER_ID.');
+if (remotePrimary && (!redisHost || !clusterKey || !clusterId || primaryPort !== undefined)) throw new Error('Remote replica requires Redis, a cluster ID and secret, and no local primary port.');
+const cluster = remotePrimary && clusterKey ? new ClusterRpcClient(remotePrimary, clusterKey) : undefined;
 if (redisHost && (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 65535)) throw new Error('Invalid Redis port.');
 if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) || primaryPort < 1024 || primaryPort > 65535 || primaryPort === port)) throw new Error('Replica needs Redis and a distinct primary port.');
-const replica = primaryPort !== undefined;
+const replica = primaryPort !== undefined || !!remotePrimary;
 const languages = replica ? undefined : new LanguageManager();
 const databaseMode = process.env.COLLABORATION_DATABASE ?? 'json';
 if (!['json', 'sqlite'].includes(databaseMode)) throw new Error('COLLABORATION_DATABASE must be json or sqlite.');
 const storage = new WorkspaceStorage(process.env.WORKSPACE_DATA_DIR ?? 'data/workspaces', !!redisHost, databaseMode === 'sqlite');
 // Servers sharing a workspace directory use the same Redis channel namespace.
-const redisPrefix = `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
+const redisPrefix = clusterId ? `coderoom:${clusterId}` : `coderoom:${createHash('sha256').update(storage.directory.toLowerCase()).digest('hex').slice(0, 16)}`;
 const workspaces = new WorkspaceStore(storage);
 // Existing editor regression tests explicitly use isolated, non-default ports.
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mode is forbidden on the normal development ports.');
-const identities = legacyTests ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database ? storage : undefined);
+const identities = legacyTests || cluster ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database ? storage : undefined);
 const runs = replica ? undefined : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
@@ -124,6 +131,11 @@ const server = new Server<Context>({
   },
   async onAuthenticate({ documentName, requestHeaders }) {
     const room = documentName.split('~')[0];
+    if (cluster) {
+      const actor = await cluster.authorize(documentName, { cookie: requestHeaders.get('cookie') ?? '' });
+      if (userConnectionCount(actor.userId) >= MAX_USER_CONNECTIONS) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
+      return { sessionHash: actor.sessionHash, userId: actor.userId };
+    }
     if (replica) { identities?.refresh(); workspaces.sync(room); }
     const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
     if (actor) identities!.require(room, actor.id);
@@ -137,7 +149,9 @@ const server = new Server<Context>({
       if (!localControlHost(request.headers.host, port)) throw new AccessError('Invalid local host.', 403);
       const inferredOrigin = sameOriginSafeFetch(request, browserOrigin);
       if (inferredOrigin) request.headers.origin = inferredOrigin;
+      if (remotePrimary) { await proxyToRemotePrimary(request, response, remotePrimary); throw null; }
       if (replica) { await proxyToPrimary(request, response, primaryPort!); throw null; }
+      if (await clusterRpcRequest(request, response, clusterKey, identities, workspaces)) throw null;
       if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
       if (await agentMcpRequest(request, response, agentBridge, port)) throw null;
       if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
@@ -171,6 +185,7 @@ const server = new Server<Context>({
   },
   async beforeHandleMessage({ documentName, context }) {
     if (storageFailed) throw new Error('Workspace storage unavailable.');
+    if (cluster) { await cluster.authorize(documentName, { sessionHash: context.sessionHash ?? '' }); return; }
     if (replica) identities?.refresh();
     if (identities) { const actor = identities.fromHash(context.sessionHash ?? ''); identities.require(documentName.split('~')[0], actor.id); }
     workspaces.resolveDocument(documentName);
@@ -192,14 +207,16 @@ const server = new Server<Context>({
   },
   async onDisconnect({ socketId, documentName }) { active.delete(`${socketId}:${documentName}`); },
   async onLoadDocument({ documentName, document }) {
-    const state = workspaces.loadDocument(documentName);
+    const state = cluster ? await cluster.load(documentName) : workspaces.loadDocument(documentName);
     if (state?.length) Y.applyUpdate(document, state);
     // Empty shared documents start empty. Never seed a browser's local draft
     // into a shared room, which would duplicate/merge unrelated initial text.
   },
   async onChange({ documentName, document, instance }) {
     try {
-      workspaces.saveDocument(documentName, Y.encodeStateAsUpdate(document));
+      if (cluster) await cluster.save(documentName, Y.encodeStateAsUpdate(document));
+      else if (redisHost) mergeDocumentState(workspaces, documentName, Y.encodeStateAsUpdate(document));
+      else workspaces.saveDocument(documentName, Y.encodeStateAsUpdate(document));
     } catch (error) {
       // Hocuspocus does not await onChange for a durable acknowledgement.
       // Stop accepting work after a failed write instead of silently continuing.
@@ -217,6 +234,10 @@ if (previewDomain) await apps?.listenGateway(previewPort);
 const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.lock`);
 writeFileSync(activeMarker, String(process.pid), { flag: 'wx', mode: 0o600 });
 const expiry = setInterval(() => {
+  if (cluster) {
+    for (const item of active.values()) void cluster.authorize(item.documentName, { sessionHash: item.context.sessionHash ?? '' }).catch(() => item.close());
+    return;
+  }
   if (!identities) return;
   if (replica) identities.refresh();
   github.prune(session => { try { identities.fromHash(session); return true; } catch { return false; } });
@@ -228,17 +249,20 @@ expiry.unref();
 // Imports can change a persisted document while it is open only on the other
 // node. Reconcile the shared snapshot into each live Y.Doc; Yjs applies only
 // missing updates and Redis forwards the resulting delta.
+let refreshing = false;
 const sharedRefresh = redisHost ? setInterval(() => {
   if (storageFailed) return;
-  for (const documentName of new Set([...active.values()].map(item => item.documentName))) {
+  if (refreshing) return;
+  refreshing = true;
+  void (async () => { for (const documentName of new Set([...active.values()].map(item => item.documentName))) {
     try {
-      const live = server.hocuspocus.documents.get(documentName), saved = workspaces.loadDocument(documentName);
+      const live = server.hocuspocus.documents.get(documentName), saved = cluster ? await cluster.load(documentName) : workspaces.loadDocument(documentName);
       if (live && saved) Y.applyUpdate(live, saved, 'shared-storage');
     } catch (error) {
       console.error('Shared document refresh failed', error);
       server.hocuspocus.closeConnections(documentName);
     }
-  }
+  } })().finally(() => { refreshing = false; });
 }, 1000) : undefined;
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
