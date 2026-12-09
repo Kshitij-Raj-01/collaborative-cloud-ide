@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { AccessError, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import type { EnvironmentManager } from './environments';
@@ -7,15 +8,17 @@ import { workspaceSources } from '../src/workspace/source';
 import { reactCheckCommand, nodeCheckCommand } from '../src/workspace/project-check';
 import { AppDocker } from './app-docker';
 import { PreviewBudget } from './preview-budget';
+import { viteHandshake } from './preview-hmr';
 
 type AppAsset = { status: number; type: string; body: Buffer };
-type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number; budget: PreviewBudget };
-export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
+type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; hmr: boolean; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number; budget: PreviewBudget };
+export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; hmr?: boolean; revision?: string; url?: string; error?: string };
 const uuid = /^[a-f0-9-]{36}$/;
 const fixed = { react: '19.3.1', 'react-dom': '19.3.1', vite: '8.4.0', '@vitejs/plugin-react': '6.3.0', typescript: '7.0.2' };
 
 export class AppManager {
   private readonly sessions = new Map<string, Session>();
+  private readonly hmrSockets = new Map<Duplex, { room: string; user: string; sessionHash: string; close: () => void }>();
   private readonly launching = new Set<string>();
   private readonly syncing = new Set<string>();
   private readonly timer: ReturnType<typeof setInterval>;
@@ -23,6 +26,11 @@ export class AppManager {
     this.timer = setInterval(() => void this.refresh(), 750); this.timer.unref();
   }
   private async refresh() {
+    for (const item of this.hmrSockets.values()) try {
+      const actor = this.identities.fromHash(item.sessionHash); this.identities.require(item.room, actor.id);
+      const session = this.sessions.get(item.room);
+      if (!session || this.environments.status(item.room).environment?.generation !== session.generation || this.environments.status(item.room).environment?.status !== 'ready') item.close();
+    } catch { item.close(); }
     for (const [room, session] of this.sessions) {
       if (session.status !== 'ready' || this.syncing.has(room) || this.view(room).status !== 'ready') continue;
       this.syncing.add(room);
@@ -42,7 +50,7 @@ export class AppManager {
   view(room: string): AppView {
     const session = this.sessions.get(room);
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
-    return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
+    return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, hmr: session.hmr, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
   projectInfo(room: string, projectId: unknown): { runtime: 'react' | 'node'; checkCommand: string } {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a project folder.', 400);
@@ -75,12 +83,14 @@ export class AppManager {
     try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(packageFile.data)); } catch { throw new AccessError('Invalid React package.json.', 400); }
     if (runtime === 'react') {
       for (const [name, version] of Object.entries(fixed)) if ((manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]) !== version) throw new AccessError('This project needs the fixed React/Vite starter dependencies. Create a React starter or restore its pinned versions.', 400);
-      return { folder: folder.name, entry: undefined };
+      const config = sources.find(item => item.path === `${folder.name}/vite.config.ts` && item.kind === 'file');
+      const hmr = !config || !/\bhmr\s*:\s*false\b/.test(new TextDecoder().decode(config.data));
+      return { folder: folder.name, entry: undefined, hmr };
     }
     const start = manifest.scripts?.start;
     const match = typeof start === 'string' && /^node ([A-Za-z0-9][A-Za-z0-9._/-]*\.(?:js|mjs|cjs))$/.exec(start);
     if (!match || match[1].split('/').some(part => part === '.' || part === '..') || !sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) throw new AccessError('Node preview needs a start script like "node src/server.js" and that file in the saved project.', 400);
-    return { folder: folder.name, entry: match[1] };
+    return { folder: folder.name, entry: match[1], hmr: false };
   }
   private async serve(room: string, generation: string, server: Server, request: IncomingMessage, response: ServerResponse) {
     response.setHeader('Cache-Control', 'no-store'); response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -116,15 +126,43 @@ export class AppManager {
       // The preview is a distinct origin and the iframe cannot navigate its parent.
       response.setHeader('Content-Type', result.type);
       response.setHeader('Content-Length', result.body.length);
-      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors http://127.0.0.1:${this.webPort} http://localhost:${this.webPort}`);
+      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors http://127.0.0.1:${this.webPort} http://localhost:${this.webPort}`);
       response.writeHead(result.status).end(request.method === 'HEAD' ? undefined : result.body);
     } catch (error) {
       const status = error instanceof AccessError ? error.status : 502;
       response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(status === 502 ? 'App preview unavailable.' : error instanceof Error ? error.message : 'Preview denied.');
     }
   }
+  private async upgrade(room: string, generation: string, server: Server, request: IncomingMessage, socket: Duplex, head: Buffer) {
+    const reject = (status: number) => { if (!socket.destroyed) socket.end(`HTTP/1.1 ${status} Denied\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
+    try {
+      const address = server.address(); const port = typeof address === 'object' && address ? address.port : 0;
+      const handshake = viteHandshake(request, port);
+      const actor = this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
+      const session = this.sessions.get(room), environment = this.environments.status(room).environment;
+      if (!session || session.server !== server || session.generation !== generation || session.runtime !== 'react' || !session.hmr || session.status !== 'ready' || environment?.generation !== generation || environment.status !== 'ready') throw new AccessError('React HMR is not ready.', 410);
+      if ([...this.hmrSockets.values()].filter(item => item.room === room).length >= 8 || [...this.hmrSockets.values()].filter(item => item.room === room && item.user === actor.id).length >= 2) throw new AccessError('Too many live preview connections.', 429);
+      session.budget.charge(actor.id);
+      const target = this.environments.execution(room, generation);
+      const child = await this.docker.hmr(target.name, target.instance);
+      if (socket.destroyed || this.sessions.get(room) !== session) { child.kill(); return; }
+      let closed = false;
+      const close = () => { if (closed) return; closed = true; this.hmrSockets.delete(socket); child.stdin.destroy(); child.kill(); socket.destroy(); };
+      this.hmrSockets.set(socket, { room, user: actor.id, sessionHash: actor.sessionHash, close });
+      socket.once('close', close); child.once('close', close); child.once('error', close);
+      child.stderr.resume();
+      child.stdin.write(handshake);
+      if (head.length) child.stdin.write(head);
+      socket.pipe(child.stdin); child.stdout.pipe(socket);
+    } catch (error) { reject(error instanceof AccessError ? error.status : 502); }
+  }
+  private closeHmr(room: string) { for (const item of this.hmrSockets.values()) if (item.room === room) item.close(); }
+  revoke(filter: { sessionHash?: string; room?: string; userId?: string }) {
+    for (const item of this.hmrSockets.values()) if ((!filter.room || item.room === filter.room) && (!filter.userId || item.user === filter.userId) && (!filter.sessionHash || item.sessionHash === filter.sessionHash)) item.close();
+  }
   private async listen(room: string, generation: string): Promise<{ server: Server; url: string }> {
     const server = createServer((request, response) => { void this.serve(room, generation, server, request, response); });
+    server.on('upgrade', (request, socket, head) => { void this.upgrade(room, generation, server, request, socket, head); });
     try { await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); }); }
     catch (error) { server.close(); throw error; }
     const address = server.address();
@@ -136,7 +174,7 @@ export class AppManager {
     const runtime = this.environments.status(room).environment?.runtime;
     if (runtime !== 'react' && runtime !== 'node') throw new AccessError('Choose a React or Node environment runtime.', 409);
     const target = this.environments.execution(room, generation);
-    const { folder, entry } = this.source(room, projectId, generation, runtime);
+    const { folder, entry, hmr } = this.source(room, projectId, generation, runtime);
     const prior = this.sessions.get(room);
     if (prior && prior.generation === generation) {
       if (prior.projectId !== projectId) throw new AccessError('Stop the environment before switching React projects.', 409);
@@ -147,8 +185,8 @@ export class AppManager {
     let server: Server, url: string;
     try { ({ server, url } = await this.listen(room, generation)); }
     finally { this.launching.delete(room); }
-    if (prior) { prior.server.close(); this.sessions.delete(room); }
-    const session: Session = { generation, projectId: projectId as string, runtime, server, url, revision: target.sourceHash, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0, budget: new PreviewBudget() };
+    if (prior) { this.closeHmr(room); prior.server.close(); this.sessions.delete(room); }
+    const session: Session = { generation, projectId: projectId as string, runtime, hmr, server, url, revision: target.sourceHash, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0, budget: new PreviewBudget() };
     this.sessions.set(room, session);
     session.start = (async () => {
       try {
@@ -173,5 +211,5 @@ export class AppManager {
     const target = this.environments.execution(room, session.generation);
     return this.docker.logs(target.name, target.instance);
   }
-  shutdown() { clearInterval(this.timer); for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
+  shutdown() { clearInterval(this.timer); for (const item of this.hmrSockets.values()) item.close(); for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
 }

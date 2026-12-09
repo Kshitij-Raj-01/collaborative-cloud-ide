@@ -2,6 +2,8 @@
 
 Date: 2026-12-07. This is the first end-to-end web app path for the fixed React + TypeScript starter. Additional npm registry dependencies and live reload are documented in [the follow-up design](63-app-dependencies-and-live-reload.md). The preview remains local and bounded.
 
+Update: [Protected React HMR](75-react-hmr.md) adds WebSocket hot updates after this initial implementation. The limitations below describe the first preview milestone.
+
 ## Use it
 
 1. Start Docker Desktop. Once per machine, run `npm run runtime:setup -- --react`. The fixed image contains the starter's pinned React 19.3.1, React DOM 19.3.1, Vite 8.4.0, React plugin 6.3.0 and TypeScript 7.0.2 packages. Repeating setup with a cached image makes no download; `--refresh` explicitly rebuilds it.

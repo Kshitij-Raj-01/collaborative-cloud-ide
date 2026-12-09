@@ -203,7 +203,7 @@ test('owner runs a React starter and members see an isolated preview until acces
     const preview = dialog.frameLocator('iframe[title="React app preview"]');
     await expect(preview.getByRole('heading', { name: 'Hello from CodeRoom!' })).toBeVisible({ timeout: 15000 });
     const previewUrl = await dialog.getByRole('link', { name: 'Open protected preview' }).getAttribute('href');
-    expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?coderoom_rev=[a-f0-9]{64}$/);
+    expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect((await owner.request.get(previewUrl!)).status()).toBe(200);
     expect((await owner.request.get(`${base}/app`, { headers: { Origin: 'https://unrelated.example' } })).status()).toBe(403);
     expect((await owner.request.post(`${base}/app/start`, { headers, data: { generation, projectId: crypto.randomUUID() } })).status()).toBe(400);
@@ -248,6 +248,38 @@ test('owner runs a React starter and members see an isolated preview until acces
       } catch { /* The isolated test service also cleans up on shutdown. */ }
     }
     await owner.close(); await member.close(); await outsider.close(); await anonymous.close();
+  }
+});
+
+test('React CSS hot update preserves component state across saved edits', async ({ browser }) => {
+  const owner = await browser.newContext(); let room = '', generation = '';
+  try {
+    const files = projectTemplate('react').map(item => item.path === 'src/App.tsx' ? { ...item, text: 'import { useState } from "react";\nexport default function App() { const [count, setCount] = useState(0); return <button onClick={() => setCount(count + 1)}>Count {count}</button>; }\n' } : item);
+    await register(owner);
+    const project = planProjectImport(initialTree(), { main: '' }, files, 'react-hmr');
+    const created = await owner.request.post(`${api}/api/workspaces`, { headers, data: { entries: project.tree.entries, contents: project.contents } });
+    expect(created.status()).toBe(201); room = (await created.json()).room;
+    const page = await owner.newPage(); await page.goto(`/?room=${room}`);
+    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace runtime' });
+    await dialog.getByRole('button', { name: 'Run project', exact: true }).click();
+    const preview = dialog.frameLocator('iframe[title="React app preview"]');
+    const counter = preview.getByRole('button', { name: 'Count 0' });
+    await expect(counter).toBeVisible({ timeout: 60000 });
+    generation = (await (await owner.request.get(`${api}/api/workspaces/${room}/environment`, { headers })).json()).environment.generation;
+    await counter.click();
+    await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
+    const editor = await owner.newPage(); await editor.goto(`/?room=${room}`);
+    await editor.getByRole('button', { name: 'Folder react-hmr', exact: true }).click();
+    await editor.getByRole('button', { name: 'Folder react-hmr/src', exact: true }).click();
+    await editor.getByRole('button', { name: 'Open react-hmr/src/style.css', exact: true }).click();
+    const source = projectTemplate('react').find(item => item.path === 'src/style.css')!.text;
+    await editor.getByRole('textbox', { name: 'Code editor', exact: true }).fill(source.replace('background: #141c2b', 'background: rgb(12, 34, 56)'));
+    await expect.poll(() => preview.getByRole('button', { name: 'Count 1' }).evaluate(element => getComputedStyle(element.ownerDocument.documentElement).backgroundColor), { timeout: 30000 }).toBe('rgb(12, 34, 56)');
+    await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
+  } finally {
+    if (room && generation) try { await owner.request.post(`${api}/api/workspaces/${room}/environment/stop`, { headers, data: { generation, requestId: crypto.randomUUID() } }); } catch { /* Cleanup on service shutdown. */ }
+    await owner.close();
   }
 });
 

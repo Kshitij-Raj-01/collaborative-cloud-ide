@@ -54,6 +54,7 @@ const active = new Map<string, { room: string; context: Context; close: () => vo
 const MAX_USER_CONNECTIONS = 8;
 const userConnectionCount = (userId: string) => [...active.values()].filter(item => item.context.userId === userId).length;
 const revoke: Revoke = filter => {
+  apps?.revoke(filter);
   if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
   if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);

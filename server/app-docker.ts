@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { AccessError } from './identity';
 import { EnvironmentDocker } from './environment-docker';
 
@@ -63,6 +63,10 @@ setInterval(() => {
 }, 500);
 `;
 
+// A one-way Docker exec carries a raw TCP stream to Vite's loopback-only HMR
+// endpoint. No container port or project network is exposed to the host.
+const hmrRelay = `const net=require('node:net');const socket=net.connect({host:'127.0.0.1',port:5173});process.stdin.pipe(socket);socket.pipe(process.stdout);socket.on('error',()=>process.exit(1));socket.on('close',()=>process.exit(0))`;
+
 export class AppDocker {
   private readonly engine = new EnvironmentDocker();
   private async verify(name: string, instance: string) {
@@ -89,6 +93,10 @@ export class AppDocker {
     const body = Buffer.from(value.body, 'base64');
     if (body.length > 4 * 1024 * 1024) throw new Error('App response too large.');
     return { status: value.status, type: value.type, body };
+  }
+  async hmr(name: string, instance: string): Promise<ChildProcessWithoutNullStreams> {
+    await this.verify(name, instance);
+    return spawn(docker, ['exec', '-i', name, 'node', '-e', hmrRelay], { shell: false, windowsHide: true, stdio: 'pipe' });
   }
   async logs(name: string, instance: string) {
     await this.verify(name, instance);
