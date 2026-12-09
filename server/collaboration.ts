@@ -30,6 +30,7 @@ import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 import { proxyToPrimary, proxyToRemotePrimary } from './cluster-proxy';
 import { clusterRpcRequest, clusterSecret, ClusterRpcClient, mergeDocumentState, primaryEndpoint } from './cluster-rpc';
+import { syncListenAddress } from './cluster-network';
 import { LanguageManager, languageRequest } from './language';
 import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
 import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
@@ -67,6 +68,7 @@ const clusterId = process.env.COLLABORATION_CLUSTER_ID;
 if (clusterId !== undefined && !/^[a-z0-9][a-z0-9-]{2,63}$/.test(clusterId)) throw new Error('Invalid COLLABORATION_CLUSTER_ID.');
 if (remotePrimary && (!redisHost || !clusterKey || !clusterId || primaryPort !== undefined)) throw new Error('Remote replica requires Redis, a cluster ID and secret, and no local primary port.');
 const cluster = remotePrimary && clusterKey ? new ClusterRpcClient(remotePrimary, clusterKey) : undefined;
+const listenAddress = syncListenAddress(process.env.COLLABORATION_LISTEN_ADDRESS, !!remotePrimary);
 if (redisHost && (!Number.isInteger(redisPort) || redisPort < 1 || redisPort > 65535)) throw new Error('Invalid Redis port.');
 if (primaryPort !== undefined && (!redisHost || !Number.isInteger(primaryPort) || primaryPort < 1024 || primaryPort > 65535 || primaryPort === port)) throw new Error('Replica needs Redis and a distinct primary port.');
 const replica = primaryPort !== undefined || !!remotePrimary;
@@ -110,7 +112,7 @@ const server = new Server<Context>({
   name: `coderoom-${port}-${process.pid}`,
   extensions: redisHost ? [new Redis({ host: redisHost, port: redisPort, prefix: redisPrefix })] : [],
   port,
-  address: '127.0.0.1',
+  address: listenAddress,
   quiet: true,
   stopOnSignals: false, // Our handler must finish Docker cleanup before exiting.
   debounce: 200,
