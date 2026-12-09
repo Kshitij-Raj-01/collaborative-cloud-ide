@@ -754,6 +754,14 @@
     "evidence": "Read-only Node, package, port, Docker and selected-image checks with actionable failures; Playwright Chromium and Python are opt-in. See docs/87-demo-preflight.md."
   },
   {
+    "id": "SYNC-FAIRNESS-001",
+    "milestone": "M5",
+    "title": "Reserve collaboration capacity across accounts with a per-user document connection cap",
+    "status": "done",
+    "requirements": ["FR-05", "FR-06", "FR-10", "FR-12"],
+    "evidence": "Eight established document connections per signed-in account under the existing global 16 cap; authentication and connected-time checks, peer admission and slot recovery browser coverage. See docs/88-fair-collaboration-connections.md."
+  },
+  {
     "id": "AI-MCP-001",
     "milestone": "M5",
     "title": "Connect external Codex or Claude Code clients to a scoped CodeRoom workspace with reviewable edits",

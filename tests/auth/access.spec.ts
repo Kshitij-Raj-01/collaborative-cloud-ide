@@ -137,6 +137,28 @@ test('owners add collaborators and removal cuts off established editing connecti
   } finally { await owner.close(); await collaborator.close(); }
 });
 
+test('one account cannot exhaust all document connections and closing a tab frees its slot', async ({ browser }) => {
+  test.setTimeout(90000);
+  const owner = await browser.newContext(); const member = await browser.newContext();
+  try {
+    await account(owner); const person = await account(member); const room = await makeRoom(owner);
+    expect((await owner.request.post(`${api}/api/workspaces/${room}/members`, { headers, data: { email: person.email } })).status()).toBe(200);
+    const pages = [];
+    for (let index = 0; index < 8; index++) {
+      const page = await owner.newPage(); pages.push(page);
+      await page.goto(`/?room=${room}`);
+      await expect(page.getByTestId('connection-status')).toHaveText('Synced to local server');
+    }
+    const excess = await owner.newPage(); await excess.goto(`/?room=${room}`);
+    await expect(excess.getByTestId('connection-status')).toContainText('rejected');
+    const peer = await member.newPage(); await peer.goto(`/?room=${room}`);
+    await expect(peer.getByTestId('connection-status')).toHaveText('Synced to local server');
+    await pages[0].close(); await excess.close();
+    const replacement = await owner.newPage(); await replacement.goto(`/?room=${room}`);
+    await expect(replacement.getByTestId('connection-status')).toHaveText('Synced to local server');
+  } finally { await owner.close(); await member.close(); }
+});
+
 test('logout revokes the same session in an already connected tab', async ({ browser }) => {
   const context = await browser.newContext();
   try {

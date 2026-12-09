@@ -61,7 +61,7 @@ The [capacity and security review](71-capacity-security-review.md) gives the mea
 
 ## 8. Capacity and security limits
 
-The single server caps document WebSocket connections at 16, which is not a 16-person guarantee because one user may open several documents or tabs. It also caps active environments, commands and file runners. Requests beyond those limits fail. Larger deployments would need shared durable storage, cross-node document messaging, coordinated quotas, WebSocket routing, a runtime queue and representative load tests.
+The single server caps document WebSocket connections at 16 and signed-in accounts at eight established connections each. These are not person-count guarantees because one user may open several documents or tabs. It also caps active environments, commands and file runners. Requests beyond those limits fail. Larger deployments would need shared durable storage, cross-node document messaging, coordinated quotas, WebSocket routing, a runtime queue and representative load tests.
 
 Authentication and membership are checked for HTTP, live documents and preview; active access is revoked. Passwords use scrypt and sessions/invitations are stored by hash. Docker and preview restrictions reduce risk for invited local use. The implementation does not provide HTTPS/WSS, distributed rate limits, untrusted-tenant isolation or public-hosting guarantees. The local activity log is neither immutable nor a complete history of code edits.
 

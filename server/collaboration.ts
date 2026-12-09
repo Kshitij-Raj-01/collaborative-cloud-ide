@@ -51,6 +51,8 @@ const apps = identities ? new AppManager(workspaces, environments, identities, w
 let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; context: Context; close: () => void }>();
+const MAX_USER_CONNECTIONS = 8;
+const userConnectionCount = (userId: string) => [...active.values()].filter(item => item.context.userId === userId).length;
 const revoke: Revoke = filter => {
   if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
@@ -88,6 +90,7 @@ const server = new Server<Context>({
     const actor = identities?.fromCookie(requestHeaders.get('cookie') ?? undefined);
     if (actor) identities!.require(room, actor.id);
     workspaces.resolveDocument(documentName);
+    if (actor && userConnectionCount(actor.id) >= MAX_USER_CONNECTIONS) throw new Error('Too many open documents or tabs for this account. Close one to reconnect.');
     return actor ? { sessionHash: actor.sessionHash, userId: actor.id } : {};
   },
   async onRequest({ request, response, instance }) {
@@ -128,6 +131,11 @@ const server = new Server<Context>({
     workspaces.resolveDocument(documentName);
   },
   async connected({ connection, context, socketId, documentName }) {
+    // Two authentications can race while the eighth slot is still connecting.
+    if (context.userId && userConnectionCount(context.userId) >= MAX_USER_CONNECTIONS) {
+      connection.close({ code: 4429, reason: 'Account connection limit reached. Close another tab.' });
+      return;
+    }
     active.set(`${socketId}:${documentName}`, { room: documentName.split('~')[0], context, close: () => connection.close({ code: 4401, reason: 'Session or workspace access ended.' }) });
     // Ask each already connected peer to republish its own presence, instead of
     // trusting stale equal-clock entries on the reconnecting client.
