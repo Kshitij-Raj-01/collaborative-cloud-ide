@@ -48,6 +48,12 @@ Use random hashed invitation tokens, single-use access exchanges, expiring sessi
 
 Before any exposure beyond local development: verify TLS, host/origin routing, user registration policy, workspace isolation, quota enforcement, revocation and backup/recovery. These gates are requirements for expanding scope, not a requirement to pause ordinary local development.
 
+The loopback control server now rejects unexpected HTTP and WebSocket `Host` values before account, callback, MCP or workspace routing. Control responses use `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. This closes a local host-routing gap; it does not make the current HTTP service safe to expose on the internet. A public deployment still needs a defined HTTPS origin, `Secure` session cookies, a trusted reverse-proxy boundary, registration policy, distributed quotas and stronger isolation for untrusted code execution.
+
+For a private local team, set `COLLABORATION_REGISTRATION_EMAILS` to a comma-separated list before starting the server to restrict new accounts. Set it to an empty value to close sign-up after accounts are created. Existing accounts can still sign in. This is an operator-managed allowlist, not an invitation-only self-service registration flow.
+
+`COLLABORATION_SECURE_COOKIES=1` marks sign-in and sign-out cookies `Secure` when a trusted HTTPS proxy terminates browser traffic. Do not use an insecure browser origin with that setting. The current loopback frontend and dynamic preview URLs are still local-only; setting this flag alone does not provide a usable remote deployment.
+
 The [Node environment lifecycle](19-workspace-runtime-lifecycle.md) adds session-bound 15-minute leases, generation-specific stops and ownership-checked crash cleanup. It uses read-only source and no network; terminal/app access remains closed.
 
 [Workspace commands](20-workspace-commands.md) use private local Docker IPC, verified exec IDs, generation-wide cancellation and session guards that survive history clearing. Container proxy defaults are explicitly blanked before project execution.

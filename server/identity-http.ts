@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AccessError, IdentityStore } from './identity';
+import { canRegister, sessionCookie } from './request-security';
 
 export type Revoke = (filter: { sessionHash?: string; room?: string; userId?: string }) => void;
 const attempts = new Map<string, { count: number; until: number }>();
 const redemptionAttempts = new Map<string, { count: number; until: number }>();
-export async function identityRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, origins: Set<string>, revoke: Revoke): Promise<boolean> {
+export async function identityRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, origins: Set<string>, revoke: Revoke, registrationEmails?: ReadonlySet<string>, secureCookies = false): Promise<boolean> {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (!path.startsWith('/api/')) return false;
   const origin = request.headers.origin ?? '';
@@ -51,8 +52,9 @@ export async function identityRequest(request: IncomingMessage, response: Server
     const window = attempts.get(ip) ?? { count: 0, until: now + 60000 };
     attempts.set(ip, window);
     if (++window.count > 30) throw new AccessError('Too many sign-in attempts. Wait one minute.', 429);
+    if (path.endsWith('/register') && !canRegister(body.email, registrationEmails)) throw new AccessError('Registration is unavailable for this account.', 403);
     const result = path.endsWith('/register') ? await identities.register(body.email, body.password) : await identities.login(body.email, body.password);
-    response.setHeader('Set-Cookie', `coderoom_session=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
+    response.setHeader('Set-Cookie', sessionCookie(result.token, secureCookies));
     response.end(JSON.stringify({ user: result.user })); return true;
   }
   const actor = identities.fromCookie(request.headers.cookie);
@@ -70,7 +72,7 @@ export async function identityRequest(request: IncomingMessage, response: Server
   }
   if (path === '/api/auth/logout') {
     identities.logout(actor); revoke({ sessionHash: actor.sessionHash });
-    response.setHeader('Set-Cookie', 'coderoom_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    response.setHeader('Set-Cookie', sessionCookie('', secureCookies, true));
     response.end(JSON.stringify({ ok: true })); return true;
   }
   if (members) {

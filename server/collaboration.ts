@@ -30,6 +30,7 @@ import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 import { proxyToPrimary } from './cluster-proxy';
 import { LanguageManager, languageRequest } from './language';
+import { controlResponseHeaders, localControlHost, registrationAllowlist } from './request-security';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -41,6 +42,9 @@ for (const value of [port, webPort]) {
 const extraWebPorts = (process.env.COLLABORATION_EXTRA_WEB_PORTS ?? '').split(',').filter(Boolean).map(Number);
 if (extraWebPorts.some(value => !Number.isInteger(value) || value < 1024 || value > 65535)) throw new Error('Invalid extra web port.');
 const origins = new Set([webPort, ...extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]));
+const registrationEmails = registrationAllowlist(process.env.COLLABORATION_REGISTRATION_EMAILS);
+if (process.env.COLLABORATION_SECURE_COOKIES !== undefined && !['0', '1'].includes(process.env.COLLABORATION_SECURE_COOKIES)) throw new Error('COLLABORATION_SECURE_COOKIES must be 0 or 1.');
+const secureCookies = process.env.COLLABORATION_SECURE_COOKIES === '1';
 const redisHost = process.env.COLLABORATION_REDIS_HOST;
 const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
 const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
@@ -96,7 +100,7 @@ const server = new Server<Context>({
   maxDebounce: 1000,
   websocketOptions: { maxPayload: 2 * 1024 * 1024 },
   async onUpgrade({ request, socket }) {
-    if (!origins.has(request.headers.origin ?? '')) {
+    if (!localControlHost(request.headers.host, port) || !origins.has(request.headers.origin ?? '')) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       // Hocuspocus uses a null rejection to signal a handled upgrade response.
       throw null;
@@ -119,12 +123,14 @@ const server = new Server<Context>({
   },
   async onRequest({ request, response, instance }) {
     try {
+      controlResponseHeaders(response);
+      if (!localControlHost(request.headers.host, port)) throw new AccessError('Invalid local host.', 403);
       if (replica) { await proxyToPrimary(request, response, primaryPort!); throw null; }
       if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
       if (await agentMcpRequest(request, response, agentBridge, port)) throw null;
       if (await githubCallbackRequest(request, response, identities, githubOAuth, github)) throw null;
       if (await chatgptCallbackRequest(request, response, identities, chatgpt)) throw null;
-      if (await identityRequest(request, response, identities, origins, revoke)) throw null;
+      if (await identityRequest(request, response, identities, origins, revoke, registrationEmails, secureCookies)) throw null;
       if (!(request.url ?? '').startsWith('/api/')) return;
       if (storageFailed) {
         response.writeHead(503).end(JSON.stringify({ error: 'Workspace storage unavailable. Keep local copies and restart the server.' }));
