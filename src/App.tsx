@@ -17,6 +17,9 @@ import { trimTrailingWhitespace } from './editor/trim-whitespace';
 import { duplicateLines } from './editor/duplicate-lines';
 import { CommandPalette } from './editor/CommandPalette';
 import type { EditorAction } from './editor/palette';
+import { extensionActions, ENABLED_EXTENSIONS_KEY, loadEnabledExtensions } from './extensions/api';
+import { bundledExtensions } from './extensions/bundled';
+import { ExtensionManager } from './extensions/ExtensionManager';
 import { SyntaxLayer } from './editor/SyntaxLayer';
 import { syntaxLanguage } from './editor/syntax';
 import { GoToLine } from './editor/GoToLine';
@@ -57,6 +60,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [text, setText] = useState(model.value);
   const [savedText, setSavedText] = useState(initial.saved);
   const [notice, setNotice] = useState(initial.notice);
+  const [enabledExtensions, setEnabledExtensions] = useState(() => loadEnabledExtensions(localStorage, bundledExtensions));
   const [error, setError] = useState('');
   const [selection, setSelection] = useState<Selection>(initial.selection ?? { start: 0, end: 0 });
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 760);
@@ -413,6 +417,16 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
 
   const paletteEnabled = !initial.invalid && !sharing && !composingUI && connection !== 'rejected';
   const editReady = !!file && ready && paletteEnabled;
+  const toggleExtension = (id: string) => {
+    const next = enabledExtensions.includes(id) ? enabledExtensions.filter(item => item !== id) : [...enabledExtensions, id];
+    setEnabledExtensions(next);
+    try { localStorage.setItem(ENABLED_EXTENSIONS_KEY, JSON.stringify(next)); } catch { setNotice('Extension selection could not be saved in this browser.'); }
+  };
+  const contributedActions = extensionActions(bundledExtensions, enabledExtensions, editReady ? { path, text: model.value, selection } : null, edit => {
+    const input = textarea.current; if (!input || model.value !== text) throw new Error('File changed while the extension command was open. Retry the command.');
+    const before = selection, caret = edit.start + edit.text.length, after = { start: caret, end: caret };
+    model.replace(edit, before, after, true); restoreSelection(after); input.focus(); setError('');
+  }).map(action => ({ ...action, run: () => { try { action.run(); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Extension command failed.'); } } }));
   const navigate = (target: 'file' | 'line' | 'workspace') => setNavigationRequest({ target, id: crypto.randomUUID() });
   const editorActions: EditorAction[] = [
     { id: 'navigation.file', label: 'Go to file', keywords: 'quick open filename path', shortcut: 'Ctrl+P', enabled: filesReady && paletteEnabled, disabledReason: 'Wait for workspace files', run: () => navigate('file') },
@@ -438,6 +452,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     { id: 'edit.indent', label: 'Indent', keywords: 'tab spaces selected lines indentation', shortcut: 'Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection() },
     { id: 'edit.outdent', label: 'Outdent', keywords: 'shift tab decrease indentation selected lines', shortcut: 'Shift+Tab', enabled: editReady, disabledReason: 'Open a ready file', run: () => indentSelection(true) },
     { id: 'view.shortcuts', label: 'Show keyboard shortcuts', keywords: 'help keys controls', enabled: paletteEnabled, run: () => setHelp(true) },
+    ...contributedActions,
   ];
 
   const connectionLabel = initial.invalid ? 'Invalid room' : !file ? 'No file open' : !room ? 'Single-user session'
@@ -472,7 +487,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
         </>}
         <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
-        {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
+        {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
         {accountControls}
       </section>
       {room && <div className="participants" aria-label="Collaborators">
