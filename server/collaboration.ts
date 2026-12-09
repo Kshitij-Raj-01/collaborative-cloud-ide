@@ -12,6 +12,7 @@ import { writeFileSync, unlinkSync } from 'node:fs';
 import { AccessError, IdentityStore } from './identity';
 import { identityRequest, type Revoke } from './identity-http';
 import { RunManager } from './runs';
+import { RuntimeQueue } from './runtime-queue';
 import { runRequest } from './run-http';
 import { WorkspaceGit } from './git';
 import { gitRequest } from './git-http';
@@ -86,12 +87,16 @@ const workspaces = new WorkspaceStore(storage);
 const legacyTests = process.env.COLLABORATION_TEST_LEGACY === '1';
 if (legacyTests && [1234, 43134].includes(port)) throw new Error('Legacy test mode is forbidden on the normal development ports.');
 const identities = legacyTests || cluster ? undefined : new IdentityStore(join(storage.directory, '_identity.json'), workspaces.list().map(item => item.room), storage.database || postgres ? storage : undefined);
-const runs = replica ? undefined : new RunManager(storage.directory);
+const queueMode = process.env.CODEROOM_RUNTIME_QUEUE === 'postgres';
+if (process.env.CODEROOM_RUNTIME_QUEUE !== undefined && !queueMode) throw new Error('CODEROOM_RUNTIME_QUEUE must be postgres when set.');
+if (queueMode && !postgres) throw new Error('PostgreSQL runtime queue requires COLLABORATION_DATABASE=postgres.');
+if (queueMode && previewDomain) throw new Error('Public app preview requires worker-backed environment routing before enabling the runtime queue.');
+const runs = replica ? undefined : queueMode ? await RuntimeQueue.open(process.env.COLLABORATION_DATABASE_URL ?? '') : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
 const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG, fetch, browserOrigin);
 const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory, port, webPort, fetch, ChatGptConnection.verifyIdToken, browserOrigin) : undefined;
-const environments = replica ? undefined : new EnvironmentManager(storage.directory);
+const environments = replica || queueMode ? undefined : new EnvironmentManager(storage.directory);
 const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
 const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts, previewDomain, browserOrigin) : undefined;
 let agentBridge: AgentBridge | undefined;
@@ -99,16 +104,16 @@ type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; documentName: string; context: Context; close: () => void }>();
 const MAX_USER_CONNECTIONS = 8;
 const userConnectionCount = (userId: string) => [...active.values()].filter(item => item.context.userId === userId).length;
-const revoke: Revoke = filter => {
+const revoke: Revoke = async filter => {
   apps?.revoke(filter);
   if (filter.sessionHash) agentBridge?.disconnect(filter.sessionHash, filter.room);
   if (filter.sessionHash) github.disconnect(filter.sessionHash);
   if (filter.sessionHash) githubOAuth.revoke(filter.sessionHash);
   if (filter.sessionHash) chatgpt?.disconnect(filter.sessionHash);
-  runs?.revoke(filter);
   environments?.revoke(filter);
   commands?.revoke(filter);
   for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
+  await runs?.revoke(filter);
 };
 let storageFailed = false;
 const server = new Server<Context>({
@@ -176,6 +181,7 @@ const server = new Server<Context>({
         throw null;
       }
       if (await runRequest(request, response, workspaces, runs!, identities)) throw null;
+      if (queueMode && /^\/api\/workspaces\/[a-z0-9-]+\/(?:environment|commands|app)(?:\/|$)/.test(new URL(request.url ?? '/', 'http://127.0.0.1').pathname)) throw new AccessError('This runtime needs a worker allocation. It is unavailable in queued file-run mode.', 503);
       if (await environmentRequest(request, response, workspaces, environments!, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (await commandRequest(request, response, commands!, identities, workspaces, apps)) throw null;
       if (apps && await appRequest(request, response, apps, environments!, identities)) throw null;

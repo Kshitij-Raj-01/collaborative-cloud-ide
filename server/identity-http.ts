@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AccessError, IdentityStore } from './identity';
 import { canRegister, sessionCookie } from './request-security';
 
-export type Revoke = (filter: { sessionHash?: string; room?: string; userId?: string }) => void;
+export type Revoke = (filter: { sessionHash?: string; room?: string; userId?: string }) => void | Promise<void>;
 const attempts = new Map<string, { count: number; until: number }>();
 const redemptionAttempts = new Map<string, { count: number; until: number }>();
 export async function identityRequest(request: IncomingMessage, response: ServerResponse, identities: IdentityStore | undefined, origins: Set<string>, revoke: Revoke, registrationEmails?: ReadonlySet<string>, secureCookies = false): Promise<boolean> {
@@ -71,12 +71,12 @@ export async function identityRequest(request: IncomingMessage, response: Server
     response.end(JSON.stringify(result)); return true;
   }
   if (path === '/api/auth/logout') {
-    identities.logout(actor); revoke({ sessionHash: actor.sessionHash });
+    identities.logout(actor); await revoke({ sessionHash: actor.sessionHash });
     response.setHeader('Set-Cookie', sessionCookie('', secureCookies, true));
     response.end(JSON.stringify({ ok: true })); return true;
   }
   if (members) {
-    if (members[2]) { identities.remove(members[1], actor, body.userId); revoke({ room: members[1], userId: body.userId }); }
+    if (members[2]) { identities.remove(members[1], actor, body.userId); await revoke({ room: members[1], userId: body.userId }); }
     else identities.add(members[1], actor, body.email);
     response.end(JSON.stringify(identities.members(members[1], actor))); return true;
   }

@@ -89,6 +89,8 @@ Automatic declaration-level merge proposals, richer runtime comparisons, an opt-
 
 An opt-in [PostgreSQL network database mode and migration](docs/92-postgresql-network-database.md) now stores primary account/workspace/document state outside the local data directory. It remains a single-primary mode.
 
+An opt-in [durable file-run queue and separate worker](docs/93-runtime-worker-queue.md) execute bounded Node/Python file jobs outside the API process in PostgreSQL mode. Long-lived environments, commands and app previews still run on the primary.
+
 ```sh
 npm run check
 ```

@@ -45,6 +45,10 @@ try {
   if (!databasePort) throw new Error('PostgreSQL port not assigned.');
   const url = `postgresql://postgres:${password}@127.0.0.1:${databasePort}/coderoom`;
   await waitDatabase(url);
+  const legacySchema = new Pool({ connectionString: url });
+  try {
+    await legacySchema.query("CREATE TABLE coderoom_schema(version integer PRIMARY KEY); INSERT INTO coderoom_schema(version) VALUES (1); CREATE TABLE coderoom_workspaces(room text PRIMARY KEY, record jsonb NOT NULL); CREATE TABLE coderoom_identity(key text PRIMARY KEY, state jsonb NOT NULL)");
+  } finally { await legacySchema.end(); }
   const jsonSource = join(directory, 'json');
   const room = await fixture(jsonSource, false);
   await PostgresStore.open(jsonSource, url).then(store => store.shutdown()).then(() => { throw new Error('An empty PostgreSQL database ignored existing local data.'); }, error => {
@@ -52,6 +56,9 @@ try {
   });
   const migration = execFileSync(process.execPath, ['--import', 'tsx', 'scripts/migrate-postgres.mjs', jsonSource], { cwd: root, env: { ...process.env, COLLABORATION_DATABASE_URL: url }, encoding: 'utf8', windowsHide: true });
   if (!migration.includes('Migrated 1 workspaces and the account state')) throw new Error('JSON migration command missed data.');
+  const upgraded = new Pool({ connectionString: url });
+  try { if ((await upgraded.query('SELECT version FROM coderoom_schema')).rows[0]?.version !== 2) throw new Error('PostgreSQL schema v1 was not upgraded for the durable runtime queue.'); }
+  finally { await upgraded.end(); }
   await PostgresStore.migrate(jsonSource, url).then(() => { throw new Error('Migration overwrote populated database.'); }, error => {
     if (!String(error).includes('not empty')) throw error;
   });

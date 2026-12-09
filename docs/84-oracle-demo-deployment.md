@@ -57,12 +57,14 @@ For a future public service, retain the single HTTPS ingress but separate:
 - **Control plane:** accounts, membership, workspace metadata and admission.
 - **Document sync nodes:** stateless WebSocket nodes with Redis fanout and
   durable snapshots in shared storage.
-- **Runtime workers:** dedicated hosts that accept authenticated, queued jobs
-  and run one isolated workspace per allocation.
+- **Runtime workers:** an opt-in [PostgreSQL queue](93-runtime-worker-queue.md)
+  now dispatches bounded file runs to separate worker processes. Long-lived
+  environments, commands and app previews still need worker allocations.
 - **Preview gateway:** the current fixed gateway must move to distributed
   ticket/session storage and route to the worker owning each runtime.
-- **Durable state:** transactional database, object storage for snapshots,
-  verified backups and a job queue with leases for crash recovery.
+- **Durable state:** PostgreSQL now stores bounded account/workspace/document
+  records and file-run jobs with leases. Object storage, normalized tables,
+  verified database backups and long-lived allocation recovery remain.
 
 The current local Docker runner is an implementation behind the existing
 `RuntimeEngine` and `EnvironmentEngine` interfaces, not hostile-tenant

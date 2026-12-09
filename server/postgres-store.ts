@@ -11,6 +11,16 @@ const schema = `
   CREATE TABLE IF NOT EXISTS coderoom_schema (version integer PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS coderoom_workspaces (room text PRIMARY KEY, record jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS coderoom_identity (key text PRIMARY KEY, state jsonb NOT NULL);
+  CREATE TABLE IF NOT EXISTS coderoom_runtime_jobs (
+    id uuid PRIMARY KEY, room text NOT NULL, request_id uuid NOT NULL,
+    requested_by uuid NOT NULL, session_hash text NOT NULL,
+    status text NOT NULL, view jsonb NOT NULL, payload jsonb,
+    lease_owner uuid, lease_until timestamptz, attempts integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(room, request_id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS coderoom_one_active_run_per_room
+    ON coderoom_runtime_jobs(room) WHERE status IN ('queued', 'leased', 'stopping');
 `;
 
 export function postgresUrl(value: string | undefined): { connectionString: string; ssl: false | { rejectUnauthorized: true } } {
@@ -69,8 +79,9 @@ export class PostgresStore extends WorkspaceStorage {
       await client.query('SELECT pg_advisory_xact_lock(1884697101)');
       await client.query(schema);
       const versions = await client.query<{ version: number }>('SELECT version FROM coderoom_schema');
-      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (1)');
-      else if (versions.rows.length !== 1 || versions.rows[0].version !== 1) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
+      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (2)');
+      else if (versions.rows.length === 1 && versions.rows[0].version === 1) await client.query('UPDATE coderoom_schema SET version = 2');
+      else if (versions.rows.length !== 1 || versions.rows[0].version !== 2) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
       const rows = await client.query<{ room: string; record: WorkspaceRecord }>('SELECT room, record FROM coderoom_workspaces');
       const identity = await client.query<{ state: object }>("SELECT state FROM coderoom_identity WHERE key = 'main'");
       if (!rows.rows.length && !identity.rows.length && localSourceExists(this.directory)) throw new Error('Local CodeRoom data exists. Stop the server and run npm run db:migrate before enabling PostgreSQL.');
@@ -150,9 +161,10 @@ export class PostgresStore extends WorkspaceStorage {
       await client.query('SELECT pg_advisory_xact_lock(1884697101)');
       await client.query(schema);
       const versions = await client.query<{ version: number }>('SELECT version FROM coderoom_schema');
-      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (1)');
-      else if (versions.rows.length !== 1 || versions.rows[0].version !== 1) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
-      const occupied = await client.query("SELECT (SELECT count(*) FROM coderoom_workspaces) + (SELECT count(*) FROM coderoom_identity) AS count");
+      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (2)');
+      else if (versions.rows.length === 1 && versions.rows[0].version === 1) await client.query('UPDATE coderoom_schema SET version = 2');
+      else if (versions.rows.length !== 1 || versions.rows[0].version !== 2) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
+      const occupied = await client.query("SELECT (SELECT count(*) FROM coderoom_workspaces) + (SELECT count(*) FROM coderoom_identity) + (SELECT count(*) FROM coderoom_runtime_jobs) AS count");
       if (Number(occupied.rows[0].count) !== 0) throw new Error('PostgreSQL target is not empty. Migration will not overwrite existing data.');
       for (const [room, record] of records) await client.query('INSERT INTO coderoom_workspaces(room, record) VALUES($1, $2::jsonb)', [room, JSON.stringify(record)]);
       if (identity) await client.query("INSERT INTO coderoom_identity(key, state) VALUES('main', $1::jsonb)", [identity]);
