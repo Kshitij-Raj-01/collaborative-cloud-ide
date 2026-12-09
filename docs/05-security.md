@@ -54,6 +54,8 @@ For a private local team, set `COLLABORATION_REGISTRATION_EMAILS` to a comma-sep
 
 `COLLABORATION_SECURE_COOKIES=1` marks sign-in and sign-out cookies `Secure` when a trusted HTTPS proxy terminates browser traffic. Do not use an insecure browser origin with that setting. The current loopback frontend and dynamic preview URLs are still local-only; setting this flag alone does not provide a usable remote deployment.
 
+GitHub Actions now runs `npm audit --omit=dev --audit-level=high` after dependency installation. This is an advisory gate, not a substitute for reviewing container isolation, application authorization or malicious package behavior.
+
 The [Node environment lifecycle](19-workspace-runtime-lifecycle.md) adds session-bound 15-minute leases, generation-specific stops and ownership-checked crash cleanup. It uses read-only source and no network; terminal/app access remains closed.
 
 [Workspace commands](20-workspace-commands.md) use private local Docker IPC, verified exec IDs, generation-wide cancellation and session guards that survive history clearing. Container proxy defaults are explicitly blanked before project execution.
