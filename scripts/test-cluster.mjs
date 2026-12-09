@@ -1,5 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -10,6 +11,10 @@ import { WorkspaceStore } from '../server/workspaces.ts';
 const root = resolve('.');
 mkdirSync(join(root, 'work'), { recursive: true });
 const directory = mkdtempSync(join(root, 'work', 'cluster-'));
+const remote = process.argv.includes('--remote');
+const replicaDirectory = remote ? mkdtempSync(join(root, 'work', 'replica-')) : directory;
+const clusterSecret = randomBytes(32).toString('base64url');
+const clusterId = `test-${crypto.randomUUID()}`;
 const sqlite = process.env.DATABASE_TEST === '1';
 const docker = process.platform === 'win32' ? 'docker.exe' : 'docker';
 const container = `coderoom-redis-${crypto.randomUUID()}`;
@@ -36,8 +41,9 @@ function server(portValue, webPort, extraWebPort, redisPort, primaryPort) {
   return launch(primaryPort ? 'replica' : 'primary', ['--import', 'tsx', 'server/collaboration.ts'], {
     COLLABORATION_PORT: String(portValue), COLLABORATION_WEB_PORT: String(webPort), COLLABORATION_EXTRA_WEB_PORTS: String(extraWebPort),
     COLLABORATION_REDIS_HOST: '127.0.0.1', COLLABORATION_REDIS_PORT: String(redisPort),
+    ...(remote ? { COLLABORATION_CLUSTER_SECRET: clusterSecret, COLLABORATION_CLUSTER_ID: clusterId } : {}),
     ...(sqlite ? { COLLABORATION_DATABASE: 'sqlite' } : {}),
-    ...(primaryPort ? { COLLABORATION_PRIMARY_PORT: String(primaryPort) } : {}), WORKSPACE_DATA_DIR: directory,
+    ...(primaryPort ? remote ? { COLLABORATION_REMOTE_PRIMARY_URL: `http://127.0.0.1:${primaryPort}` } : { COLLABORATION_PRIMARY_PORT: String(primaryPort) } : {}), WORKSPACE_DATA_DIR: primaryPort ? replicaDirectory : directory,
   });
 }
 try {
@@ -129,7 +135,7 @@ try {
   await ready(`http://127.0.0.1:${primaryPort}/`, main);
   await expect(a.getByTestId('connection-status')).toHaveText('Synced to local server', { timeout: 20000 });
   await expect(a.getByRole('textbox', { name: 'Code editor' })).toHaveValue('after restart');
-  console.log(`Two-server ${sqlite ? 'SQLite ' : ''}sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
+  console.log(`Two-server ${remote ? 'remote replica ' : ''}${sqlite ? 'SQLite ' : ''}sync, LSP completion, restart, persistence and revocation passed${process.env.TEAM_LOAD_TEST === '1' ? ' with 24 concurrent users' : ''}.`);
 } catch (error) {
   console.error('Primary log:', main?.logs()); console.error('Replica log:', secondary?.logs());
   throw error;
