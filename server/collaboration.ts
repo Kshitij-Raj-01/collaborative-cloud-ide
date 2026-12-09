@@ -30,7 +30,8 @@ import { ChatGptConnection } from './chatgpt';
 import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 import { proxyToPrimary } from './cluster-proxy';
 import { LanguageManager, languageRequest } from './language';
-import { controlResponseHeaders, localControlHost, registrationAllowlist } from './request-security';
+import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
+import { publicOrigin } from './public-origin';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -42,9 +43,12 @@ for (const value of [port, webPort]) {
 const extraWebPorts = (process.env.COLLABORATION_EXTRA_WEB_PORTS ?? '').split(',').filter(Boolean).map(Number);
 if (extraWebPorts.some(value => !Number.isInteger(value) || value < 1024 || value > 65535)) throw new Error('Invalid extra web port.');
 const origins = new Set([webPort, ...extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]));
+const browserOrigin = publicOrigin(process.env.COLLABORATION_PUBLIC_ORIGIN);
+if (browserOrigin) origins.add(browserOrigin);
 const registrationEmails = registrationAllowlist(process.env.COLLABORATION_REGISTRATION_EMAILS);
 if (process.env.COLLABORATION_SECURE_COOKIES !== undefined && !['0', '1'].includes(process.env.COLLABORATION_SECURE_COOKIES)) throw new Error('COLLABORATION_SECURE_COOKIES must be 0 or 1.');
 const secureCookies = process.env.COLLABORATION_SECURE_COOKIES === '1';
+if (browserOrigin && (!secureCookies || registrationEmails === undefined)) throw new Error('Public origin requires secure cookies and an explicit registration allowlist.');
 const redisHost = process.env.COLLABORATION_REDIS_HOST;
 const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
 const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
@@ -67,8 +71,8 @@ const identities = legacyTests ? undefined : new IdentityStore(join(storage.dire
 const runs = replica ? undefined : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
-const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG);
-const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory, port, webPort) : undefined;
+const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET, port, webPort, process.env.GITHUB_APP_SLUG, fetch, browserOrigin);
+const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory, port, webPort, fetch, ChatGptConnection.verifyIdToken, browserOrigin) : undefined;
 const environments = replica ? undefined : new EnvironmentManager(storage.directory);
 const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
 const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts) : undefined;
@@ -125,6 +129,8 @@ const server = new Server<Context>({
     try {
       controlResponseHeaders(response);
       if (!localControlHost(request.headers.host, port)) throw new AccessError('Invalid local host.', 403);
+      const inferredOrigin = sameOriginSafeFetch(request, browserOrigin);
+      if (inferredOrigin) request.headers.origin = inferredOrigin;
       if (replica) { await proxyToPrimary(request, response, primaryPort!); throw null; }
       if (identities && !agentBridge) agentBridge = new AgentBridge(identities, workspaces, (room, id) => instance.documents.get(nameForFile(room, id)));
       if (await agentMcpRequest(request, response, agentBridge, port)) throw null;

@@ -1,5 +1,8 @@
 # Collaborative Cloud IDE
 
+For the invited-team HTTPS ingress and future multi-host design, see the
+[Oracle demo deployment path](docs/84-oracle-demo-deployment.md).
+
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
 **Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, React/Vite and direct-script Node HTTP runtimes with protected live app previews, cached npm registry dependency volumes, live reload of saved code and file-tree changes, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, state-preserving HMR and long-lived resumable terminal sessions remain future work.

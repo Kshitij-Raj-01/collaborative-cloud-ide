@@ -5,7 +5,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccessError, IdentityStore } from './identity';
 import { identityRequest } from './identity-http';
-import { canRegister, localControlHost, registrationAllowlist, sessionCookie } from './request-security';
+import { canRegister, localControlHost, registrationAllowlist, sameOriginSafeFetch, sessionCookie } from './request-security';
+
+it('permits originless safe browser fetches only from the public editor origin', () => {
+  const request = (method: string, site: string, origin?: string) => ({ method, headers: { 'sec-fetch-site': site, origin } }) as any;
+  const publicOrigin = 'https://ide.example.com';
+  expect(sameOriginSafeFetch(request('GET', 'same-origin'), publicOrigin)).toBe(publicOrigin);
+  expect(sameOriginSafeFetch(request('HEAD', 'same-origin'), publicOrigin)).toBe(publicOrigin);
+  expect(sameOriginSafeFetch(request('GET', 'cross-site'), publicOrigin)).toBeUndefined();
+  expect(sameOriginSafeFetch(request('POST', 'same-origin'), publicOrigin)).toBeUndefined();
+  expect(sameOriginSafeFetch(request('GET', 'same-origin', 'https://attacker.example'), publicOrigin)).toBeUndefined();
+  expect(sameOriginSafeFetch(request('GET', 'same-origin'))).toBeUndefined();
+});
 
 it('accepts only the two loopback Host values for the configured control port', () => {
   expect(localControlHost('127.0.0.1:1234', 1234)).toBe(true);

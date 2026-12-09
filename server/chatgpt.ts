@@ -29,12 +29,12 @@ export class ChatGptConnection {
   private readonly running = new Map<string, AbortController>();
   private readonly usage = new Map<string, { count: number; resetsAt: number }>();
   readonly callbackUrl: string;
-  constructor(directory: string, port: number, private readonly webPort: number, private readonly transport: typeof fetch = fetch, private readonly verify: (token: string, clientId: string, nonce: string) => Promise<{ sub: string; email: string }> = ChatGptConnection.verifyIdToken) {
+  constructor(directory: string, port: number, private readonly webPort: number, private readonly transport: typeof fetch = fetch, private readonly verify: (token: string, clientId: string, nonce: string) => Promise<{ sub: string; email: string }> = ChatGptConnection.verifyIdToken, private readonly publicWebOrigin?: string) {
     this.path = join(directory, '_chatgpt_registration.json');
     this.saved = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as Saved : { hostId: `urn:uuid:${randomUUID()}`, accounts: {} };
     if (!/^urn:uuid:[0-9a-f-]{36}$/.test(this.saved.hostId) || !this.saved.accounts || typeof this.saved.accounts !== 'object') throw new Error('ChatGPT registration file is invalid.');
     if (!existsSync(this.path)) this.persist();
-    this.callbackUrl = `http://127.0.0.1:${port}/auth/callback`;
+    this.callbackUrl = `${publicWebOrigin ?? `http://127.0.0.1:${port}`}/auth/callback`;
   }
   private persist() {
     writeFileSync(`${this.path}.tmp`, JSON.stringify(this.saved), { encoding: 'utf8', mode: 0o600, flush: true });
@@ -78,7 +78,7 @@ export class ChatGptConnection {
     } catch { return false; }
   }
   start(session: string, userId: string, room: string, origin: string) {
-    if (!validRoom.test(room) || ![`http://127.0.0.1:${this.webPort}`, `http://localhost:${this.webPort}`].includes(origin)) throw new AccessError('Local editor required.', 403);
+    if (!validRoom.test(room) || ![`http://127.0.0.1:${this.webPort}`, `http://localhost:${this.webPort}`, this.publicWebOrigin].includes(origin)) throw new AccessError('Editor origin required.', 403);
     for (const [state, item] of this.pending) if (item.expires <= Date.now() || item.session === session) this.pending.delete(state);
     if (this.pending.size >= 32) throw new AccessError('Too many ChatGPT sign-ins in progress.', 429);
     const state = randomBytes(32).toString('base64url'), nonce = randomBytes(32).toString('base64url'), verifier = randomBytes(32).toString('base64url');

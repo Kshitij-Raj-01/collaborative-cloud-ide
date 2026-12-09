@@ -14,13 +14,14 @@ export class GithubOAuth {
   readonly configured: boolean;
   readonly callbackUrl: string;
   readonly installationUrl: string | null;
-  constructor(private readonly clientId: string | undefined, private readonly clientSecret: string | undefined, port: number, webPort: number, appSlug?: string, private readonly transport: typeof fetch = fetch) {
+  constructor(private readonly clientId: string | undefined, private readonly clientSecret: string | undefined, port: number, webPort: number, appSlug?: string, private readonly transport: typeof fetch = fetch, publicWebOrigin?: string) {
     if (!!clientId !== !!clientSecret) throw new Error('Set both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, or neither.');
     if (clientId && !/^[A-Za-z0-9.]{8,100}$/.test(clientId)) throw new Error('Invalid GITHUB_CLIENT_ID.');
     if (clientSecret && !/^[A-Za-z0-9]{20,255}$/.test(clientSecret)) throw new Error('Invalid GITHUB_CLIENT_SECRET.');
     this.configured = !!clientId && !!clientSecret;
     this.allowedOrigins = new Set([`http://127.0.0.1:${webPort}`, `http://localhost:${webPort}`]);
-    this.callbackUrl = `http://127.0.0.1:${port}/api/github/oauth/callback`;
+    if (publicWebOrigin) this.allowedOrigins.add(publicWebOrigin);
+    this.callbackUrl = `${publicWebOrigin ?? `http://127.0.0.1:${port}`}/api/github/oauth/callback`;
     if (appSlug && !/^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)) throw new Error('Invalid GITHUB_APP_SLUG.');
     this.installationUrl = appSlug ? `https://github.com/apps/${appSlug}/installations/new` : null;
   }

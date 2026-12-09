@@ -1,9 +1,16 @@
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 // The control server listens on IPv4 loopback. Reject another Host even for
 // OAuth callbacks, which intentionally arrive without a browser Origin header.
 export function localControlHost(host: string | undefined, port: number): boolean {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
+// Same-origin GET fetches often omit Origin. Fetch Metadata is browser-set and
+// must say same-origin; cross-site requests never gain the public origin here.
+export function sameOriginSafeFetch(request: IncomingMessage, publicWebOrigin?: string): string | undefined {
+  if (!publicWebOrigin || request.headers.origin || !['GET', 'HEAD'].includes(request.method ?? '')) return undefined;
+  return request.headers['sec-fetch-site'] === 'same-origin' ? publicWebOrigin : undefined;
 }
 
 // Undefined preserves the local demo's open sign-up. An explicitly empty value

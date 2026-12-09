@@ -1,6 +1,7 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import type { EditorDocument, Selection } from '../editor/document';
+import { serviceUrl } from './service-url';
 
 export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'rejected';
 export type Participant = { id: number; name: string; selection?: Selection };
@@ -21,7 +22,8 @@ export class CollaborationSession {
     private readonly stateChanged: (state: ConnectionState, ready: boolean) => void,
     private readonly peopleChanged: (people: Participant[]) => void,
   ) {
-    const service = new URL(import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`);
+    const socketUrl = serviceUrl(import.meta.env.VITE_COLLABORATION_URL, location);
+    const service = new URL(socketUrl);
     service.protocol = service.protocol === 'wss:' ? 'https:' : 'http:';
     let checkingAccess = false;
     const verifyAccess = async () => {
@@ -34,7 +36,7 @@ export class CollaborationSession {
       finally { checkingAccess = false; }
     };
     this.socket = new HocuspocusProviderWebsocket({
-      url: import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`,
+      url: socketUrl,
       autoConnect: false,
       minDelay: 200,
       maxDelay: 2000,
