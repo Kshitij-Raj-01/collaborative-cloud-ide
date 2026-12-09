@@ -5,10 +5,12 @@ import '@xterm/xterm/css/xterm.css';
 import { apiBase } from '../account/client';
 import { TERMINAL_INPUT_BYTES,type CommandView } from './command';
 import { terminalChunk } from './terminal-input';
+import { DEBUG_TIMEOUT_MS } from './command';
 export default function InteractiveTerminal({room,command,canInput}:{room:string;command:CommandView;canInput:boolean}){
   const host=useRef<HTMLDivElement>(null),term=useRef<Terminal|null>(null),fit=useRef<FitAddon|null>(null),previous=useRef('');
   const state=useRef({canInput,error:'',total:command.inputBytes??0,queue:'',pending:null as {messageId:string;data:string}|null,busy:false});
   const [error,setError]=useState(''),[retry,setRetry]=useState(false),[bytes,setBytes]=useState(command.inputBytes??0);
+  const [breakLine,setBreakLine]=useState(''),[expression,setExpression]=useState('');
   const lifetime=useRef<AbortController|null>(null),retrySend=useRef<()=>void>(()=>{}),enqueue=useRef<(text:string)=>void>(()=>{});
   const endpoint=`${apiBase}/api/workspaces/${room}/commands`;
   state.current.canInput=canInput;state.current.error=error;state.current.total=Math.max(state.current.total,command.inputBytes??0);
@@ -47,7 +49,12 @@ export default function InteractiveTerminal({room,command,canInput}:{room:string
   useEffect(()=>{const terminal=term.current;if(!terminal)return;terminal.options.disableStdin=!canInput||!!error;terminal.textarea?.setAttribute('aria-readonly',String(!canInput||!!error));if(!canInput)terminal.resize(command.columns??80,command.rows??24);else fit.current?.fit();},[canInput,error,command.columns,command.rows]);
   useEffect(()=>{const terminal=term.current;if(!terminal)return;const output=command.stdout;if(!output.startsWith(previous.current)){terminal.reset();previous.current='';}const extra=output.slice(previous.current.length);previous.current=output;if(extra)terminal.write(extra);},[command.stdout]);
   return <section aria-label="Interactive terminal" className="interactive-terminal">
-    <p className="library-description">Live PTY · 60 seconds · 64 KiB output · 8 KiB input / 512 batches. Input can be echoed into shared output. Only the starting session can type.</p>
+    <p className="library-description">Live PTY · {command.debug ? `${DEBUG_TIMEOUT_MS / 60000} minutes` : '60 seconds'} · 64 KiB output · 8 KiB input / 512 batches. Input can be echoed into shared output. Only the starting session can type.</p>
+    {command.debug && <div aria-label="Node debugger controls"><p className="library-description">Paused on entry. Set a breakpoint, then Continue. The terminal shows source lines and inspected values.</p>
+      <div className="runtime-controls">{[['Continue','cont'],['Next','next'],['Step in','step'],['Step out','out'],['Call stack','backtrace'],['Source','list(5)']] .map(([label,value])=><button key={label} className="text-button" disabled={!canInput||!!error} onClick={()=>enqueue.current(`${value}\r`)}>{label}</button>)}</div>
+      <div className="runtime-controls"><label>Breakpoint line<input aria-label="Breakpoint line" inputMode="numeric" value={breakLine} onChange={event=>setBreakLine(event.target.value)} /></label><button className="text-button" disabled={!canInput||!!error||!/^[1-9]\d{0,5}$/.test(breakLine)} onClick={()=>enqueue.current(`sb(${Number(breakLine)})\r`)}>Set breakpoint</button></div>
+      <div className="runtime-controls"><label>Expression<input aria-label="Debugger expression" maxLength={200} value={expression} onChange={event=>setExpression(event.target.value)} /></label><button className="text-button" disabled={!canInput||!!error||!expression.trim()} onClick={()=>enqueue.current(`exec(${JSON.stringify(expression)})\r`)}>Inspect value</button><button className="text-button" disabled={!canInput||!!error||!expression.trim()} onClick={()=>enqueue.current(`watch(${JSON.stringify(expression)})\r`)}>Watch value</button></div>
+    </div>}
     <div ref={host} className="terminal-display" />
     <p role="status" data-testid="terminal-input-status">{canInput?'Input connected':'Read-only output / waiting for input connection'} · {Math.max(bytes,command.inputBytes??0)} / {TERMINAL_INPUT_BYTES} input bytes</p>
     {error&&<p role="alert" className="file-error">{error}</p>}{retry&&<button className="text-button" onClick={()=>retrySend.current()}>Retry terminal input</button>}

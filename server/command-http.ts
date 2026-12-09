@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AccessError, type IdentityStore } from './identity';
 import type { CommandManager } from './commands';
+import type { WorkspaceStore } from './workspaces';
+import { workspaceSources } from '../src/workspace/source';
+import { nodeDebugCommand } from '../src/workspace/project-check';
 
-export async function commandRequest(request: IncomingMessage, response: ServerResponse, commands: CommandManager, identities: IdentityStore | undefined): Promise<boolean> {
+export async function commandRequest(request: IncomingMessage, response: ServerResponse, commands: CommandManager, identities: IdentityStore | undefined, workspaces: WorkspaceStore): Promise<boolean> {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   const match = /^\/api\/workspaces\/([a-z0-9][a-z0-9-]{2,47})\/commands(?:\/(cancel|clear|input|resize|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/.exec(path);
   if (!match) return false;
@@ -22,6 +25,13 @@ export async function commandRequest(request: IncomingMessage, response: ServerR
   if(match[2]==='resize'){await commands.resize(room,body.commandId,body.columns,body.rows,actor);response.end('{}');return true;}
   if (match[2] === 'clear') { commands.clear(room); response.end(JSON.stringify({ command: null })); return true; }
   if (!match[2]) identities.recordAudit(room, actor, 'command.start_requested', body.requestId);
-  const command = match[2] === 'cancel' ? commands.cancel(room, body.commandId) : commands.start(room, body.generation, body.command, body.requestId, actor, authorize, body.stdin, body.interactive);
+  let debug = false, text = body.command;
+  if (!match[2] && body.debugFileId !== undefined) {
+    if (typeof body.debugFileId !== 'string' || !/^[a-f0-9-]{36}$/.test(body.debugFileId) || body.command || body.stdin || body.interactive !== true) throw new AccessError('Choose a Node source file for interactive debugging.', 400);
+    const entry = workspaceSources(workspaces.exportSnapshot(room)).find(item => item.id === body.debugFileId && item.kind === 'file' && /\.[cm]?js$/.test(item.path));
+    if (!entry) throw new AccessError('Node source file not found.', 404);
+    text = nodeDebugCommand(entry.path); debug = true;
+  }
+  const command = match[2] === 'cancel' ? commands.cancel(room, body.commandId) : commands.start(room, body.generation, text, body.requestId, actor, authorize, body.stdin, body.interactive, debug);
   response.writeHead(202).end(JSON.stringify({ command })); return true;
 }
