@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src/editor src/workspace src/extensions src/collaboration/service-url.test.ts server/semantic-conflict.test.ts server/preview-hmr.test.ts server/language.test.ts server/app-scripts.test.ts server/request-security.test.ts server/public-origin.test.ts",
+    "test": "vitest run src/editor src/workspace src/extensions src/collaboration/service-url.test.ts server/semantic-conflict.test.ts server/preview-hmr.test.ts server/language.test.ts server/app-scripts.test.ts server/request-security.test.ts server/public-origin.test.ts server/preview-access.test.ts server/preview-gateway.test.ts",
     "test:browser": "node scripts/test-browser.mjs",
     "test:auth": "node scripts/test-auth.mjs",
     "check": "npm run check:docs && npm run typecheck && npm test && npm run test:backup",

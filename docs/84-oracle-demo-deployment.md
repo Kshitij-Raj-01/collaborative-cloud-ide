@@ -23,15 +23,24 @@ control process and its Docker daemon stay on the VM's loopback/private side.
    `CODEROOM_HOST=ide.kshitij-raj.tech` to route `/api/*`, `/auth/callback`,
    and `/sync`. The proxy rewrites upstream Host to the loopback value checked
    by the server. Do not publish port 1234 or the Docker socket.
-6. Use the existing offline backup script during a quiescent maintenance window
+6. For remote app previews, set
+   `COLLABORATION_PREVIEW_DOMAIN=kshitij-raj.tech`. This starts a fixed gateway
+   on `127.0.0.1:1235`. Route `*.kshitij-raj.tech` to that gateway using the
+   [Cloudflare Tunnel example](../deploy/cloudflared-preview.yml.example) and
+   a wildcard DNS record. The gateway accepts only `preview-<room>` hosts,
+   exchanges a short one-use ticket for a host-only cookie, and checks current
+   membership and runtime generation on every asset and HMR request. The
+   browser never receives a random localhost preview port. Cloudflare's free
+   Universal SSL covers first-level subdomains on a full DNS setup; see its
+   [certificate documentation](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/)
+   and [Tunnel wildcard routing](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/configuration-file/).
+7. Use the existing offline backup script during a quiescent maintenance window
    and verify a restore on a separate directory before relying on it.
 
-The ingress config supports accounts, file editing and document sync. **It is
-not a complete online demo yet:** live app previews still return randomly
-allocated loopback URLs. A separate fixed preview gateway with per-room
-authorization and an isolated browser origin is required before claiming
-React/Node previews work remotely. The local Agent MCP endpoint also stays
-local. Do not expose this configuration to unrestricted registrations.
+The ingress and preview gateway have focused local tests. **They have not yet
+been deployed or tested together on Oracle Cloud.** The local Agent MCP
+endpoint stays local. Do not expose this configuration to unrestricted
+registrations.
 
 ## Scaling boundary
 
@@ -47,8 +56,8 @@ For a future public service, retain the single HTTPS ingress but separate:
   durable snapshots in shared storage.
 - **Runtime workers:** dedicated hosts that accept authenticated, queued jobs
   and run one isolated workspace per allocation.
-- **Preview gateway:** a fixed public route that checks membership on every
-  request and never shares the editor's browser origin.
+- **Preview gateway:** the current fixed gateway must move to distributed
+  ticket/session storage and route to the worker owning each runtime.
 - **Durable state:** transactional database, object storage for snapshots,
   verified backups and a job queue with leases for crash recovery.
 

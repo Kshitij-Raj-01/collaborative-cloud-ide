@@ -1,0 +1,9 @@
+# Replace the UUID and credentials path after creating a Cloudflare Tunnel.
+# The wildcard DNS record must point to this tunnel. More-specific existing
+# records such as www.kshitij-raj.tech remain independent.
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: /etc/cloudflared/YOUR_TUNNEL_UUID.json
+ingress:
+  - hostname: "*.kshitij-raj.tech"
+    service: http://127.0.0.1:1235
+  - service: http_status:404

@@ -31,7 +31,7 @@ import { chatgptCallbackRequest, chatgptRequest } from './chatgpt-http';
 import { proxyToPrimary } from './cluster-proxy';
 import { LanguageManager, languageRequest } from './language';
 import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOriginSafeFetch } from './request-security';
-import { publicOrigin } from './public-origin';
+import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -49,6 +49,9 @@ const registrationEmails = registrationAllowlist(process.env.COLLABORATION_REGIS
 if (process.env.COLLABORATION_SECURE_COOKIES !== undefined && !['0', '1'].includes(process.env.COLLABORATION_SECURE_COOKIES)) throw new Error('COLLABORATION_SECURE_COOKIES must be 0 or 1.');
 const secureCookies = process.env.COLLABORATION_SECURE_COOKIES === '1';
 if (browserOrigin && (!secureCookies || registrationEmails === undefined)) throw new Error('Public origin requires secure cookies and an explicit registration allowlist.');
+const previewDomain = configuredPreviewDomain(process.env.COLLABORATION_PREVIEW_DOMAIN, browserOrigin);
+const previewPort = Number(process.env.COLLABORATION_PREVIEW_PORT ?? 1235);
+if (previewDomain && (!Number.isInteger(previewPort) || previewPort < 1024 || previewPort > 65535 || previewPort === port)) throw new Error('Invalid public preview gateway port.');
 const redisHost = process.env.COLLABORATION_REDIS_HOST;
 const redisPort = Number(process.env.COLLABORATION_REDIS_PORT ?? 6379);
 const maxConnections = Number(process.env.COLLABORATION_MAX_CONNECTIONS ?? 64);
@@ -75,7 +78,7 @@ const githubOAuth = new GithubOAuth(process.env.GITHUB_CLIENT_ID, process.env.GI
 const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory, port, webPort, fetch, ChatGptConnection.verifyIdToken, browserOrigin) : undefined;
 const environments = replica ? undefined : new EnvironmentManager(storage.directory);
 const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
-const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts) : undefined;
+const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts, previewDomain, browserOrigin) : undefined;
 let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string };
 const active = new Map<string, { room: string; documentName: string; context: Context; close: () => void }>();
@@ -205,6 +208,7 @@ const server = new Server<Context>({
 });
 
 await server.listen();
+if (previewDomain) await apps?.listenGateway(previewPort);
 // Offline backups require a quiescent data directory. Keep a marker until the
 // process finishes shutdown; a crash leaves it behind for operator inspection.
 const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.lock`);
