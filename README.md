@@ -63,6 +63,8 @@ To create a starter without typing scaffolding commands, choose **New project** 
 
 React type-check errors can open their current project file and line directly from shared command output. See the [diagnostic navigation walkthrough](docs/72-react-diagnostic-navigation.md). The [capacity and security review](docs/71-capacity-security-review.md) records measured three-user collaboration and the current local limits. An [account connection cap](docs/88-fair-collaboration-connections.md) keeps one user from occupying all document sync slots.
 
+Protected app previews also have [per-account request and fetch budgets](docs/89-preview-request-budgets.md), so one member's repeated asset requests do not consume unlimited local Docker fetches.
+
 For a code-level explanation and viva demonstration, use the [implemented architecture guide](docs/73-implemented-architecture-and-viva.md). It distinguishes the working local design from the earlier proposal.
 
 Workspace owners can review bounded, metadata-only management activity in **Manage access → Activity**. See the [audit and release measurements guide](docs/74-management-audit-and-release-measurements.md).

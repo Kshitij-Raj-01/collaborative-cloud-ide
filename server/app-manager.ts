@@ -6,9 +6,10 @@ import type { EnvironmentManager } from './environments';
 import { workspaceSources } from '../src/workspace/source';
 import { reactCheckCommand, nodeCheckCommand } from '../src/workspace/project-check';
 import { AppDocker } from './app-docker';
+import { PreviewBudget } from './preview-budget';
 
 type AppAsset = { status: number; type: string; body: Buffer };
-type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number };
+type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number; budget: PreviewBudget };
 export type AppView = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
 const uuid = /^[a-f0-9-]{36}$/;
 const fixed = { react: '19.3.1', 'react-dom': '19.3.1', vite: '8.4.0', '@vitejs/plugin-react': '6.3.0', typescript: '7.0.2' };
@@ -92,6 +93,7 @@ export class AppManager {
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : 0;
       if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(request.headers.host ?? '')) throw new AccessError('Invalid preview host.', 403);
+      session.budget.charge(actor.id);
       const path = request.url ?? '/';
       const target = this.environments.execution(room, generation);
       const revision = session.revision;
@@ -99,9 +101,11 @@ export class AppManager {
       if (!result) {
         let pending = session.inflight.get(path);
         if (!pending) {
+          const release = session.budget.acquireFetch(actor.id);
           pending = (async () => {
             try { return await this.docker.fetch(target.name, target.instance, path); }
             catch { await new Promise(resolve => setTimeout(resolve, 150)); return this.docker.fetch(target.name, target.instance, path); }
+            finally { release(); }
           })();
           session.inflight.set(path, pending);
           void pending.finally(() => { if (session.inflight.get(path) === pending) session.inflight.delete(path); }).catch(() => {});
@@ -144,7 +148,7 @@ export class AppManager {
     try { ({ server, url } = await this.listen(room, generation)); }
     finally { this.launching.delete(room); }
     if (prior) { prior.server.close(); this.sessions.delete(room); }
-    const session: Session = { generation, projectId: projectId as string, runtime, server, url, revision: target.sourceHash, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0 };
+    const session: Session = { generation, projectId: projectId as string, runtime, server, url, revision: target.sourceHash, status: 'starting', error: '', start: Promise.resolve({ status: 'starting' }), cache: new Map(), inflight: new Map(), cacheBytes: 0, budget: new PreviewBudget() };
     this.sessions.set(room, session);
     session.start = (async () => {
       try {
