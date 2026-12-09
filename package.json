@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "check:docs": "node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src/editor src/workspace",
+    "test": "vitest run src/editor src/workspace server/semantic-conflict.test.ts",
     "test:browser": "node scripts/test-browser.mjs",
     "test:auth": "node scripts/test-auth.mjs",
     "check": "npm run check:docs && npm run typecheck && npm test",
@@ -30,6 +30,7 @@
     "test:app": "playwright test --config playwright.app.config.ts"
   },
   "dependencies": {
+    "@babel/parser": "7.29.2",
     "@hocuspocus/provider": "4.9.0",
     "@hocuspocus/server": "4.9.0",
     "@modelcontextprotocol/sdk": "1.32.2",
