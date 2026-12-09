@@ -3,7 +3,7 @@ import { apiBase } from '../account/client';
 import { environmentActive, type EnvironmentView } from './environment';
 import { commandActive } from './command';
 
-type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; revision?: string; url?: string; error?: string };
+type App = { status: 'stopped' | 'starting' | 'ready' | 'failed'; generation?: string; projectId?: string; runtime?: 'react' | 'node'; hmr?: boolean; revision?: string; url?: string; error?: string };
 type Project = { id: string; name: string };
 export function AppPanel({ room, environment, projects, enabled }: { room: string; environment: EnvironmentView | null; projects: Project[]; enabled: boolean }) {
   const [app, setApp] = useState<App>({ status: 'stopped' });
@@ -151,11 +151,11 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const runtime = environment?.runtime;
   const supported = runtime === 'react' || runtime === 'node';
   const ready = supported && environment?.status === 'ready' && app.status === 'ready' && app.generation === environment?.generation && app.runtime === runtime && !!app.url && new URL(app.url).origin !== location.origin;
-  const previewUrl = ready ? `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
+  const previewUrl = ready ? app.runtime === 'react' && app.hmr ? app.url! : `${app.url}?coderoom_rev=${app.revision ?? ''}` : '';
   const selectedRunning = ready && app.projectId === projectId;
   return <section aria-label="App preview" className="app-panel">
     <h3>App preview</h3>
-    <p className="library-description">Choose a project folder to download its saved source ZIP. Owners can select Run project to prepare a read-only environment and open the protected preview, then switch projects after current commands finish. Declared npm packages are prepared automatically. Saved code and file-tree edits reload the preview; use Restart with saved edits after package or Vite config changes.</p>
+    <p className="library-description">Choose a project folder to download its saved source ZIP. Owners can select Run project to prepare a read-only environment and open the protected preview, then switch projects after current commands finish. Declared npm packages are prepared automatically. React component and CSS edits use hot updates when Vite HMR is enabled; Node edits reload the preview. Use Restart with saved edits after package or Vite config changes.</p>
     {environment?.writable && <p>App preview needs a read-only environment. Stop this one and turn Writable runtime files off.</p>}
     {!!projects.length && <div className="runtime-controls"><label>Project folder<select aria-label="App project folder" value={projectId} onChange={event => setProjectId(event.target.value)} disabled={busy || downloading}><option value="">Choose a folder</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       {owner && <button className="save-button" disabled={!enabled || busy || !projectId || selectedRunning} onClick={() => void launch()}>{busy ? 'Preparing project...' : 'Run project'}</button>}
