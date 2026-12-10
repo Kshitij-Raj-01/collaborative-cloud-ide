@@ -5,7 +5,7 @@ For the invited-team HTTPS ingress and future multi-host design, see the
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, collaboration and cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts and invitations, local persistence, ZIP export, React/Node starters, bounded Docker runners, protected previews, live reload, workspace Git and shared commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. PostgreSQL network storage and JSON/SQLite migration are available for a single primary; horizontal control-plane scaling, state-preserving HMR and long-lived resumable terminal sessions remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, collaboration and cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts and invitations, local persistence, ZIP export, React/Node starters, bounded Docker runners, protected previews, live reload, workspace Git and shared commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. PostgreSQL network storage, JSON/SQLite migration, durable file-run workers and [dedicated workspace workers](docs/95-workspace-runtime-workers.md) are available for a single primary; horizontal control-plane scaling, state-preserving HMR and long-lived resumable terminal sessions remain future work.
 
 ## Confirmed direction
 

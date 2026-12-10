@@ -61,16 +61,16 @@ export class AppManager {
     const ticket = this.previewAccess.ticket(room, view.generation, sessionHash);
     return { ...view, url: `https://preview-${room}.${this.previewDomain}/?ticket=${ticket}` };
   }
-  async listenGateway(port: number): Promise<number> {
+  async listenGateway(port: number, address = '127.0.0.1'): Promise<number> {
     if (!this.previewDomain || this.gateway) throw new Error('Preview gateway is not configured.');
     const gateway = createServer((request, response) => { void this.gatewayRequest(request, response); });
     gateway.on('upgrade', (request, socket, head) => { void this.gatewayUpgrade(request, socket, head); });
-    try { await new Promise<void>((resolve, reject) => { gateway.once('error', reject); gateway.listen(port, '127.0.0.1', resolve); }); }
+    try { await new Promise<void>((resolve, reject) => { gateway.once('error', reject); gateway.listen(port, address, resolve); }); }
     catch (error) { gateway.close(); throw error; }
     this.gateway = gateway;
-    const address = gateway.address();
-    if (!address || typeof address === 'string') throw new Error('Invalid preview gateway address.');
-    return address.port;
+    const listener = gateway.address();
+    if (!listener || typeof listener === 'string') throw new Error('Invalid preview gateway address.');
+    return listener.port;
   }
   private gatewayContext(request: IncomingMessage) {
     const room = previewRoom(request.headers.host, this.previewDomain ?? '');

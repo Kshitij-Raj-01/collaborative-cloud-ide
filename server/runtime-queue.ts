@@ -26,7 +26,7 @@ export class RuntimeQueue {
     const pool = new Pool({ ...postgresUrl(url), max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
     try {
       const version = await pool.query<{ version: number }>('SELECT version FROM coderoom_schema');
-      if (version.rows.length !== 1 || version.rows[0].version !== 2) throw new Error('CodeRoom runtime queue needs PostgreSQL schema version 2. Start the primary to migrate it.');
+      if (version.rows.length !== 1 || version.rows[0].version !== 3) throw new Error('CodeRoom runtime queue needs PostgreSQL schema version 3. Start the primary to migrate it.');
       return new RuntimeQueue(pool);
     } catch (error) { await pool.end(); throw error; }
   }

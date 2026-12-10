@@ -45,6 +45,17 @@ try {
   if (!databasePort) throw new Error('PostgreSQL port not assigned.');
   const url = `postgresql://postgres:${password}@127.0.0.1:${databasePort}/coderoom`;
   await waitDatabase(url);
+  const v2Database = new Pool({ connectionString: url });
+  try { await v2Database.query('CREATE DATABASE coderoom_v2'); } finally { await v2Database.end(); }
+  const v2Url = `postgresql://postgres:${password}@127.0.0.1:${databasePort}/coderoom_v2`;
+  const v2Pool = new Pool({ connectionString: v2Url });
+  try {
+    await v2Pool.query("CREATE TABLE coderoom_schema(version integer PRIMARY KEY); INSERT INTO coderoom_schema(version) VALUES (2)");
+    const empty = join(directory, 'empty-v2'); mkdirSync(empty);
+    const v3 = await PostgresStore.open(empty, v2Url); await v3.shutdown();
+    if ((await v2Pool.query('SELECT version FROM coderoom_schema')).rows[0]?.version !== 3) throw new Error('Schema v2 did not upgrade to v3.');
+    if (!(await v2Pool.query("SELECT to_regclass('coderoom_workspace_allocations') AS name")).rows[0]?.name) throw new Error('Worker allocation table missing after v2 migration.');
+  } finally { await v2Pool.end(); }
   const legacySchema = new Pool({ connectionString: url });
   try {
     await legacySchema.query("CREATE TABLE coderoom_schema(version integer PRIMARY KEY); INSERT INTO coderoom_schema(version) VALUES (1); CREATE TABLE coderoom_workspaces(room text PRIMARY KEY, record jsonb NOT NULL); CREATE TABLE coderoom_identity(key text PRIMARY KEY, state jsonb NOT NULL)");
@@ -57,7 +68,7 @@ try {
   const migration = execFileSync(process.execPath, ['--import', 'tsx', 'scripts/migrate-postgres.mjs', jsonSource], { cwd: root, env: { ...process.env, COLLABORATION_DATABASE_URL: url }, encoding: 'utf8', windowsHide: true });
   if (!migration.includes('Migrated 1 workspaces and the account state')) throw new Error('JSON migration command missed data.');
   const upgraded = new Pool({ connectionString: url });
-  try { if ((await upgraded.query('SELECT version FROM coderoom_schema')).rows[0]?.version !== 2) throw new Error('PostgreSQL schema v1 was not upgraded for the durable runtime queue.'); }
+  try { if ((await upgraded.query('SELECT version FROM coderoom_schema')).rows[0]?.version !== 3) throw new Error('PostgreSQL schema v1 was not upgraded for the durable runtime queue and workspace workers.'); }
   finally { await upgraded.end(); }
   await PostgresStore.migrate(jsonSource, url).then(() => { throw new Error('Migration overwrote populated database.'); }, error => {
     if (!String(error).includes('not empty')) throw error;
@@ -111,7 +122,7 @@ try {
   workspace = new WorkspaceStore(store);
   if (workspace.exportSnapshot(sqliteRoom).contents.main !== 'const original = 1;' || !store.readIdentity()) throw new Error('SQLite migration missed data.');
   await store.shutdown();
-  console.log('PostgreSQL JSON and SQLite migrations, live login, durable mutation and reload passed.');
+  console.log('PostgreSQL v1/v2 schema upgrades, JSON and SQLite migrations, live login, durable mutation and reload passed.');
 } finally {
   child?.kill();
   try { execFileSync(docker, ['stop', container], { encoding: 'utf8', windowsHide: true, timeout: 10000 }); } catch { /* Already stopped. */ }

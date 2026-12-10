@@ -21,6 +21,14 @@ const schema = `
   );
   CREATE UNIQUE INDEX IF NOT EXISTS coderoom_one_active_run_per_room
     ON coderoom_runtime_jobs(room) WHERE status IN ('queued', 'leased', 'stopping');
+  CREATE TABLE IF NOT EXISTS coderoom_workspace_workers (
+    id uuid PRIMARY KEY, instance_nonce uuid NOT NULL, control_url text NOT NULL, preview_url text,
+    lease_until timestamptz NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS coderoom_workspace_allocations (
+    room text PRIMARY KEY, worker_id uuid NOT NULL REFERENCES coderoom_workspace_workers(id),
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
 `;
 
 export function postgresUrl(value: string | undefined): { connectionString: string; ssl: false | { rejectUnauthorized: true } } {
@@ -79,9 +87,9 @@ export class PostgresStore extends WorkspaceStorage {
       await client.query('SELECT pg_advisory_xact_lock(1884697101)');
       await client.query(schema);
       const versions = await client.query<{ version: number }>('SELECT version FROM coderoom_schema');
-      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (2)');
-      else if (versions.rows.length === 1 && versions.rows[0].version === 1) await client.query('UPDATE coderoom_schema SET version = 2');
-      else if (versions.rows.length !== 1 || versions.rows[0].version !== 2) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
+      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (3)');
+      else if (versions.rows.length === 1 && [1, 2].includes(versions.rows[0].version)) await client.query('UPDATE coderoom_schema SET version = 3');
+      else if (versions.rows.length !== 1 || versions.rows[0].version !== 3) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
       const rows = await client.query<{ room: string; record: WorkspaceRecord }>('SELECT room, record FROM coderoom_workspaces');
       const identity = await client.query<{ state: object }>("SELECT state FROM coderoom_identity WHERE key = 'main'");
       if (!rows.rows.length && !identity.rows.length && localSourceExists(this.directory)) throw new Error('Local CodeRoom data exists. Stop the server and run npm run db:migrate before enabling PostgreSQL.');
@@ -161,10 +169,10 @@ export class PostgresStore extends WorkspaceStorage {
       await client.query('SELECT pg_advisory_xact_lock(1884697101)');
       await client.query(schema);
       const versions = await client.query<{ version: number }>('SELECT version FROM coderoom_schema');
-      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (2)');
-      else if (versions.rows.length === 1 && versions.rows[0].version === 1) await client.query('UPDATE coderoom_schema SET version = 2');
-      else if (versions.rows.length !== 1 || versions.rows[0].version !== 2) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
-      const occupied = await client.query("SELECT (SELECT count(*) FROM coderoom_workspaces) + (SELECT count(*) FROM coderoom_identity) + (SELECT count(*) FROM coderoom_runtime_jobs) AS count");
+      if (versions.rows.length === 0) await client.query('INSERT INTO coderoom_schema(version) VALUES (3)');
+      else if (versions.rows.length === 1 && [1, 2].includes(versions.rows[0].version)) await client.query('UPDATE coderoom_schema SET version = 3');
+      else if (versions.rows.length !== 1 || versions.rows[0].version !== 3) throw new Error('Unsupported CodeRoom PostgreSQL schema version.');
+      const occupied = await client.query("SELECT (SELECT count(*) FROM coderoom_workspaces) + (SELECT count(*) FROM coderoom_identity) + (SELECT count(*) FROM coderoom_runtime_jobs) + (SELECT count(*) FROM coderoom_workspace_workers) + (SELECT count(*) FROM coderoom_workspace_allocations) AS count");
       if (Number(occupied.rows[0].count) !== 0) throw new Error('PostgreSQL target is not empty. Migration will not overwrite existing data.');
       for (const [room, record] of records) await client.query('INSERT INTO coderoom_workspaces(room, record) VALUES($1, $2::jsonb)', [room, JSON.stringify(record)]);
       if (identity) await client.query("INSERT INTO coderoom_identity(key, state) VALUES('main', $1::jsonb)", [identity]);

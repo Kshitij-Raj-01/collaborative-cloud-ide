@@ -39,6 +39,8 @@ import { controlResponseHeaders, localControlHost, registrationAllowlist, sameOr
 import { publicOrigin, previewDomain as configuredPreviewDomain } from './public-origin';
 import { sandboxRuntimeArgs } from './container-policy';
 import { connectionQuota, GlobalAdmission, type AdmissionResult } from './global-admission';
+import { WorkspaceWorkerRegistry } from './workspace-worker-registry';
+import { WorkspaceWorkerProxy } from './workspace-worker-proxy';
 
 // Accounts and membership are enforced on loopback HTTP and document sync.
 // Origin checks also prevent unrelated web pages from using local cookies.
@@ -94,7 +96,14 @@ const identities = legacyTests || cluster ? undefined : new IdentityStore(join(s
 const queueMode = process.env.CODEROOM_RUNTIME_QUEUE === 'postgres';
 if (process.env.CODEROOM_RUNTIME_QUEUE !== undefined && !queueMode) throw new Error('CODEROOM_RUNTIME_QUEUE must be postgres when set.');
 if (queueMode && !postgres) throw new Error('PostgreSQL runtime queue requires COLLABORATION_DATABASE=postgres.');
-if (queueMode && previewDomain) throw new Error('Public app preview requires worker-backed environment routing before enabling the runtime queue.');
+const workerMode = process.env.CODEROOM_WORKSPACE_WORKERS === 'postgres';
+if (process.env.CODEROOM_WORKSPACE_WORKERS !== undefined && !workerMode) throw new Error('CODEROOM_WORKSPACE_WORKERS must be postgres when set.');
+if (workerMode && (!queueMode || !postgres || replica)) throw new Error('Workspace workers require the PostgreSQL runtime queue on the primary.');
+if (queueMode && previewDomain && !workerMode) throw new Error('Public app preview requires workspace worker routing in queued mode.');
+const workerSecret = process.env.CODEROOM_WORKER_SECRET;
+if (workerMode && (!workerSecret || !/^[A-Za-z0-9_-]{43,128}$/.test(workerSecret))) throw new Error('Workspace workers require a random 32-byte CODEROOM_WORKER_SECRET.');
+const workerRegistry = workerMode ? new WorkspaceWorkerRegistry(process.env.COLLABORATION_DATABASE_URL ?? '') : undefined;
+await workerRegistry?.ready();
 const runs = replica ? undefined : queueMode ? await RuntimeQueue.open(process.env.COLLABORATION_DATABASE_URL ?? '') : new RunManager(storage.directory);
 const workspaceGit = replica ? undefined : new WorkspaceGit(storage.directory);
 const github = new GithubPublisher();
@@ -103,6 +112,7 @@ const chatgpt = identities && !replica ? new ChatGptConnection(storage.directory
 const environments = replica || queueMode ? undefined : new EnvironmentManager(storage.directory);
 const commands = environments ? new CommandManager(storage.directory, environments) : undefined;
 const apps = identities && environments ? new AppManager(workspaces, environments, identities, webPort, undefined, extraWebPorts, previewDomain, browserOrigin) : undefined;
+const workerProxy = workerRegistry && identities ? new WorkspaceWorkerProxy(workerRegistry, workerSecret!, identities, workspaces, previewDomain) : undefined;
 let agentBridge: AgentBridge | undefined;
 type Context = { sessionHash?: string; userId?: string; admission?: Extract<AdmissionResult, { status: 'accepted' }> };
 const active = new Map<string, { room: string; documentName: string; context: Context; admission?: Extract<AdmissionResult, { status: 'accepted' }>; close: () => void; retry: () => void }>();
@@ -124,6 +134,7 @@ const revoke: Revoke = async filter => {
   commands?.revoke(filter);
   for (const item of active.values()) if ((!filter.room || item.room === filter.room) && (!filter.sessionHash || item.context.sessionHash === filter.sessionHash) && (!filter.userId || item.context.userId === filter.userId)) item.close();
   await runs?.revoke(filter);
+  await workerProxy?.revoke(filter);
 };
 let storageFailed = false;
 const server = new Server<Context>({
@@ -191,6 +202,7 @@ const server = new Server<Context>({
         throw null;
       }
       if (await runRequest(request, response, workspaces, runs!, identities)) throw null;
+      if (workerProxy && await workerProxy.request(request, response, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (queueMode && /^\/api\/workspaces\/[a-z0-9-]+\/(?:environment|commands|app)(?:\/|$)/.test(new URL(request.url ?? '/', 'http://127.0.0.1').pathname)) throw new AccessError('This runtime needs a worker allocation. It is unavailable in queued file-run mode.', 503);
       if (await environmentRequest(request, response, workspaces, environments!, identities, { live: (room, id) => instance.documents.get(nameForFile(room, id)), removed: (room, id) => instance.closeConnections(nameForFile(room, id)) })) throw null;
       if (await commandRequest(request, response, commands!, identities, workspaces, apps)) throw null;
@@ -268,7 +280,7 @@ const server = new Server<Context>({
 
 await admission?.ready();
 await server.listen();
-if (previewDomain) await apps?.listenGateway(previewPort);
+if (previewDomain) { if (workerProxy) await workerProxy.listenPreview(previewPort); else await apps?.listenGateway(previewPort); }
 // Offline backups require a quiescent data directory. Keep a marker until the
 // process finishes shutdown; a crash leaves it behind for operator inspection.
 const activeMarker = join(storage.directory, `_active-${port}-${process.pid}.lock`);
@@ -309,5 +321,5 @@ const sharedRefresh = redisHost ? setInterval(() => {
 sharedRefresh?.unref();
 console.log(`Local collaboration server: ws://127.0.0.1:${port}; workspace data: ${storage.directory}`);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
-  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); clearInterval(expiry); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown()])).then(async () => { try { await postgres?.shutdown(); } catch (error) { console.error('PostgreSQL shutdown failed', error); process.exitCode = 1; } }).then(() => server.destroy()).then(async () => { if (admission) { await Promise.allSettled([...active.values()].map(item => item.admission && admission.release(item.admission.id, item.admission.userId))); admission.close(); } storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(process.exitCode ?? 0); }).catch(error => { console.error('Shutdown failed', error); process.exitCode = 1; }); });
+  process.once(signal, () => { apps?.shutdown(); languages?.shutdown(); clearInterval(expiry); if (sharedRefresh) clearInterval(sharedRefresh); void (commands?.shutdown() ?? Promise.resolve()).then(() => Promise.all([runs?.shutdown(), workspaceGit?.shutdown(), environments?.shutdown(), workerProxy?.shutdown(), workerRegistry?.shutdown()])).then(async () => { try { await postgres?.shutdown(); } catch (error) { console.error('PostgreSQL shutdown failed', error); process.exitCode = 1; } }).then(() => server.destroy()).then(async () => { if (admission) { await Promise.allSettled([...active.values()].map(item => item.admission && admission.release(item.admission.id, item.admission.userId))); admission.close(); } storage.close(); try { unlinkSync(activeMarker); } catch (error) { console.error('Could not clear active-server marker', error); } process.exit(process.exitCode ?? 0); }).catch(error => { console.error('Shutdown failed', error); process.exitCode = 1; }); });
 }
