@@ -136,11 +136,11 @@ test('interactive Python terminal supports live input, retry-safe keystrokes, re
     const peer=await member.newPage(),peerDialog=await open(peer,room);await expect(peerDialog.getByTestId('terminal-input-status')).toContainText('Read-only');
     const receipts:unknown[]=[];let lose=true;
     await page.route(`${base}/commands/input`,async route=>{receipts.push(route.request().postDataJSON());const response=await route.fetch();if(lose){lose=false;await route.abort('failed');}else await route.fulfill({response});});
-    const input=dialog.getByRole('textbox',{name:'Terminal input',exact:true});await input.click();await input.pressSequentially('héllo');await input.press('Enter');
+    const terminal=dialog.locator('.terminal-display');await terminal.click();await expect(dialog.getByRole('textbox',{name:'Terminal input',exact:true})).toBeFocused();await page.keyboard.type('héllo');await page.keyboard.press('Enter');
     await expect(dialog.getByRole('button',{name:'Retry terminal input',exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Retry terminal input',exact:true}).click();
     await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('NAME:héllo');expect(receipts.length).toBeGreaterThanOrEqual(2);expect(receipts[1]).toEqual(receipts[0]);
     await expect(peerDialog.getByLabel('Command standard output',{exact:true})).toContainText('NAME:héllo');
-    await page.setViewportSize({width:390,height:844});await input.scrollIntoViewIfNeeded();await expect(input).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.setViewportSize({width:390,height:844});await terminal.scrollIntoViewIfNeeded();await expect(terminal).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await expect.poll(async()=>(await read(owner,room)).columns).toBeLessThan(80);
     await page.screenshot({path:testInfo.outputPath('interactive-terminal-mobile.png'),fullPage:true});
     await dialog.getByRole('button',{name:'Send EOF (Ctrl+D)',exact:true}).click();await expect(dialog.getByTestId('command-status')).toHaveText('succeeded · Exit 0',{timeout:15000});await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('TAIL:');
@@ -150,10 +150,10 @@ test('interactive Python terminal supports live input, retry-safe keystrokes, re
 test('interactive shell retains its working directory and Ctrl+C interrupts a foreground process without ending the shell',async({context,page})=>{
   await register(context);const room=await workspace(context);try{
     const dialog=await open(page,room);await ready(page);await dialog.getByRole('textbox',{name:'Workspace command',exact:true}).fill('/bin/sh -i');await dialog.getByRole('checkbox',{name:'Interactive terminal mode',exact:true}).check();await dialog.getByRole('button',{name:'Run command',exact:true}).click();
-    await expect(dialog.getByTestId('terminal-input-status')).toContainText('Input connected',{timeout:15000});const input=dialog.getByRole('textbox',{name:'Terminal input',exact:true});await input.click();await input.pressSequentially('cd /tmp; pwd');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('/tmp');
-    await input.pressSequentially('sleep 30');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('sleep 30');await dialog.getByRole('button',{name:'Interrupt (Ctrl+C)',exact:true}).click();
-    await input.click();await input.pressSequentially('printf SHELL_ALIVE');await input.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('SHELL_ALIVE');await expect(dialog.getByTestId('command-status')).toHaveText('running');
-    await input.pressSequentially('exit');await input.press('Enter');await expect(dialog.getByTestId('command-status')).toContainText('Exit',{timeout:15000});await expect(dialog.getByTestId('environment-status')).toHaveText('ready');
+    await expect(dialog.getByTestId('terminal-input-status')).toContainText('Input connected',{timeout:15000});const terminal=dialog.locator('.terminal-display');await terminal.click();await expect(dialog.getByRole('textbox',{name:'Terminal input',exact:true})).toBeFocused();await page.keyboard.type('cd /tmp; pwd');await page.keyboard.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('/tmp');
+    await page.keyboard.type('sleep 30');await page.keyboard.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('sleep 30');await dialog.getByRole('button',{name:'Interrupt (Ctrl+C)',exact:true}).click();
+    await terminal.click();await page.keyboard.type('printf SHELL_ALIVE');await page.keyboard.press('Enter');await expect(dialog.getByLabel('Command standard output',{exact:true})).toContainText('SHELL_ALIVE');await expect(dialog.getByTestId('command-status')).toHaveText('running');
+    await page.keyboard.type('exit');await page.keyboard.press('Enter');await expect(dialog.getByTestId('command-status')).toContainText('Exit',{timeout:15000});await expect(dialog.getByTestId('environment-status')).toHaveText('ready');
   }finally{await cleanup(context,room);}
 });
 
