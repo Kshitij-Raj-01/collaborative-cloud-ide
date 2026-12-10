@@ -153,7 +153,13 @@ export class AppManager {
     for (const item of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([item.path, item.kind, createHash('sha256').update(item.data).digest('hex')]));
     if (hash.digest('hex') !== this.environments.execution(room, generation).sourceHash || this.environments.status(room).environment?.runtime !== info.runtime) throw new AccessError('Saved project files changed after the environment started. Restart the matching environment first.', 409);
     const folder = snapshot.entries.find(item => item.id === projectId)!.name;
-    return packageScriptCommand(folder, name);
+    const packageFile = sources.find(item => item.path === `${folder}/package.json` && item.kind === 'file');
+    let starterReactBuild = false;
+    if (info.runtime === 'react' && name === 'build' && packageFile) {
+      const manifest = JSON.parse(new TextDecoder().decode(packageFile.data));
+      starterReactBuild = manifest.scripts?.build === 'tsc --noEmit && vite build';
+    }
+    return packageScriptCommand(folder, name, starterReactBuild);
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a React project folder.', 400);
