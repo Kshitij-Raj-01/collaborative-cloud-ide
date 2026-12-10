@@ -45,9 +45,9 @@ type Props = {
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
-  workspaceName: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
+  workspaceName: string; accountEmail?: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, accountEmail, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
   const model = initial.model;
   const autoPairs=useMemo(()=>new AutoPairTracker(model),[model]);
 
@@ -495,27 +495,31 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
       <header className="topbar">
         <a className="brand" href="#code-editor" aria-label="CodeRoom editor"><span className="brand-mark"><Code2 size={19} /></span>CodeRoom<span className="version">/ alpha</span></a>
         <div className="breadcrumb"><span>{room ? 'Shared workspace' : 'Local workspace'}</span><ChevronRight size={14} /><strong title={room ? workspaceName : undefined}>{room ? workspaceName : 'Getting started'}</strong></div>
-        <span className="local-badge"><span />{room ? 'Local shared room' : 'Local only'}</span>
+        {accountEmail && <span className="account-email" title={accountEmail}>{accountEmail}</span>}
+        <span className="local-badge"><span />{room ? 'Shared room' : 'Private draft'}</span>
       </header>
 
       <section className="collaboration-bar" aria-label="Collaboration">
-        {room ? <>
-          <strong>Room: {room}</strong>
-          <span role="status" data-testid="connection-status">{connectionLabel}</span>
-          <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Existing members can open it; create invitations under Manage access.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy workspace link</button>
-          <a href="/">Local editor</a>
-        </> : <>
-          <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
-          <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare(true).catch(reason => setError(reason instanceof Error ? reason.message : 'Room creation failed.')); }}>Create shared room</button>
-          <form onSubmit={event => { event.preventDefault(); joinRoom(roomInput); }}>
-            <input aria-label="Room name" placeholder="Enter room name" value={roomInput} onChange={event => setRoomInput(event.target.value)} maxLength={48} />
-            <button className="text-button" type="submit">Join room</button>
-          </form>
-          <span>Share opens your files in a shared room; Create starts an empty room. Local server only.</span>
-        </>}
-        <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
-        {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
-        {accountControls}
+        <div className="workspace-context">
+          <div className="workspace-title"><span className="eyebrow">{room ? 'SHARED WORKSPACE' : 'PERSONAL WORKSPACE'}</span><strong>{room ? workspaceName : 'Getting started'}</strong></div>
+          {room ? <><span className={`connection-chip ${connection === 'synced' ? 'connected' : ''}`} role="status" data-testid="connection-status">{connectionLabel}</span><span className="room-reference" title={room}>Room: {room}</span></> : <span className="workspace-hint">Your draft stays on this device until you share it.</span>}
+        </div>
+        <div className="collaboration-tools" role="toolbar" aria-label="Workspace actions">
+          {accountControls}
+          {room ? <>
+            <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Existing members can open it; create invitations under Manage access.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy workspace link</button>
+            <a href="/">Local editor</a>
+          </> : <>
+            <button className="save-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare().catch(reason => setError(reason instanceof Error ? reason.message : 'Sharing failed.')); }}>{sharing ? 'Sharing...' : 'Share this workspace'}</button>
+            <button className="text-button" disabled={sharing || composingUI} onClick={() => { setError(''); void onShare(true).catch(reason => setError(reason instanceof Error ? reason.message : 'Room creation failed.')); }}>Create shared room</button>
+            <form onSubmit={event => { event.preventDefault(); joinRoom(roomInput); }}>
+              <input aria-label="Room name" placeholder="Enter room name" value={roomInput} onChange={event => setRoomInput(event.target.value)} maxLength={48} />
+              <button className="text-button" type="submit">Join room</button>
+            </form>
+          </>}
+          <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
+          {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
+        </div>
       </section>
       {room && <div className="participants" aria-label="Collaborators">
         <span>You{ready ? `: Developer ${model.doc.clientID.toString(36).slice(-4)}` : ''}</span>
