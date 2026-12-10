@@ -2,7 +2,7 @@
 :80 {
     encode zstd gzip
 
-    @backend path /api/* /auth/callback /_cluster/rpc
+    @backend path /api/* /mcp/* /auth/callback /_cluster/rpc
     handle @backend {
         reverse_proxy host.docker.internal:1234 {
             header_up Host 127.0.0.1:1234
