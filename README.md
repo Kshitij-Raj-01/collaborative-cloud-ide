@@ -2,6 +2,8 @@
 
 For the invited-team HTTPS ingress and future multi-host design, see the
 [Oracle demo deployment path](docs/84-oracle-demo-deployment.md).
+For a laptop-hosted public demo at `ide.kshitij-raj.tech`, see the
+[Cloudflare Tunnel deployment path](docs/96-laptop-tunnel-demo.md).
 
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 

@@ -1,0 +1,10 @@
+# Copy outside source control or to an ignored .env-style local config file.
+# Replace both YOUR placeholders with the locally managed tunnel's UUID and path.
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: C:/Users/YOUR_USER/.cloudflared/YOUR_TUNNEL_UUID.json
+ingress:
+  - hostname: ide.kshitij-raj.tech
+    service: http://127.0.0.1:8080
+  - hostname: "*.kshitij-raj.tech"
+    service: http://127.0.0.1:1235
+  - service: http_status:404

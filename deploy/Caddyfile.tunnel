@@ -1,0 +1,24 @@
+# cloudflared terminates HTTPS; this listener is bound to host loopback by Compose.
+:80 {
+    encode zstd gzip
+
+    @backend path /api/* /auth/callback /_cluster/rpc
+    handle @backend {
+        reverse_proxy host.docker.internal:1234 {
+            header_up Host 127.0.0.1:1234
+        }
+    }
+
+    handle /sync {
+        rewrite * /
+        reverse_proxy host.docker.internal:1234 {
+            header_up Host 127.0.0.1:1234
+        }
+    }
+
+    handle {
+        root * /srv/coderoom/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

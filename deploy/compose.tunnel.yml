@@ -1,0 +1,9 @@
+services:
+  ingress:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ../dist:/srv/coderoom/dist:ro
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
