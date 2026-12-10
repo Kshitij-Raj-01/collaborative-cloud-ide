@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Bot } from 'lucide-react';
 import { apiBase } from '../account/client';
 import { AgentProposal, type AgentProposalData } from './AgentProposal';
 
@@ -101,7 +102,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
     try { await navigator.clipboard.writeText(value); setNotice('Setup command copied. Run it in PowerShell on this computer, then start your agent in the same shell.'); }
     catch { setError('Clipboard unavailable. Select and copy the command below.'); }
   };
-  return <><button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>AI agents</button>
+  return <><button className="text-button" title="AI agents" onClick={() => { setOpen(true); dialog.current?.showModal(); }}><Bot size={20} /><span>AI agents</span></button>
     <dialog ref={dialog} className="workspace-library source-control" aria-label="AI agents" onClose={() => { setOpen(false); setToken(''); }}>
       <header><h2>AI agents</h2><button className="icon-button" aria-label="Close AI agents" onClick={() => dialog.current?.close()}>×</button></header>
       <p className="library-description">Ask ChatGPT to change the open file, then review and approve its proposed edit. Your CodeRoom server holds the connection; your browser never receives the ChatGPT token.</p>

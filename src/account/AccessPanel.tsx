@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { UsersRound } from 'lucide-react';
 import { apiBase } from './client';
 import { InvitationManager } from './InvitationManager';
 import { AuditHistory } from './AuditHistory';
@@ -20,7 +21,7 @@ export function AccessPanel({ room }: { room: string }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load members.'); }
     finally { setBusy(false); }
   };
-  return <><button className="text-button" onClick={() => { dialog.current?.showModal(); void request(); }}>Manage access</button>
+  return <><button className="text-button" title="Manage access" onClick={() => { dialog.current?.showModal(); void request(); }}><UsersRound size={20} /><span>Manage access</span></button>
     <dialog className="workspace-library" ref={dialog} aria-label="Workspace access" onClose={() => setView('members')}>
       <div className="library-heading"><h2>Workspace access</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close access</button></div>
       <p className="library-description">Only members can open this workspace. Add an email or create an invitation link to grant collaborator access.</p>

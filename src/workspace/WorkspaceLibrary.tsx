@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { FolderOpen, X } from 'lucide-react';
 import { validateWorkspaceName, type WorkspaceSummary } from './catalog';
 
 type Props = { apiBase: string; room: string | null; onRename: (workspace: WorkspaceSummary) => void };
@@ -62,7 +62,7 @@ export function WorkspaceLibrary({ apiBase, room, onRename }: Props) {
   };
 
   return <>
-    <button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>Saved workspaces</button>
+    <button className="text-button" title="Saved workspaces" onClick={() => { setOpen(true); dialog.current?.showModal(); }}><FolderOpen size={20} /><span>Saved workspaces</span></button>
     <dialog className="workspace-library" ref={dialog} aria-labelledby={titleId} onClose={() => { setOpen(false); setEditing(null); }}>
       <div className="library-heading"><h2 id={titleId}>Saved workspaces</h2><button className="icon-button" aria-label="Close saved workspaces" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
       <p className="library-description">Shared workspaces on this local server. Your browser draft stays in the local editor.</p>

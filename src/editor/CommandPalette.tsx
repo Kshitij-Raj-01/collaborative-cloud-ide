@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Command } from 'lucide-react';
 import { paletteActions, type EditorAction } from './palette';
 
 export function CommandPalette({ actions, enabled }: { actions: EditorAction[]; enabled: boolean }) {
@@ -27,7 +28,7 @@ export function CommandPalette({ actions, enabled }: { actions: EditorAction[]; 
       if (latest.current.enabled) action.run();
     });
   };
-  return <><button className="text-button" aria-label="Command palette" title="Command palette (Ctrl+Shift+P)" disabled={!enabled} onClick={show}>Commands</button>
+  return <><button className="text-button" aria-label="Command palette" title="Command palette (Ctrl+Shift+P)" disabled={!enabled} onClick={show}><Command size={20} /><span>Commands</span></button>
     <dialog ref={dialog} className="workspace-library command-palette" aria-label="Command palette" onClose={() => { setVisible(false); composing.current = false; }} onCancel={event => { if (composing.current) event.preventDefault(); }}>
       <div className="library-heading"><h2>Commands</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close command palette</button></div>
       <label className="quick-open-query">Find a command<input ref={input} role="combobox" aria-label="Find a command" aria-autocomplete="list" aria-controls={listId} aria-expanded={visible} aria-activedescendant={selected && visible ? `${listId}-${selected.id}` : undefined} value={query} maxLength={100} placeholder="Save, undo, go to line…" onChange={event => { setQuery(event.target.value); setSelectedId(null); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {

@@ -505,7 +505,6 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           {room ? <><span className={`connection-chip ${connection === 'synced' ? 'connected' : ''}`} role="status" data-testid="connection-status">{connectionLabel}</span><span className="room-reference" title={room}>Room: {room}</span></> : <span className="workspace-hint">Your draft stays on this device until you share it.</span>}
         </div>
         <div className="collaboration-tools" role="toolbar" aria-label="Workspace actions">
-          {accountControls}
           {room ? <>
             <button className="text-button" onClick={() => { navigator.clipboard.writeText(location.href).then(() => setNotice('Workspace link copied. Existing members can open it; create invitations under Manage access.')).catch(() => setError('Could not copy. Copy the room URL from your address bar.')); }}>Copy workspace link</button>
             <a href="/">Local editor</a>
@@ -518,7 +517,6 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
             </form>
           </>}
           <button className="text-button" disabled={exporting || sharing || composingUI || initial.invalid || (!!room && !!file && connection !== 'synced')} title={room ? 'Download the server-saved workspace as a ZIP' : 'Download all current local files as a ZIP'} onClick={() => { setError(''); void onExport().then(setNotice).catch(reason => setError(reason instanceof Error ? reason.message : 'Export failed.')); }}>{exporting ? 'Exporting...' : 'Download workspace'}</button>
-          {library}<CommandPalette actions={editorActions} enabled={paletteEnabled} /><ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} /><WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
         </div>
       </section>
       {room && <div className="participants" aria-label="Collaborators">
@@ -526,6 +524,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         {participants.map(person => <span key={person.id} className={`participant-name presence-color-${presenceColor(person.id)}`}><span className="participant-swatch" />{person.name}{person.selection ? ` - Ln ${text.slice(0, person.selection.start).split('\n').length}, Col ${person.selection.start - (text.slice(0, person.selection.start).lastIndexOf('\n') + 1) + 1}${person.selection.end > person.selection.start ? ` (${person.selection.end - person.selection.start} selected)` : ''}` : ''}</span>)}
         <span className="participant-count">{participants.length + 1} in this session</span>
       </div>}
+      <div className="workbench-body">
+      <nav className="activity-bar" aria-label="Workbench tools">
+        <button className={`activity-explorer ${sidebar ? 'active' : ''}`} aria-label="Explorer" title="Explorer" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}><PanelLeftOpen size={20} /></button>
+        <WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
+        {accountControls}
+        <ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} />
+        <CommandPalette actions={editorActions} enabled={paletteEnabled} />
+        {library}
+      </nav>
       <div className={`workspace ${sidebar ? '' : 'sidebar-hidden'}`}>
         {sidebar && <aside className="sidebar" aria-label="Workspace explorer">
           <button className="icon-button mobile-explorer-close" aria-label="Close explorer" onClick={() => setSidebar(false)}><X size={17} /></button>
@@ -627,6 +634,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
           </section>}
           <div className="message-strip"><span className="message-label">EDITOR NOTES</span>{error ? <span role="alert" className="error-text">{error}</span> : <span role="status">{notice || 'Start editing. Drafts stay in this browser when you choose Save draft.'}</span>}<span className="no-runtime">{room ? 'Shared files persist on the local server. Run file executes a saved workspace snapshot in Docker.' : 'Share this workspace to collaborate and run JavaScript, TypeScript or Python in Docker.'}</span></div>
         </main>
+      </div>
       </div>
       <footer className="statusbar"><div><span className="status-signal" />{connectionLabel}<span className="status-separator" /><span>{composingUI ? 'Composing…' : dirty ? 'Unsaved changes' : <><Check size={13} />{initial.notice && text === initial.saved ? 'Browser draft' : 'No unsaved changes'}</>}</span></div><div><GoToLine request={navigationRequest?.target === 'line' ? navigationRequest.id : undefined} enabled={!!file && ready && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} line={line} column={column} getText={() => model.value} onGo={position => {
         if (composing.current || !textarea.current) return;
