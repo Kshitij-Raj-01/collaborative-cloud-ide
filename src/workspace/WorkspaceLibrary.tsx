@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { FolderOpen, X } from 'lucide-react';
+import { sidePanelKeyDown, toggleSidePanel } from './side-panel';
 import { validateWorkspaceName, type WorkspaceSummary } from './catalog';
 
 type Props = { apiBase: string; room: string | null; onRename: (workspace: WorkspaceSummary) => void };
@@ -62,8 +63,8 @@ export function WorkspaceLibrary({ apiBase, room, onRename }: Props) {
   };
 
   return <>
-    <button className="text-button" title="Saved workspaces" onClick={() => { setOpen(true); dialog.current?.showModal(); }}><FolderOpen size={20} /><span>Saved workspaces</span></button>
-    <dialog className="workspace-library" ref={dialog} aria-labelledby={titleId} onClose={() => { setOpen(false); setEditing(null); }}>
+    <button className="text-button" title="Saved workspaces" onClick={() => { toggleSidePanel(dialog.current); setOpen(!!dialog.current?.open); }}><FolderOpen size={20} /><span>Saved workspaces</span></button>
+    <dialog className="workspace-library workbench-dock" ref={dialog} aria-labelledby={titleId} onKeyDown={sidePanelKeyDown} onClose={() => { setOpen(false); setEditing(null); }}>
       <div className="library-heading"><h2 id={titleId}>Saved workspaces</h2><button className="icon-button" aria-label="Close saved workspaces" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
       <p className="library-description">Shared workspaces on this local server. Your browser draft stays in the local editor.</p>
       <div className="library-toolbar"><button className="text-button" disabled={loading || saving} onClick={() => void refresh()}>{loading ? 'Loading...' : 'Refresh list'}</button><span>{items.length} workspace{items.length === 1 ? '' : 's'}</span></div>

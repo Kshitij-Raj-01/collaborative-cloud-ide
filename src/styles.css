@@ -508,6 +508,20 @@ body { background: var(--bg); }
 .activity-bar > button span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .activity-bar > .signout-action { order: 100; margin-top: auto; }
 .activity-bar > dialog { flex: none; }
+.workbench-body { position: relative; }
+.activity-bar { overflow: visible; }
+.activity-bar > button:has(+ .workbench-dock[open]) { color: #eee; border-left-color: #7aa9df; background: #252526; }
+.workbench-body .workbench-dock[open] { position: absolute; z-index: 8; inset: 0 auto 0 48px; width: 315px; height: 100%; max-height: none; min-width: 0; margin: 0; padding: 16px 14px; overflow-x: hidden; overflow-y: auto; border: 0; border-right: 1px solid #3c3c3c; border-radius: 0; background: #252526; box-shadow: none; }
+.workbench-dock .library-heading h2 { font-size: 13px; letter-spacing: .3px; text-transform: uppercase; }
+.workbench-dock .library-heading { margin-bottom: 14px; }
+.workbench-dock .library-description { font-size: 12px; }
+.workbench-dock .file-form { min-width: 0; }
+.workbench-dock input, .workbench-dock textarea, .workbench-dock select { max-width: 100%; }
+.workbench-dock .library-list li { flex-wrap: wrap; padding-inline: 0; }
+.workbench-body:has(.workbench-dock[open]) .workspace { margin-left: 315px; grid-template-columns: minmax(0, 1fr); }
+.workbench-body:has(.workbench-dock[open]) .sidebar { display: none; }
+.workbench-body:has(.workbench-dock[open]) .explorer-toggle { display: none; }
+.activity-bar > .signout-action { order: 100; margin-top: auto; }
 .workspace { grid-template-columns: 235px minmax(0, 1fr); flex: 1; min-width: 0; }
 .workspace.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
 .sidebar { background: #252526; border-right-color: #3a3a3a; padding: 12px 5px; }
@@ -541,6 +555,8 @@ body { background: var(--bg); }
   .collaboration-tools { width: 100%; max-width: 100%; min-height: 31px; padding: 2px 4px; }
   .activity-bar { flex-basis: 42px; }
   .activity-bar > button { width: 41px; }
+  .workbench-body .workbench-dock[open] { left: 42px; width: min(315px, calc(100vw - 42px)); box-shadow: 8px 0 18px #0007; }
+  .workbench-body:has(.workbench-dock[open]) .workspace { margin-left: 0; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .sidebar { width: min(250px, calc(100vw - 54px)); }
   .editor-topline { height: auto; }

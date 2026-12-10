@@ -45,9 +45,9 @@ type Props = {
   entries: Entry[]; filesReady: boolean; onOpenFile: (id: string) => void;
   explorer: ReactNode; tabs: ReactNode; onSave: () => void; onViewState: (state: Partial<FileBuffer>) => void;
   onShare: (empty?: boolean) => Promise<void>; sharing: boolean; navigationAllowed: { current: boolean };
-  workspaceName: string; accountEmail?: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
+  workspaceName: string; accountEmail?: string; accountName?: string; library: ReactNode; accountControls: ReactNode; onExport: () => Promise<string>; exporting: boolean; runtime: (enabled: boolean) => ReactNode;
 };
-export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, accountEmail, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
+export function EditorView({ initial, room, file, path, explorer, tabs, onSave, onViewState, onShare, sharing, navigationAllowed, workspaceName, accountEmail, accountName, library, accountControls, onExport, exporting, runtime, entries, filesReady, onOpenFile, search, searchReveal, onSearchOpen, onSearchRevealHandled, locationReveal, onLocationRevealHandled }: Props) {
   const model = initial.model;
   const autoPairs=useMemo(()=>new AutoPairTracker(model),[model]);
 
@@ -56,6 +56,15 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
   const [ready, setReady] = useState(!room);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const session = useRef<CollaborationSession | null>(null);
+  useEffect(() => {
+    const closeDock = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return;
+      const panel = document.querySelector<HTMLDialogElement>('.workbench-dock[open]');
+      if (panel) { event.preventDefault(); panel.close(); }
+    };
+    document.addEventListener('keydown', closeDock);
+    return () => document.removeEventListener('keydown', closeDock);
+  }, []);
   const compositionDraft = useRef<CompositionDraft | null>(null);
   const remoteSelection = useRef<AnchoredSelection | null>(null);
   const [text, setText] = useState(model.value);
@@ -190,10 +199,12 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
     const live = new CollaborationSession(model, documentName(room, file.id), (state, initialized) => {
       setConnection(state);
       if (initialized) setReady(true);
-    }, setParticipants);
+    }, setParticipants, accountName);
     session.current = live;
     return () => { session.current = null; live.destroy(); };
   }, [model, room, initial.invalid, file?.id]);
+
+  useEffect(() => { if (accountName) session.current?.setDisplayName(accountName); }, [accountName]);
 
   useEffect(() => {
     if (ready && !composingUI) session.current?.publishSelection(selection);
@@ -495,7 +506,7 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
       <header className="topbar">
         <a className="brand" href="#code-editor" aria-label="CodeRoom editor"><span className="brand-mark"><Code2 size={19} /></span>CodeRoom<span className="version">/ alpha</span></a>
         <div className="breadcrumb"><span>{room ? 'Shared workspace' : 'Local workspace'}</span><ChevronRight size={14} /><strong title={room ? workspaceName : undefined}>{room ? workspaceName : 'Getting started'}</strong></div>
-        {accountEmail && <span className="account-email" title={accountEmail}>{accountEmail}</span>}
+        {accountEmail && <span className="account-email" title={accountEmail}>{accountName || accountEmail}</span>}
         <span className="local-badge"><span />{room ? 'Shared room' : 'Private draft'}</span>
       </header>
 
@@ -520,13 +531,13 @@ export function EditorView({ initial, room, file, path, explorer, tabs, onSave, 
         </div>
       </section>
       {room && <div className="participants" aria-label="Collaborators">
-        <span>You{ready ? `: Developer ${model.doc.clientID.toString(36).slice(-4)}` : ''}</span>
+        <span>You{accountName ? `: ${accountName}` : ''}</span>
         {participants.map(person => <span key={person.id} className={`participant-name presence-color-${presenceColor(person.id)}`}><span className="participant-swatch" />{person.name}{person.selection ? ` - Ln ${text.slice(0, person.selection.start).split('\n').length}, Col ${person.selection.start - (text.slice(0, person.selection.start).lastIndexOf('\n') + 1) + 1}${person.selection.end > person.selection.start ? ` (${person.selection.end - person.selection.start} selected)` : ''}` : ''}</span>)}
         <span className="participant-count">{participants.length + 1} in this session</span>
       </div>}
       <div className="workbench-body">
       <nav className="activity-bar" aria-label="Workbench tools">
-        <button className={`activity-explorer ${sidebar ? 'active' : ''}`} aria-label="Explorer" title="Explorer" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}><PanelLeftOpen size={20} /></button>
+        <button className={`activity-explorer ${sidebar ? 'active' : ''}`} aria-label="Explorer" title="Explorer" aria-pressed={sidebar} onClick={() => { document.querySelector<HTMLDialogElement>('.workbench-dock[open]')?.close(); setSidebar(true); }}><PanelLeftOpen size={20} /></button>
         <WorkspaceSearch request={navigationRequest?.target === 'workspace' ? navigationRequest.id : undefined} enabled={filesReady && !initial.invalid && !sharing && !composingUI && connection !== 'rejected'} shared={!!room} search={search} onOpen={onSearchOpen} />
         {accountControls}
         <ExtensionManager extensions={bundledExtensions} enabled={enabledExtensions} onToggle={toggleExtension} />

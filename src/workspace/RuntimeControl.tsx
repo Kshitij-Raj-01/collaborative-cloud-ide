@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SquareTerminal } from 'lucide-react';
+import { sidePanelKeyDown, toggleSidePanel } from './side-panel';
 import { apiBase } from '../account/client';
 import { environmentActive, environmentProfile, type EnvironmentRuntime, type EnvironmentView } from './environment';
 import { RuntimeFileReview } from './RuntimeFileReview';
@@ -70,8 +71,8 @@ function RuntimeView({ room, enabled, projects, onDiagnostic }: { room: string; 
 }
 export function RuntimeControl({ room, enabled, projects, onDiagnostic }: { room: string; enabled: boolean; projects: { id: string; name: string }[]; onDiagnostic: (projectId: string, path: string, line: number, column: number) => void }) {
   const dialog = useRef<HTMLDialogElement>(null); const [open, setOpen] = useState(false);
-  return <><button className="text-button" title="Runtime" onClick={() => { setOpen(true); dialog.current?.showModal(); }}><SquareTerminal size={20} /><span>Runtime</span></button>
-    <dialog ref={dialog} className="workspace-library" aria-label="Workspace runtime" onClose={() => setOpen(false)}>
+  return <><button className="text-button" title="Runtime" onClick={() => { toggleSidePanel(dialog.current); setOpen(!!dialog.current?.open); }}><SquareTerminal size={20} /><span>Runtime</span></button>
+    <dialog ref={dialog} className="workspace-library workbench-dock" aria-label="Workspace runtime" onKeyDown={sidePanelKeyDown} onClose={() => setOpen(false)}>
       <div className="library-heading"><h2>Workspace runtime</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close runtime</button></div>
       {open && <RuntimeView room={room} enabled={enabled} projects={projects} onDiagnostic={(projectId, path, line, column) => { dialog.current?.close(); onDiagnostic(projectId, path, line, column); }} />}
     </dialog>

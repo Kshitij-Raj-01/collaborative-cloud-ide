@@ -20,7 +20,7 @@ export function QuickOpen({ entries, enabled, onOpen, request }: { entries: Entr
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
       // Leave other dialogs in control of their own focus and keyboard flow.
-      const activeDialog = document.querySelector('dialog[open]');
+      const activeDialog = document.querySelector('dialog[open]:modal');
       if (activeDialog && activeDialog !== dialog.current) return;
       event.preventDefault();
       if (dialog.current?.open) input.current?.focus(); else show();

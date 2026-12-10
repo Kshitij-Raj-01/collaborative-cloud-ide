@@ -10,7 +10,7 @@ export function CommandPalette({ actions, enabled }: { actions: EditorAction[]; 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
-      const active = document.querySelector('dialog[open]'); if (active && active !== dialog.current) return;
+      const active = document.querySelector('dialog[open]:modal'); if (active && active !== dialog.current) return;
       event.preventDefault(); if (dialog.current?.open) input.current?.focus(); else show();
     };
     window.addEventListener('keydown', shortcut); return () => window.removeEventListener('keydown', shortcut);
@@ -24,7 +24,7 @@ export function CommandPalette({ actions, enabled }: { actions: EditorAction[]; 
     dialog.current?.close(); cancelAnimationFrame(frame.current);
     // Let native dialog focus restoration finish before invoking the handler.
     frame.current = requestAnimationFrame(() => {
-      frame.current = 0; if (document.querySelector('dialog[open]')) return;
+      frame.current = 0; if (document.querySelector('dialog[open]:modal')) return;
       if (latest.current.enabled) action.run();
     });
   };

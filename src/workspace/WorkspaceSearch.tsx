@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import { openSidePanel } from './side-panel';
 import { useCommandRequest } from '../editor/use-command-request';
 import type { SearchMatch, SearchResults } from './search';
 import type { FindOptions } from '../editor/commands';
@@ -8,12 +9,12 @@ export function WorkspaceSearch({ enabled, shared, search, onOpen, request }: { 
   const [query, setQuery] = useState(''); const [results, setResults] = useState<SearchResults | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [options, setOptions] = useState<FindOptions>({ caseSensitive: true, wholeWord: false });
   const reset = () => { ++sequence.current; controller.current?.abort(); setResults(null); setBusy(false); setError(''); };
-  const show = () => { if (!enabled) return; reset(); setQuery(''); dialog.current?.showModal(); input.current?.focus(); };
+  const show = () => { if (!enabled) return; reset(); setQuery(''); openSidePanel(dialog.current); input.current?.focus(); };
   useCommandRequest(request, enabled, show);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'f' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
-      const active = document.querySelector('dialog[open]'); if (active && active !== dialog.current) return;
+      const active = document.querySelector('dialog[open]:modal'); if (active && active !== dialog.current) return;
       event.preventDefault(); if (dialog.current?.open) input.current?.focus(); else show();
     };
     window.addEventListener('keydown', shortcut); return () => window.removeEventListener('keydown', shortcut);
@@ -21,7 +22,7 @@ export function WorkspaceSearch({ enabled, shared, search, onOpen, request }: { 
   useEffect(() => { if (!enabled) { dialog.current?.close(); reset(); } }, [enabled]);
   useEffect(() => () => { ++sequence.current; controller.current?.abort(); }, []);
   return <><button className="text-button" disabled={!enabled} title="Search workspace (Ctrl+Shift+F)" onClick={show}><Search size={20} /><span>Search workspace</span></button>
-    <dialog ref={dialog} className="workspace-library workspace-search" aria-label="Search workspace" onClose={() => { reset(); composing.current = false; }} onCancel={event => { if (composing.current) event.preventDefault(); }}>
+    <dialog ref={dialog} className="workspace-library workspace-search workbench-dock" aria-label="Search workspace" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!composing.current) dialog.current?.close(); } }} onClose={() => { reset(); composing.current = false; }} onCancel={event => { if (composing.current) event.preventDefault(); }}>
       <div className="library-heading"><h2>Search workspace</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close workspace search</button></div>
       <p className="library-description">Literal text with case and whole-word options. {shared ? 'Searches server-saved files; pending/offline edits are excluded.' : 'Searches current local buffers, including closed files.'} Open a result to select its match.</p>
       <form className="file-form" onSubmit={async event => {

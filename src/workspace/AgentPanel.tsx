@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bot } from 'lucide-react';
+import { openSidePanel, sidePanelKeyDown, toggleSidePanel } from './side-panel';
 import { apiBase } from '../account/client';
 import { AgentProposal, type AgentProposalData } from './AgentProposal';
 
@@ -56,7 +57,7 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get('chatgpt');
     if (!value) return;
-    setOpen(true); dialog.current?.showModal();
+    setOpen(true); openSidePanel(dialog.current);
     if (value === 'connected') setNotice('ChatGPT connected. Choose a file and ask for a change.');
     else setError(value === 'denied' ? 'ChatGPT access was declined.' : 'ChatGPT sign-in failed. Try again.');
     const url = new URL(window.location.href); url.searchParams.delete('chatgpt'); window.history.replaceState(null, '', url);
@@ -102,8 +103,8 @@ export function AgentPanel({ room, fileId, path, files }: { room: string; fileId
     try { await navigator.clipboard.writeText(value); setNotice('Setup command copied. Run it in PowerShell on this computer, then start your agent in the same shell.'); }
     catch { setError('Clipboard unavailable. Select and copy the command below.'); }
   };
-  return <><button className="text-button" title="AI agents" onClick={() => { setOpen(true); dialog.current?.showModal(); }}><Bot size={20} /><span>AI agents</span></button>
-    <dialog ref={dialog} className="workspace-library source-control" aria-label="AI agents" onClose={() => { setOpen(false); setToken(''); }}>
+  return <><button className="text-button" title="AI agents" onClick={() => { toggleSidePanel(dialog.current); setOpen(!!dialog.current?.open); }}><Bot size={20} /><span>AI agents</span></button>
+    <dialog ref={dialog} className="workspace-library source-control workbench-dock" aria-label="AI agents" onKeyDown={sidePanelKeyDown} onClose={() => { setOpen(false); setToken(''); }}>
       <header><h2>AI agents</h2><button className="icon-button" aria-label="Close AI agents" onClick={() => dialog.current?.close()}>×</button></header>
       <p className="library-description">Ask ChatGPT to change the open file, then review and approve its proposed edit. Your CodeRoom server holds the connection; your browser never receives the ChatGPT token.</p>
       {error && <p role="alert" className="file-error">{error}</p>}{notice && <p role="status">{notice}</p>}

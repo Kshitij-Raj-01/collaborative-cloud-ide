@@ -23,6 +23,7 @@ export class CollaborationSession {
     room: string,
     private readonly stateChanged: (state: ConnectionState, ready: boolean) => void,
     private readonly peopleChanged: (people: Participant[]) => void,
+    displayName?: string,
   ) {
     const socketUrl = serviceUrl(import.meta.env.VITE_COLLABORATION_URL, location);
     const service = new URL(socketUrl);
@@ -80,7 +81,7 @@ export class CollaborationSession {
       onAwarenessUpdate: () => this.reportPeople(),
     });
     this.provider.attach();
-    this.provider.setAwarenessField('name', `Developer ${model.doc.clientID.toString(36).slice(-4)}`);
+    this.setDisplayName(displayName ?? 'Developer');
     model.doc.on('afterTransaction', this.reportPeople);
     window.addEventListener('offline', this.goOffline);
     window.addEventListener('online', this.goOnline);
@@ -104,6 +105,10 @@ export class CollaborationSession {
       end: Y.relativePositionToJSON(anchored.end),
       direction: anchored.direction,
     });
+  }
+
+  setDisplayName(name: string): void {
+    this.provider.setAwarenessField('name', name);
   }
 
   private reportPeople = (): void => {

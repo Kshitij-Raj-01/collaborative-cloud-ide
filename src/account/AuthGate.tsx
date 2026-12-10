@@ -12,7 +12,7 @@ export function AuthGate() {
   const [status, setStatus] = useState<{ enabled: boolean; firstAccount: boolean; user: Account | null } | null>(null);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [displayName, setDisplayName] = useState('');
   const [pending, setPending] = useState(false);
   const load = async () => {
     setError('');
@@ -33,7 +33,7 @@ export function AuthGate() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setPending(true); setError('');
     try {
-      const response = await fetch(`${apiBase}/api/auth/${mode}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(20000) });
+      const response = await fetch(`${apiBase}/api/auth/${mode}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, ...(mode === 'register' ? { displayName } : {}) }), signal: AbortSignal.timeout(20000) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error ?? 'Sign-in failed.');
       setPassword(''); setStatus({ enabled: true, firstAccount: false, user: result.user });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Account request failed.'); }
@@ -48,7 +48,7 @@ export function AuthGate() {
   const cancelInvitation = () => { history.replaceState({ ...history.state, invitationPending: false }, '', location.pathname + location.search); setInvitation(null); setStatus(current => current && { ...current }); };
   if (status?.enabled && status.user && invitation !== null) return <AcceptInvitation token={invitation} account={status.user} onCancel={cancelInvitation} onSwitchAccount={signOut} />;
   if (status?.enabled && status.user && history.state?.invitationPending) return <main className="account-screen"><section className="account-card"><h1>Reopen your invitation</h1><p>The invitation token was kept only in memory and was cleared by this page reload. Open the original invitation link again to review it.</p><button className="save-button" onClick={cancelInvitation}>Back to editor</button></section></main>;
-  if (status && (!status.enabled || status.user)) return <Workbench key={status.user?.id ?? 'legacy-test'} account={status.user} onSignOut={status.enabled ? signOut : undefined} />;
+  if (status && (!status.enabled || status.user)) return <Workbench key={status.user?.id ?? 'legacy-test'} account={status.user} onProfileChange={user => setStatus(current => current && { ...current, user })} onSignOut={status.enabled ? signOut : undefined} />;
   return <main className="account-screen"><section className="account-card">
     <span className="account-brand">CodeRoom / collaborative IDE</span>
     <h1>{!status ? 'Connecting to CodeRoom' : mode === 'register' ? 'Create your account' : 'Welcome back'}</h1>
@@ -58,6 +58,7 @@ export function AuthGate() {
     {!status ? <button className="save-button" onClick={() => void load()}>Retry connection</button> : <>
       {status.firstAccount && <p className="account-migration">This is the first local account. It will own the saved rooms created before accounts were added.</p>}
       <form onSubmit={event => void submit(event)}>
+        {mode === 'register' && <label>Display name<input autoComplete="nickname" value={displayName} minLength={2} maxLength={40} onChange={event => setDisplayName(event.target.value)} required disabled={pending} /></label>}
         <label>Email<input type="email" autoComplete="username" value={email} maxLength={254} onChange={event => setEmail(event.target.value)} required disabled={pending} /></label>
         <label>Password<input type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={password} minLength={12} onChange={event => setPassword(event.target.value)} required disabled={pending} /></label>
         <small>At least 12 characters.</small>

@@ -20,7 +20,7 @@ export async function identityRequest(request: IncomingMessage, response: Server
   if (request.method === 'OPTIONS') { response.writeHead(204).end(); return true; }
   if (path === '/api/auth/me' && request.method === 'GET') {
     let user = null;
-    try { const actor = identities?.fromCookie(request.headers.cookie); if (actor) user = { id: actor.id, email: actor.email, legacyOwner: actor.legacyOwner }; } catch (error) { if (!(error instanceof AccessError)) throw error; }
+    try { const actor = identities?.fromCookie(request.headers.cookie); if (actor) user = { id: actor.id, email: actor.email, displayName: actor.displayName, legacyOwner: actor.legacyOwner }; } catch (error) { if (!(error instanceof AccessError)) throw error; }
     response.end(JSON.stringify({ enabled: !!identities, firstAccount: identities?.firstAccount ?? false, user })); return true;
   }
   if (!identities) return false;
@@ -53,11 +53,14 @@ export async function identityRequest(request: IncomingMessage, response: Server
     attempts.set(ip, window);
     if (++window.count > 30) throw new AccessError('Too many sign-in attempts. Wait one minute.', 429);
     if (path.endsWith('/register') && !canRegister(body.email, registrationEmails)) throw new AccessError('Registration is unavailable for this account.', 403);
-    const result = path.endsWith('/register') ? await identities.register(body.email, body.password) : await identities.login(body.email, body.password);
+    const result = path.endsWith('/register') ? await identities.register(body.email, body.password, body.displayName) : await identities.login(body.email, body.password);
     response.setHeader('Set-Cookie', sessionCookie(result.token, secureCookies));
     response.end(JSON.stringify({ user: result.user })); return true;
   }
   const actor = identities.fromCookie(request.headers.cookie);
+  if (path === '/api/auth/profile') {
+    response.end(JSON.stringify({ user: identities.updateProfile(actor, body.displayName) })); return true;
+  }
   if (redeeming) {
     const now = Date.now();
     for (const [key, window] of redemptionAttempts) if (window.until <= now) redemptionAttempts.delete(key);
