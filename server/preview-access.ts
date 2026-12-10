@@ -16,6 +16,9 @@ export class PreviewAccess {
   }
   ticket(room: string, generation: string, sessionHash: string, now = Date.now()): string {
     this.prune(now);
+    for (const [key, item] of this.tickets) {
+      if (item.room === room && item.generation === generation && item.sessionHash === sessionHash) return key;
+    }
     if (this.tickets.size >= 256) throw new AccessError('Preview is busy. Retry shortly.', 429);
     const key = randomBytes(32).toString('base64url');
     this.tickets.set(key, { room, generation, sessionHash, expires: now + ticketLifetime });

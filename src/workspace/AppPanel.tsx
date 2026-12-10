@@ -14,6 +14,7 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const [downloadNotice, setDownloadNotice] = useState('');
   const [error, setError] = useState('');
   const [logs, setLogs] = useState('');
+  const [frame, setFrame] = useState<{ key: string; url: string } | null>(null);
   const launchController = useRef<AbortController | null>(null);
   const endpoint = `${apiBase}/api/workspaces/${room}/app`;
   useEffect(() => () => launchController.current?.abort(), []);
@@ -152,6 +153,11 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
   const supported = runtime === 'react' || runtime === 'node';
   const ready = supported && environment?.status === 'ready' && app.status === 'ready' && app.generation === environment?.generation && app.runtime === runtime && !!app.url && new URL(app.url).origin !== location.origin;
   const previewUrl = ready ? (() => { const url = new URL(app.url!); if (app.runtime !== 'react' || !app.hmr) url.searchParams.set('coderoom_rev', app.revision ?? ''); return url.toString(); })() : '';
+  const frameKey = ready ? `${room}:${app.generation}:${app.projectId}:${app.runtime}:${app.hmr ? '' : app.revision ?? ''}` : '';
+  useEffect(() => {
+    if (!ready) { setFrame(null); return; }
+    setFrame(current => current?.key === frameKey ? current : { key: frameKey, url: previewUrl });
+  }, [ready, frameKey, previewUrl]);
   const openPreview = async (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!app.url?.includes('?ticket=')) return;
     event.preventDefault();
@@ -180,7 +186,7 @@ export function AppPanel({ room, environment, projects, enabled }: { room: strin
     {error && <p role="alert" className="file-error">{error}</p>}
     {app.error && <p role="alert" className="file-error">{app.error}</p>}
     <p role="status">App: {ready ? 'ready' : app.status}</p>
-    {ready && <><a href={previewUrl} target="_blank" rel="noopener noreferrer" onClick={event => void openPreview(event)}>Open protected preview</a><iframe className="app-preview-frame" title={runtime === 'node' ? 'Node app preview' : 'React app preview'} src={previewUrl} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
+    {ready && frame?.key === frameKey && <><a href={frame.url} target="_blank" rel="noopener noreferrer" onClick={event => void openPreview(event)}>Open protected preview</a><iframe className="app-preview-frame" title={runtime === 'node' ? 'Node app preview' : 'React app preview'} src={frame.url} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></>}
     {app.status !== 'stopped' && <button className="text-button" onClick={() => void readLogs()}>Show app logs</button>}
     {logs && <pre className="run-output">{logs}</pre>}
   </section>;

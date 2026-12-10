@@ -237,6 +237,12 @@ export class AppManager {
       const close = () => { if (closed) return; closed = true; this.hmrSockets.delete(socket); child.stdin.destroy(); child.kill(); socket.destroy(); };
       this.hmrSockets.set(socket, { room, user: actor.id, sessionHash: actor.sessionHash, close });
       socket.once('close', close); child.once('close', close); child.once('error', close);
+      // Docker Desktop can abort a pipe while the browser closes its HMR socket.
+      // Every stream in the bridge needs an error listener or Node exits the host.
+      socket.on('error', close);
+      child.stdin.on('error', close);
+      child.stdout.on('error', close);
+      child.stderr.on('error', close);
       child.stderr.resume();
       child.stdin.write(handshake);
       if (head.length) child.stdin.write(head);

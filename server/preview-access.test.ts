@@ -17,6 +17,15 @@ it('uses one-time room-bound tickets and short-lived host-only sessions', () => 
   expect(() => access.exchange(expired, 'room-one', 'generation', 60_101)).toThrow();
 });
 
+it('reuses an unspent ticket while the editor polls, then replaces it after exchange', () => {
+  const access = new PreviewAccess();
+  const first = access.ticket('room-one', 'generation', 'session', 100);
+  expect(access.ticket('room-one', 'generation', 'session', 101)).toBe(first);
+  expect(access.ticket('room-one', 'generation', 'other-session', 101)).not.toBe(first);
+  access.exchange(first, 'room-one', 'generation', 102);
+  expect(access.ticket('room-one', 'generation', 'session', 103)).not.toBe(first);
+});
+
 it('accepts only exact preview hosts and cookie values', () => {
   expect(previewRoom('preview-room-one.kshitij-raj.tech', 'kshitij-raj.tech')).toBe('room-one');
   expect(previewRoom('preview-room-one.kshitij-raj.tech.evil', 'kshitij-raj.tech')).toBeUndefined();
