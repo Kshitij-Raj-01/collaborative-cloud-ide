@@ -35,6 +35,7 @@ test('owner creates an invite and an unregistered recipient signs up before expl
     await recipient.getByRole('button', { name: 'Create an account', exact: true }).click();
     await recipient.getByLabel('Email', { exact: true }).fill(`new-invite-${crypto.randomUUID()}@example.test`);
     await recipient.getByLabel('Password', { exact: true }).fill(`Test-only-${crypto.randomUUID()}`);
+    await recipient.getByLabel('Display name', { exact: true }).fill('Invited Developer');
     await recipient.getByRole('button', { name: 'Create account', exact: true }).click();
     await expect(recipient.getByRole('heading', { name: 'Join a workspace', exact: true })).toBeVisible();
     expect((await guest.request.get(`${api}/api/workspaces/${id}/files`, { headers })).status()).toBe(404);

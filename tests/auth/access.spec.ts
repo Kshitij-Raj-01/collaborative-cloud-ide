@@ -36,6 +36,7 @@ test('registration, sign-out and sign-in preserve the browser draft and use an H
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
   if (await page.getByRole('button', { name: 'Create an account', exact: true }).isVisible()) await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  await page.getByLabel('Display name', { exact: true }).fill('Test Developer');
   await page.getByLabel('Email', { exact: true }).fill(credentials.email);
   await page.getByLabel('Password', { exact: true }).fill(credentials.password);
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
