@@ -1,8 +1,9 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import type { EditorDocument, Selection } from '../editor/document';
+import { serviceUrl } from './service-url';
 
-export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'rejected';
+export type ConnectionState = 'connecting' | 'syncing' | 'synced' | 'disconnected' | 'limited' | 'rejected';
 export type Participant = { id: number; name: string; selection?: Selection };
 export const ROOM_PATTERN = /^[a-z0-9][a-z0-9-]{2,47}$/;
 
@@ -14,14 +15,18 @@ export class CollaborationSession {
   private initialized = false;
   private pending = 0;
   private rejected = false;
+  private limited = false;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly model: EditorDocument,
     room: string,
     private readonly stateChanged: (state: ConnectionState, ready: boolean) => void,
     private readonly peopleChanged: (people: Participant[]) => void,
+    displayName?: string,
   ) {
-    const service = new URL(import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`);
+    const socketUrl = serviceUrl(import.meta.env.VITE_COLLABORATION_URL, location);
+    const service = new URL(socketUrl);
     service.protocol = service.protocol === 'wss:' ? 'https:' : 'http:';
     let checkingAccess = false;
     const verifyAccess = async () => {
@@ -34,7 +39,7 @@ export class CollaborationSession {
       finally { checkingAccess = false; }
     };
     this.socket = new HocuspocusProviderWebsocket({
-      url: import.meta.env.VITE_COLLABORATION_URL || `ws://${location.hostname}:1234`,
+      url: socketUrl,
       autoConnect: false,
       minDelay: 200,
       maxDelay: 2000,
@@ -51,9 +56,18 @@ export class CollaborationSession {
         if (!this.rejected) void verifyAccess();
       },
       onStatus: ({ status }) => { this.connected = status === 'connected'; if (!this.connected) this.synced = false; this.report(); },
-      onSynced: ({ state }) => { this.synced = state; if (state) this.initialized = true; this.report(); },
+      onSynced: ({ state }) => { this.synced = state; if (state) { this.initialized = true; this.limited = false; } this.report(); },
       onUnsyncedChanges: ({ number }) => { this.pending = number; this.report(); },
-      onAuthenticationFailed: () => { this.rejected = true; this.report(); this.socket.disconnect(); },
+      onAuthenticationFailed: ({ reason }) => {
+        if (['account-capacity', 'cluster-capacity', 'admission-unavailable'].includes(reason)) {
+          this.limited = true;
+          this.socket.disconnect();
+          this.report();
+          if (!this.retryTimer) this.retryTimer = setTimeout(() => { this.retryTimer = undefined; if (navigator.onLine && !this.rejected) void this.socket.connect(); }, 3000);
+          return;
+        }
+        this.rejected = true; this.report(); this.socket.disconnect();
+      },
       onStateless: ({ payload }) => {
         if (payload === 'presence:refresh') {
           const awareness = this.provider.awareness;
@@ -67,7 +81,7 @@ export class CollaborationSession {
       onAwarenessUpdate: () => this.reportPeople(),
     });
     this.provider.attach();
-    this.provider.setAwarenessField('name', `Developer ${model.doc.clientID.toString(36).slice(-4)}`);
+    this.setDisplayName(displayName ?? 'Developer');
     model.doc.on('afterTransaction', this.reportPeople);
     window.addEventListener('offline', this.goOffline);
     window.addEventListener('online', this.goOnline);
@@ -78,7 +92,7 @@ export class CollaborationSession {
   private goOnline = (): void => { if (!this.rejected) void this.socket.connect(); };
 
   private report(): void {
-    const state = this.rejected ? 'rejected' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
+    const state = this.rejected ? 'rejected' : this.limited ? 'limited' : !this.connected ? (this.initialized ? 'disconnected' : 'connecting') : !this.synced || this.pending ? 'syncing' : 'synced';
     this.stateChanged(state, this.initialized);
     if (!this.connected) this.peopleChanged([]);
     else if (this.synced) this.reportPeople();
@@ -91,6 +105,10 @@ export class CollaborationSession {
       end: Y.relativePositionToJSON(anchored.end),
       direction: anchored.direction,
     });
+  }
+
+  setDisplayName(name: string): void {
+    this.provider.setAwarenessField('name', name);
   }
 
   private reportPeople = (): void => {
@@ -112,6 +130,7 @@ export class CollaborationSession {
   };
 
   destroy(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     window.removeEventListener('offline', this.goOffline);
     window.removeEventListener('online', this.goOnline);
     this.model.doc.off('afterTransaction', this.reportPeople);

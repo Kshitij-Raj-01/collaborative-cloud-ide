@@ -15,7 +15,7 @@ export function GoToLine({ enabled, line, column, getText, onGo, request }: { en
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'g' || event.isComposing || event.keyCode === 229 || composing.current || !enabled) return;
-      const active = document.querySelector('dialog[open]');
+      const active = document.querySelector('dialog[open]:modal');
       if (active && active !== dialog.current) return;
       event.preventDefault();
       if (dialog.current?.open) input.current?.focus(); else show();

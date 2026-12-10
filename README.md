@@ -1,8 +1,13 @@
 # Collaborative Cloud IDE
 
+For the invited-team HTTPS ingress and future multi-host design, see the
+[Oracle demo deployment path](docs/84-oracle-demo-deployment.md).
+For a laptop-hosted public demo at `ide.kshitij-raj.tech`, see the
+[Cloudflare Tunnel deployment path](docs/96-laptop-tunnel-demo.md).
+
 A browser development environment for small teams to edit, run, and preview a project together. Built with our own browser editor and IDE shell, with Yjs for collaborative document synchronization.
 
-**Status:** custom editor with JS/TS/JSON/Python syntax colors, loopback collaboration, collaborator cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts, expiring invitations, owner/collaborator access, local persistence, whole-workspace ZIP export, React/Node starter project files, a bounded Docker JavaScript/TypeScript/Python file runner, a protected static HTML/CSS preview, React/Vite and direct-script Node HTTP runtimes with protected live app previews, cached npm registry dependency volumes, live reload of saved code and file-tree changes, local workspace Git status/comparison/commits and bounded Node/Python/React environment start/stop and shared owner-run workspace commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. Production database, state-preserving HMR and long-lived resumable terminal sessions remain future work.
+**Status:** custom editor with JS/TS/JSON/Python syntax colors, collaboration and cursors, files/folders/tabs, workspace sharing, saved-workspace library, accounts and invitations, local persistence, ZIP export, React/Node starters, bounded Docker runners, protected previews, live reload, workspace Git and shared commands implemented. Opt-in writable runtime text captures support explicit conflict-checked import. PostgreSQL network storage, JSON/SQLite migration, durable file-run workers and [dedicated workspace workers](docs/95-workspace-runtime-workers.md) are available for a single primary; horizontal control-plane scaling, state-preserving HMR and long-lived resumable terminal sessions remain future work.
 
 ## Confirmed direction
 
@@ -83,6 +88,10 @@ For the optional two-process collaboration demo, run `npm run test:cluster` with
 CodeRoom now offers local 24-user test coverage, encrypted offline backup commands, longer interactive terminals, and TypeScript/JavaScript LSP-backed autocomplete. See [team capacity, backup, and language assistance](docs/90-team-scale-backup-language.md) for commands and limits.
 
 Automatic declaration-level merge proposals, richer runtime comparisons, an opt-in transactional SQLite mode, and one-click saved package scripts are described in [semantic merge, database mode, and package scripts](docs/91-semantic-merge-database-scripts.md).
+
+An opt-in [PostgreSQL network database mode and migration](docs/92-postgresql-network-database.md) now stores primary account/workspace/document state outside the local data directory. It remains a single-primary mode.
+
+An opt-in [durable file-run queue and separate worker](docs/93-runtime-worker-queue.md) execute bounded Node/Python file jobs outside the API process in PostgreSQL mode. Long-lived environments, commands and app previews still run on the primary.
 
 ```sh
 npm run check

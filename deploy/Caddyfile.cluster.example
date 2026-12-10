@@ -1,0 +1,31 @@
+# Example only: connect the replica through an encrypted private tunnel such
+# as WireGuard or Tailscale, and replace 100.101.2.3 with its tunnel address.
+# Both processes listen on port 1234 on their own machines. Firewall the
+# replica so only the ingress host can reach its private sync listener.
+{$CODEROOM_HOST} {
+    encode zstd gzip
+
+    @backend path /api/* /mcp/* /auth/callback /_cluster/rpc
+    handle @backend {
+        reverse_proxy 127.0.0.1:1234 {
+            header_up Host 127.0.0.1:1234
+        }
+    }
+
+    handle /sync {
+        rewrite * /
+        reverse_proxy 127.0.0.1:1234 100.101.2.3:1234 {
+            # The control process checks the exact loopback Host on every
+            # WebSocket upgrade; the origin still comes from the browser.
+            header_up Host 127.0.0.1:1234
+            lb_policy round_robin
+            stream_close_delay 5m
+        }
+    }
+
+    handle {
+        root * /srv/coderoom/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

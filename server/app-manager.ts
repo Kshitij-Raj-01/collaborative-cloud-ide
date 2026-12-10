@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { AccessError, type IdentityStore } from './identity';
+import { AccessError, type Identity, type IdentityStore } from './identity';
 import type { WorkspaceStore } from './workspaces';
 import type { EnvironmentManager } from './environments';
 import { workspaceSources } from '../src/workspace/source';
@@ -9,6 +9,7 @@ import { reactCheckCommand, nodeCheckCommand, packageScriptNames, packageScriptC
 import { AppDocker } from './app-docker';
 import { PreviewBudget } from './preview-budget';
 import { viteHandshake } from './preview-hmr';
+import { PreviewAccess, previewCookie, previewRoom } from './preview-access';
 
 type AppAsset = { status: number; type: string; body: Buffer };
 type Session = { generation: string; projectId: string; runtime: 'react' | 'node'; hmr: boolean; server: Server; url: string; revision: string; start: Promise<AppView>; status: 'starting' | 'ready' | 'failed'; error: string; cache: Map<string, AppAsset>; inflight: Map<string, Promise<AppAsset>>; cacheBytes: number; budget: PreviewBudget };
@@ -21,8 +22,10 @@ export class AppManager {
   private readonly hmrSockets = new Map<Duplex, { room: string; user: string; sessionHash: string; close: () => void }>();
   private readonly launching = new Set<string>();
   private readonly syncing = new Set<string>();
+  private readonly previewAccess = new PreviewAccess();
+  private gateway?: Server;
   private readonly timer: ReturnType<typeof setInterval>;
-  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker(), private readonly extraWebPorts: number[] = []) {
+  constructor(private readonly workspaces: WorkspaceStore, private readonly environments: EnvironmentManager, private readonly identities: IdentityStore, private readonly webPort: number, private readonly docker = new AppDocker(), private readonly extraWebPorts: number[] = [], private readonly previewDomain?: string, private readonly publicWebOrigin?: string) {
     this.timer = setInterval(() => void this.refresh(), 750); this.timer.unref();
   }
   private async refresh() {
@@ -52,6 +55,76 @@ export class AppManager {
     if (!session || this.environments.status(room).environment?.generation !== session.generation || this.environments.status(room).environment?.status !== 'ready') return { status: 'stopped' };
     return { status: session.status, generation: session.generation, projectId: session.projectId, runtime: session.runtime, hmr: session.hmr, revision: session.revision, ...(session.status === 'ready' ? { url: session.url } : {}), ...(session.error ? { error: session.error } : {}) };
   }
+  publicView(room: string, sessionHash: string): AppView {
+    const view = this.view(room);
+    if (!this.previewDomain || view.status !== 'ready' || !view.generation) return view;
+    const ticket = this.previewAccess.ticket(room, view.generation, sessionHash);
+    return { ...view, url: `https://preview-${room}.${this.previewDomain}/?ticket=${ticket}` };
+  }
+  async listenGateway(port: number, address = '127.0.0.1'): Promise<number> {
+    if (!this.previewDomain || this.gateway) throw new Error('Preview gateway is not configured.');
+    const gateway = createServer((request, response) => { void this.gatewayRequest(request, response); });
+    gateway.on('upgrade', (request, socket, head) => { void this.gatewayUpgrade(request, socket, head); });
+    try { await new Promise<void>((resolve, reject) => { gateway.once('error', reject); gateway.listen(port, address, resolve); }); }
+    catch (error) { gateway.close(); throw error; }
+    this.gateway = gateway;
+    const listener = gateway.address();
+    if (!listener || typeof listener === 'string') throw new Error('Invalid preview gateway address.');
+    return listener.port;
+  }
+  private gatewayContext(request: IncomingMessage) {
+    const room = previewRoom(request.headers.host, this.previewDomain ?? '');
+    if (!room) throw new AccessError('Invalid preview host.', 403);
+    const session = this.sessions.get(room);
+    if (!session || this.view(room).status !== 'ready') throw new AccessError('Preview session ended.', 410);
+    return { room, session };
+  }
+  private previewActor(room: string, generation: string, request: IncomingMessage): Identity {
+    const hash = this.previewAccess.session(previewCookie(request.headers.cookie), room, generation);
+    const actor = this.identities.fromHash(hash);
+    this.identities.require(room, actor.id);
+    return actor;
+  }
+  private async gatewayRequest(request: IncomingMessage, response: ServerResponse) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    try {
+      if (request.method !== 'GET' && request.method !== 'HEAD') throw new AccessError('Preview is read-only.', 405);
+      const { room, session } = this.gatewayContext(request);
+      const url = new URL(request.url ?? '/', 'https://preview.invalid');
+      if (url.pathname === '/' && url.searchParams.has('ticket')) {
+        if (request.method !== 'GET') throw new AccessError('GET required.', 405);
+        const grant = this.previewAccess.exchange(url.searchParams.get('ticket') ?? '', room, session.generation);
+        const actor = this.identities.fromHash(grant.sessionHash);
+        this.identities.require(room, actor.id);
+        response.writeHead(303, { Location: '/', 'Set-Cookie': `coderoom_preview=${grant.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` }).end();
+        return;
+      }
+      const actor = this.previewActor(room, session.generation, request);
+      const address = session.server.address();
+      if (!address || typeof address === 'string') throw new AccessError('Preview session ended.', 410);
+      request.headers.host = `127.0.0.1:${address.port}`;
+      await this.serve(room, session.generation, session.server, request, response, actor);
+    } catch (error) {
+      const status = error instanceof AccessError ? error.status : 502;
+      response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(error instanceof AccessError ? error.message : 'Preview unavailable.');
+    }
+  }
+  private async gatewayUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
+    try {
+      const { room, session } = this.gatewayContext(request);
+      if (request.headers.origin !== `https://preview-${room}.${this.previewDomain}`) throw new AccessError('Preview origin required.', 403);
+      const actor = this.previewActor(room, session.generation, request);
+      const address = session.server.address();
+      if (!address || typeof address === 'string') throw new AccessError('Preview session ended.', 410);
+      request.headers.host = `127.0.0.1:${address.port}`;
+      request.headers.origin = `http://127.0.0.1:${address.port}`;
+      await this.upgrade(room, session.generation, session.server, request, socket, head, actor);
+    } catch (error) {
+      socket.end(`HTTP/1.1 ${error instanceof AccessError ? error.status : 502} Denied\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    }
+  }
   projectInfo(room: string, projectId: unknown): { runtime: 'react' | 'node'; checkCommand: string; debugFileId?: string; scripts: string[] } {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a project folder.', 400);
     const snapshot = this.workspaces.exportSnapshot(room);
@@ -80,7 +153,13 @@ export class AppManager {
     for (const item of [...sources].sort((a, b) => a.path.localeCompare(b.path))) hash.update(JSON.stringify([item.path, item.kind, createHash('sha256').update(item.data).digest('hex')]));
     if (hash.digest('hex') !== this.environments.execution(room, generation).sourceHash || this.environments.status(room).environment?.runtime !== info.runtime) throw new AccessError('Saved project files changed after the environment started. Restart the matching environment first.', 409);
     const folder = snapshot.entries.find(item => item.id === projectId)!.name;
-    return packageScriptCommand(folder, name);
+    const packageFile = sources.find(item => item.path === `${folder}/package.json` && item.kind === 'file');
+    let starterReactBuild = false;
+    if (info.runtime === 'react' && name === 'build' && packageFile) {
+      const manifest = JSON.parse(new TextDecoder().decode(packageFile.data));
+      starterReactBuild = manifest.scripts?.build === 'tsc --noEmit && vite build';
+    }
+    return packageScriptCommand(folder, name, starterReactBuild);
   }
   private source(room: string, projectId: unknown, generation: string, runtime: 'react' | 'node') {
     if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new AccessError('Choose a React project folder.', 400);
@@ -106,11 +185,11 @@ export class AppManager {
     if (!match || match[1].split('/').some(part => part === '.' || part === '..') || !sources.some(item => item.kind === 'file' && item.path === `${folder.name}/${match[1]}`)) throw new AccessError('Node preview needs a start script like "node src/server.js" and that file in the saved project.', 400);
     return { folder: folder.name, entry: match[1], hmr: false };
   }
-  private async serve(room: string, generation: string, server: Server, request: IncomingMessage, response: ServerResponse) {
+  private async serve(room: string, generation: string, server: Server, request: IncomingMessage, response: ServerResponse, previewActor?: Identity) {
     response.setHeader('Cache-Control', 'no-store'); response.setHeader('X-Content-Type-Options', 'nosniff');
     try {
       if (request.method !== 'GET' && request.method !== 'HEAD') throw new AccessError('Preview is read-only.', 405);
-      const actor = this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
+      const actor = previewActor ?? this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
       const session = this.sessions.get(room);
       const environment = this.environments.status(room).environment;
       if (!session || session.server !== server || session.generation !== generation || environment?.runtime !== session.runtime || environment.status !== 'ready' || environment.generation !== generation) throw new AccessError('Preview session ended.', 410);
@@ -140,19 +219,19 @@ export class AppManager {
       // The preview is a distinct origin and the iframe cannot navigate its parent.
       response.setHeader('Content-Type', result.type);
       response.setHeader('Content-Length', result.body.length);
-      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors ${[this.webPort, ...this.extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]).join(' ')}`);
+      if (result.type.startsWith('text/html')) response.setHeader('Content-Security-Policy', `default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}${this.previewDomain ? ` wss://preview-${room}.${this.previewDomain}` : ''}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors ${[this.webPort, ...this.extraWebPorts].flatMap(value => [`http://127.0.0.1:${value}`, `http://localhost:${value}`]).concat(this.publicWebOrigin ?? []).join(' ')}`);
       response.writeHead(result.status).end(request.method === 'HEAD' ? undefined : result.body);
     } catch (error) {
       const status = error instanceof AccessError ? error.status : 502;
       response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(status === 502 ? 'App preview unavailable.' : error instanceof Error ? error.message : 'Preview denied.');
     }
   }
-  private async upgrade(room: string, generation: string, server: Server, request: IncomingMessage, socket: Duplex, head: Buffer) {
+  private async upgrade(room: string, generation: string, server: Server, request: IncomingMessage, socket: Duplex, head: Buffer, previewActor?: Identity) {
     const reject = (status: number) => { if (!socket.destroyed) socket.end(`HTTP/1.1 ${status} Denied\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
     try {
       const address = server.address(); const port = typeof address === 'object' && address ? address.port : 0;
       const handshake = viteHandshake(request, port);
-      const actor = this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
+      const actor = previewActor ?? this.identities.fromCookie(request.headers.cookie); this.identities.require(room, actor.id);
       const session = this.sessions.get(room), environment = this.environments.status(room).environment;
       if (!session || session.server !== server || session.generation !== generation || session.runtime !== 'react' || !session.hmr || session.status !== 'ready' || environment?.generation !== generation || environment.status !== 'ready') throw new AccessError('React HMR is not ready.', 410);
       if ([...this.hmrSockets.values()].filter(item => item.room === room).length >= 8 || [...this.hmrSockets.values()].filter(item => item.room === room && item.user === actor.id).length >= 2) throw new AccessError('Too many live preview connections.', 429);
@@ -164,6 +243,12 @@ export class AppManager {
       const close = () => { if (closed) return; closed = true; this.hmrSockets.delete(socket); child.stdin.destroy(); child.kill(); socket.destroy(); };
       this.hmrSockets.set(socket, { room, user: actor.id, sessionHash: actor.sessionHash, close });
       socket.once('close', close); child.once('close', close); child.once('error', close);
+      // Docker Desktop can abort a pipe while the browser closes its HMR socket.
+      // Every stream in the bridge needs an error listener or Node exits the host.
+      socket.on('error', close);
+      child.stdin.on('error', close);
+      child.stdout.on('error', close);
+      child.stderr.on('error', close);
       child.stderr.resume();
       child.stdin.write(handshake);
       if (head.length) child.stdin.write(head);
@@ -172,6 +257,7 @@ export class AppManager {
   }
   private closeHmr(room: string) { for (const item of this.hmrSockets.values()) if (item.room === room) item.close(); }
   revoke(filter: { sessionHash?: string; room?: string; userId?: string }) {
+    this.previewAccess.revoke(filter);
     for (const item of this.hmrSockets.values()) if ((!filter.room || item.room === filter.room) && (!filter.userId || item.user === filter.userId) && (!filter.sessionHash || item.sessionHash === filter.sessionHash)) item.close();
   }
   private async listen(room: string, generation: string): Promise<{ server: Server; url: string }> {
@@ -225,5 +311,5 @@ export class AppManager {
     const target = this.environments.execution(room, session.generation);
     return this.docker.logs(target.name, target.instance);
   }
-  shutdown() { clearInterval(this.timer); for (const item of this.hmrSockets.values()) item.close(); for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
+  shutdown() { clearInterval(this.timer); this.gateway?.close(); for (const item of this.hmrSockets.values()) item.close(); for (const session of this.sessions.values()) session.server.close(); this.sessions.clear(); }
 }

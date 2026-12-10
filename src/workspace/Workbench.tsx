@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileCode2, FolderOpen, Plus, FolderPlus, FolderInput, Pencil, Trash2, X } from 'lucide-react';
+import { FileCode2, FolderOpen, Plus, FolderPlus, FolderInput, Pencil, Trash2, X, LogOut } from 'lucide-react';
 import { EditorView } from '../App';
 import { EditorDocument, MAX_BYTES } from '../editor/document';
 import { ROOM_PATTERN } from '../collaboration/session';
@@ -10,6 +10,7 @@ import { WorkspaceLibrary } from './WorkspaceLibrary';
 import type { WorkspaceSummary } from './catalog';
 import { apiBase, type Account } from '../account/client';
 import { AccessPanel } from '../account/AccessPanel';
+import { ProfilePanel } from '../account/ProfilePanel';
 import { RunPanel } from './RunPanel';
 import { SourceControl } from './SourceControl';
 import { AgentPanel } from './AgentPanel';
@@ -66,7 +67,7 @@ function downloadText(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Workbench({ account, onSignOut }: { account?: Account | null; onSignOut?: () => Promise<void> }) {
+export function Workbench({ account, onSignOut, onProfileChange }: { account?: Account | null; onSignOut?: () => Promise<void>; onProfileChange?: (account: Account) => void }) {
   const localKey = account ? `${LOCAL_KEY}.${account.id}` : LOCAL_KEY;
   const room = new URLSearchParams(location.search).get('room');
   const [backupFailure, setBackupFailure] = useState(false);
@@ -345,18 +346,18 @@ export function Workbench({ account, onSignOut }: { account?: Account | null; on
   })}</div>;
   const library = <WorkspaceLibrary apiBase={apiBase} room={room} onRename={workspace => { if (workspace.room === room) setWorkspaceName(workspace.name); }} />;
   const projects = live.filter(entry => entry.kind === 'folder' && entry.parentId === null && live.some(child => child.parentId === entry.id && child.kind === 'file' && child.name === 'package.json')).map(entry => ({ id: entry.id, name: entry.name }));
-  const accountControls = account && <><span className="account-email">{account.email}</span>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} projects={live.filter(entry => entry.kind === 'folder' && entry.parentId === null).map(entry => ({ id: entry.id, name: entry.name }))} /><AgentPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} files={live.filter(entry => entry.kind === 'file').map(entry => ({ id: entry.id, path: entryPath(live, entry.id) }))} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} onDiagnostic={(projectId, path, line, column) => {
+  const accountControls = account && <>{room && !invalid && <><AccessPanel room={room} /><SourceControl room={room} projects={live.filter(entry => entry.kind === 'folder' && entry.parentId === null).map(entry => ({ id: entry.id, name: entry.name }))} /><AgentPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} files={live.filter(entry => entry.kind === 'file').map(entry => ({ id: entry.id, path: entryPath(live, entry.id) }))} /><RuntimeControl room={room} enabled={treeReady && !connectionError} projects={projects} onDiagnostic={(projectId, path, line, column) => {
     const project = live.find(entry => entry.id === projectId && entry.kind === 'folder' && entry.parentId === null);
     const target = project && live.find(entry => entry.kind === 'file' && entryPath(live, entry.id) === `${project.name}/${path}`);
     if (!target) { setError('This diagnostic file is no longer in the project. Run Check project again.'); return; }
     setLocationReveal({ requestId: crypto.randomUUID(), fileId: target.id, line, column }); open(target.id);
-  }} /></>}<button className="text-button" onClick={() => {
+  }} /></>}{account && onProfileChange && <ProfilePanel account={account} onChange={onProfileChange} />}<button className="text-button signout-action" onClick={() => {
     try {
       if (!room) save();
       else localStorage.setItem(`coderoom.signout.${account.id}.${room}`, JSON.stringify({ tree: treeRef.current, buffers: Object.fromEntries([...buffers.current].map(([id, item]) => [id, { text: item.model.value, recoveryText: item.recoveryText }])) }));
       void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.'));
     } catch { setBackupFailure(true); setError('Could not back up open buffers. Download important files before signing out, or explicitly sign out without saving.'); }
-  }}>Sign out</button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
+  }} title="Sign out"><LogOut size={20} /><span>Sign out</span></button>{backupFailure && <button className="text-button" onClick={() => { void onSignOut?.().catch(reason => setError(reason instanceof Error ? reason.message : 'Sign-out failed.')); }}>Sign out without saving</button>}{signoutBackup && <button className="text-button" onClick={() => downloadText(`signout-${room}.json`, signoutBackup)}>Download sign-out backup</button>}</>;
   const runtime = (enabled: boolean) => account && room && !invalid ? <><RunPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /><PreviewPanel room={room} fileId={file?.id ?? null} path={file ? entryPath(live, file.id) : ''} enabled={enabled} /></> : null;
-  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} search={search} searchReveal={searchReveal} onSearchOpen={match => { if (treeRef.current.entries.some(entry => entry.id === match.fileId && entry.kind === 'file' && !entry.deleted)) { setSearchReveal({ requestId: crypto.randomUUID(), match }); open(match.fileId); } else setError('The file list changed. Search again after the explorer updates.'); }} onSearchRevealHandled={id => setSearchReveal(current => current?.requestId === id ? null : current)} locationReveal={locationReveal} onLocationRevealHandled={id => setLocationReveal(current => current?.requestId === id ? null : current)} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
+  return <div style={{ display: 'contents' }} inert={sharing} aria-busy={sharing}><EditorView key={currentKey} initial={{ ...buffer, invalid }} search={search} searchReveal={searchReveal} onSearchOpen={match => { if (treeRef.current.entries.some(entry => entry.id === match.fileId && entry.kind === 'file' && !entry.deleted)) { setSearchReveal({ requestId: crypto.randomUUID(), match }); open(match.fileId); } else setError('The file list changed. Search again after the explorer updates.'); }} onSearchRevealHandled={id => setSearchReveal(current => current?.requestId === id ? null : current)} locationReveal={locationReveal} onLocationRevealHandled={id => setLocationReveal(current => current?.requestId === id ? null : current)} entries={live} filesReady={treeReady && !connectionError} onOpenFile={id => { if (treeRef.current.entries.some(entry => entry.id === id && entry.kind === 'file' && !entry.deleted)) open(id); }} room={room} file={file} path={file ? entryPath(live, file.id) : ''} explorer={explorer} tabs={tabBar} workspaceName={workspaceName} runtime={runtime} library={library} accountEmail={account?.email} accountName={account?.displayName} accountControls={accountControls} onSave={save} onExport={exportWorkspace} exporting={exporting} onShare={share} sharing={sharing} navigationAllowed={navigationAllowed} onViewState={state => Object.assign(buffer, state)} /></div>;
 }

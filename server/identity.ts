@@ -3,20 +3,27 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 
 import type { InvitationSummary } from '../src/account/invitations';
 import type { WorkspaceStorage } from './storage';
 
-type User = { id: string; email: string; salt: string; passwordHash: string };
+type User = { id: string; email: string; displayName?: string; salt: string; passwordHash: string };
 type Session = { hash: string; userId: string; expiresAt: number };
 type Access = { ownerId: string; members: string[] };
 type Invitation = InvitationSummary & { room: string; tokenHash: string; createdBy: string; redeemedBy: string[] };
 export type AuditAction = 'workspace.created' | 'member.added' | 'member.removed' | 'invitation.created' | 'invitation.revoked' | 'invitation.redeemed' | 'environment.start_requested' | 'environment.stop_requested' | 'environment.resume_requested' | 'command.start_requested' | 'file_run.start_requested' | 'app.start_requested';
 export type AuditEvent = { id: string; at: number; room: string; actorId: string; action: AuditAction; targetId?: string; correlationId: string };
 type State = { version: 1; users: User[]; sessions: Session[]; workspaces: Record<string, Access>; invitations: Invitation[]; audit: AuditEvent[] };
-export type Identity = { id: string; email: string; sessionHash: string; legacyOwner: boolean };
+export type Identity = { id: string; email: string; displayName?: string; sessionHash: string; legacyOwner: boolean };
 export class AccessError extends Error { constructor(message: string, readonly status = 401) { super(message); } }
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const emailOf = (value: unknown) => {
   if (typeof value !== 'string' || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new AccessError('Enter a valid email address.', 400);
   return value.trim().toLowerCase();
 };
+const displayNameOf = (value: unknown) => {
+  if (typeof value !== 'string') throw new AccessError('Enter a display name.', 400);
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 40 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u.test(name)) throw new AccessError('Use 2–40 letters, numbers, spaces, dots, apostrophes, underscores, or hyphens.', 400);
+  return name;
+};
+const publicUser = (user: User, legacyOwner: boolean) => ({ id: user.id, email: user.email, displayName: user.displayName ?? user.email.split('@')[0], legacyOwner });
 async function derive(password: unknown, salt: string): Promise<Buffer> {
   if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 1024) throw new AccessError('Use a password of at least 12 characters and at most 1024 bytes.', 400);
   return new Promise((resolve, reject) => scrypt(password, Buffer.from(salt, 'hex'), 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key)));
@@ -77,7 +84,7 @@ export class IdentityStore {
     this.hashing++;
     try { return await derive(password, salt); } finally { this.hashing--; }
   }
-  async register(email: unknown, password: unknown) {
+  async register(email: unknown, password: unknown, displayName?: unknown) {
     const normalized = emailOf(email);
     const salt = randomBytes(16).toString('hex');
     const passwordHash = (await this.hash(password, salt)).toString('hex');
@@ -86,7 +93,7 @@ export class IdentityStore {
     if (this.state.users.some(user => user.email === normalized)) throw new AccessError('This email cannot be registered. Try signing in.', 409);
     if (this.state.users.length >= 256) throw new AccessError('Local account limit reached.', 429);
     const next = structuredClone(this.state);
-    const user = { id: randomUUID(), email: normalized, salt, passwordHash };
+    const user = { id: randomUUID(), email: normalized, ...(displayName === undefined ? {} : { displayName: displayNameOf(displayName) }), salt, passwordHash };
     if (next.users.length === 0) for (const room of this.legacyRooms) next.workspaces[room] = { ownerId: user.id, members: [] };
     next.users.push(user);
     return this.issue(next, user);
@@ -104,7 +111,7 @@ export class IdentityStore {
     if (next.sessions.filter(session => session.userId === user.id).length >= 8 || next.sessions.length >= 1024) throw new AccessError('Session limit reached. Sign out of another browser first.', 429);
     next.sessions.push({ hash: digest(token), userId: user.id, expiresAt: Date.now() + 8 * 60 * 60 * 1000 });
     this.commit(next);
-    return { token, user: { id: user.id, email: user.email, legacyOwner: this.state.users[0]?.id === user.id } };
+    return { token, user: publicUser(user, this.state.users[0]?.id === user.id) };
   }
   fromCookie(cookie: string | undefined): Identity {
     const token = cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('coderoom_session='))?.slice('coderoom_session='.length);
@@ -115,7 +122,15 @@ export class IdentityStore {
     const session = this.state.sessions.find(item => item.hash === hash && item.expiresAt > Date.now());
     const user = session && this.state.users.find(item => item.id === session.userId);
     if (!user) throw new AccessError('Session expired. Sign in again.');
-    return { id: user.id, email: user.email, sessionHash: hash, legacyOwner: this.state.users[0]?.id === user.id };
+    return { id: user.id, email: user.email, displayName: user.displayName ?? user.email.split('@')[0], sessionHash: hash, legacyOwner: this.state.users[0]?.id === user.id };
+  }
+  updateProfile(identity: Identity, displayName: unknown) {
+    const next = structuredClone(this.state);
+    const user = next.users.find(item => item.id === identity.id);
+    if (!user) throw new AccessError('Account no longer exists.', 401);
+    user.displayName = displayNameOf(displayName);
+    this.commit(next);
+    return publicUser(user, next.users[0]?.id === user.id);
   }
   logout(identity: Identity) { const next = structuredClone(this.state); next.sessions = next.sessions.filter(item => item.hash !== identity.sessionHash); this.commit(next); }
   role(room: string, userId: string): 'owner' | 'collaborator' | null {
@@ -135,7 +150,7 @@ export class IdentityStore {
     const access = this.state.workspaces[room];
     return { owner: access.ownerId === identity.id, members: [access.ownerId, ...access.members].map(id => {
       const user = this.state.users.find(item => item.id === id)!;
-      return { id, email: user.email, role: id === access.ownerId ? 'owner' : 'collaborator' };
+      return { id, email: user.email, displayName: user.displayName ?? user.email.split('@')[0], role: id === access.ownerId ? 'owner' : 'collaborator' };
     }) };
   }
   add(room: string, identity: Identity, email: unknown) {

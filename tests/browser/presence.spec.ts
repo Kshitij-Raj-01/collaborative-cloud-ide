@@ -80,6 +80,16 @@ test('carets stay aligned after vertical/horizontal scrolling and resizing', asy
     await editor(a).evaluate((input: HTMLTextAreaElement) => { input.scrollTop = 24 * 23; input.scrollLeft = 700; input.dispatchEvent(new Event('scroll')); });
     await expectCaret(a, offset);
     await a.setViewportSize({ width: 390, height: 844 });
+    // The narrower viewport can clip column 120. Bring it into view before
+    // asserting its position; offscreen remote carets are intentionally hidden.
+    await editor(a).evaluate((input: HTMLTextAreaElement) => {
+      const style = getComputedStyle(input);
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d')!;
+      context.font = style.font;
+      input.scrollLeft = Math.max(0, context.measureText('25: ' + 'x'.repeat(116)).width - input.clientWidth / 2);
+      input.dispatchEvent(new Event('scroll'));
+    });
     await expectCaret(a, offset);
     await a.getByTestId('remote-caret').evaluate(el => {
       const rect = el.getBoundingClientRect();

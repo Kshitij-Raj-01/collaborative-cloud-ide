@@ -10,7 +10,7 @@ export async function appRequest(request: IncomingMessage, response: ServerRespo
   if (!identities) throw new AccessError('Sign in to use app preview.');
   const room = match[1], actor = identities.fromCookie(request.headers.cookie);
   identities.require(room, actor.id, match[2] === 'start');
-  if (request.method === 'GET' && !match[2]) { response.end(JSON.stringify({ app: apps.view(room), owner: identities.role(room, actor.id) === 'owner' })); return true; }
+  if (request.method === 'GET' && !match[2]) { response.end(JSON.stringify({ app: apps.publicView(room, actor.sessionHash), owner: identities.role(room, actor.id) === 'owner' })); return true; }
   if (request.method === 'GET' && match[2] === 'logs') { response.end(JSON.stringify({ logs: await apps.logs(room) })); return true; }
   if (request.method === 'GET' && match[2] === 'project') { const projectId = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('projectId'); response.end(JSON.stringify(apps.projectInfo(room, projectId))); return true; }
   if (request.method !== 'POST' || match[2] !== 'start') throw new AccessError('Unsupported app request.', 405);
@@ -27,5 +27,5 @@ export async function appRequest(request: IncomingMessage, response: ServerRespo
   identities.recordAudit(room, actor, 'app.start_requested', body.generation);
   const app = await apps.start(room, body.generation, body.projectId);
   authorize();
-  response.end(JSON.stringify({ app })); return true;
+  response.end(JSON.stringify({ app: app.status === 'ready' ? apps.publicView(room, actor.sessionHash) : app })); return true;
 }

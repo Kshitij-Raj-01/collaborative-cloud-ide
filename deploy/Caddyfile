@@ -1,0 +1,25 @@
+# Set CODEROOM_HOST=ide.example.com before starting Caddy. Keep the Node
+# control server on loopback; this is the only public ingress.
+{$CODEROOM_HOST} {
+    encode zstd gzip
+
+    @backend path /api/* /mcp/* /auth/callback /_cluster/rpc
+    handle @backend {
+        reverse_proxy 127.0.0.1:1234 {
+            header_up Host 127.0.0.1:1234
+        }
+    }
+
+    handle /sync {
+        rewrite * /
+        reverse_proxy 127.0.0.1:1234 {
+            header_up Host 127.0.0.1:1234
+        }
+    }
+
+    handle {
+        root * /srv/coderoom/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

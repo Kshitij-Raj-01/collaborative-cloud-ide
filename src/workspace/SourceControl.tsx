@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { GitBranch } from 'lucide-react';
+import { openSidePanel, sidePanelKeyDown, toggleSidePanel } from './side-panel';
 import { apiBase } from '../account/client';
 import type { GitStatus, GitComparison } from './git';
 type Project = { id: string; name: string };
@@ -110,9 +112,9 @@ function SourceControlView({ room, projects, oauthStatus }: { room: string; proj
 }
 export function SourceControl({ room, projects }: { room: string; projects: Project[] }) {
   const dialog = useRef<HTMLDialogElement>(null); const [open, setOpen] = useState(false); const [oauthStatus, setOauthStatus] = useState<string | null>(null);
-  useEffect(() => { const url = new URL(window.location.href); const status = url.searchParams.get('github'); if (!['connected', 'denied', 'error'].includes(status ?? '')) return; setOauthStatus(status); url.searchParams.delete('github'); window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`); setOpen(true); dialog.current?.showModal(); }, []);
-  return <><button className="text-button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>Source control</button>
-    <dialog ref={dialog} className="workspace-library source-control" aria-label="Workspace source control" onClose={() => setOpen(false)}>
+  useEffect(() => { const url = new URL(window.location.href); const status = url.searchParams.get('github'); if (!['connected', 'denied', 'error'].includes(status ?? '')) return; setOauthStatus(status); url.searchParams.delete('github'); window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`); setOpen(true); openSidePanel(dialog.current); }, []);
+  return <><button className="text-button" title="Source control" onClick={() => { toggleSidePanel(dialog.current); setOpen(!!dialog.current?.open); }}><GitBranch size={20} /><span>Source control</span></button>
+    <dialog ref={dialog} className="workspace-library source-control workbench-dock" aria-label="Workspace source control" onKeyDown={sidePanelKeyDown} onClose={() => setOpen(false)}>
       <div className="library-heading"><h2>Source control</h2><button className="text-button" onClick={() => dialog.current?.close()}>Close source control</button></div>
       {open && <SourceControlView room={room} projects={projects} oauthStatus={oauthStatus} />}
     </dialog>

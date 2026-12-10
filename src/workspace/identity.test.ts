@@ -58,6 +58,18 @@ it('rejects duplicate accounts and short passwords without granting another iden
   await expect(identities.register('SAME@example.test', password())).rejects.toThrow('cannot be registered');
 });
 
+it('stores a chosen display name and lets only that account update its own profile', async () => {
+  const { identities, path } = store();
+  const owner = await identities.register('owner@example.test', password(), 'Kshitij Raj');
+  const teammate = await identities.register('member@example.test', password(), 'Teammate');
+  const ownerIdentity = identities.fromCookie(`coderoom_session=${owner.token}`);
+  expect(owner.user.displayName).toBe('Kshitij Raj');
+  expect(identities.updateProfile(ownerIdentity, 'Kshitij R.').displayName).toBe('Kshitij R.');
+  expect(identities.fromCookie(`coderoom_session=${teammate.token}`).displayName).toBe('Teammate');
+  expect(new IdentityStore(path, []).fromCookie(`coderoom_session=${owner.token}`).displayName).toBe('Kshitij R.');
+  expect(() => identities.updateProfile(ownerIdentity, '<script>')).toThrow('2–40');
+});
+
 it('records bounded, owner-only management events without passwords, tokens or code', async () => {
   const { identities, path } = store();
   const ownerPassword = password();

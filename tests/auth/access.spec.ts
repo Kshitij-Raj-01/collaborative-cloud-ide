@@ -13,6 +13,18 @@ async function makeRoom(context: BrowserContext, text = 'private code') {
   expect(response.status()).toBe(201); return (await response.json()).room as string;
 }
 
+test('control API rejects an alternate Host and sends no-store security headers', async ({ request }) => {
+  const normal = await request.get(`${api}/api/auth/me`, { headers });
+  expect(normal.status()).toBe(200);
+  expect(normal.headers()['cache-control']).toBe('no-store');
+  expect(normal.headers()['x-content-type-options']).toBe('nosniff');
+  expect(normal.headers()['referrer-policy']).toBe('no-referrer');
+  const rebound = await request.get(`${api}/api/auth/me`, { headers: { ...headers, Host: 'attacker.example' } });
+  expect(rebound.status()).toBe(403);
+  const callback = await request.get(`${api}/api/github/oauth/callback?state=invalid`, { headers: { Host: 'attacker.example' } });
+  expect(callback.status()).toBe(403);
+});
+
 test('registration, sign-out and sign-in preserve the browser draft and use an HttpOnly session', async ({ page, context }, testInfo) => {
   const credentials = fresh();
   await page.addInitScript(() => localStorage.setItem('coderoom.local.main.v1', JSON.stringify({ text: 'legacy browser draft' })));
@@ -24,6 +36,7 @@ test('registration, sign-out and sign-in preserve the browser draft and use an H
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
   if (await page.getByRole('button', { name: 'Create an account', exact: true }).isVisible()) await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  await page.getByLabel('Display name', { exact: true }).fill('Test Developer');
   await page.getByLabel('Email', { exact: true }).fill(credentials.email);
   await page.getByLabel('Password', { exact: true }).fill(credentials.password);
   await page.getByRole('button', { name: 'Create account', exact: true }).click();

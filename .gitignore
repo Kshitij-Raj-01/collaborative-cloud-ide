@@ -12,6 +12,7 @@ coverage/
 .env.*
 !.env.example
 !.env.*.example
+deploy/*.local.yml
 *.pem
 *.key
 *.p12

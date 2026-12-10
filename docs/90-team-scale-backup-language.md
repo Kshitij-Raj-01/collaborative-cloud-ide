@@ -2,7 +2,7 @@
 
 ## Local team capacity
 
-The document connection cap is 64 per server by default. `COLLABORATION_MAX_CONNECTIONS` accepts 16–128; it is a resource guard, not a guarantee of that many people in one room. Each account still has eight active document connections. Workspace tree polling runs every 1.5 seconds and uses conditional requests so unchanged trees return HTTP 304. An opt-in `TEAM_LOAD_TEST=1 npm run test:cluster` exercise passed with 24 distinct signed-in users across two local servers: all 24 saw one shared edit, then the test checked process restart and access revocation. This is a local functional test, not a capacity benchmark or a claim that 128 users are safe on every machine. There is still no global connection quota, load balancer, primary failover, or multi-host durable storage.
+The document connection cap is 64 per server by default. `COLLABORATION_MAX_CONNECTIONS` accepts 16–128; it is a resource guard, not a guarantee of that many people in one room. Each account still has eight active document connections by default. Redis-backed nodes now also coordinate cluster and account connection leases; see [global admission and quotas](94-global-admission-quotas.md). Workspace tree polling runs every 1.5 seconds and uses conditional requests so unchanged trees return HTTP 304. An opt-in `TEAM_LOAD_TEST=1 npm run test:cluster` exercise passed with 24 distinct signed-in users across two local servers: all 24 saw one shared edit, then the test checked process restart and access revocation. This is a local functional test, not a capacity benchmark or a claim that 128 users are safe on every machine. There is still no load balancer, primary failover or full multi-host service architecture.
 
 ## Encrypted offline backups
 
